@@ -8,7 +8,7 @@ modules:
       resource: main
       resolver:
         function: resolver
-      viewportSize: medium
+      viewportSize: large
       title: SignetGate
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:

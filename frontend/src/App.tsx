@@ -30,10 +30,21 @@ interface PanelPayload {
   };
 }
 
+interface ProbeEntry {
+  ok: boolean;
+  status: number | null;
+  elapsedMs: number;
+  error?: string;
+}
+
 interface ProbeSummary {
   probedAt: string;
-  jiraMyself: { ok: boolean; status: number | null; elapsedMs: number; error?: string };
-  confluenceSpaces: { ok: boolean; status: number | null; elapsedMs: number; error?: string };
+  authMode?: string;
+  issueKey?: string | null;
+  jiraMyself: ProbeEntry;
+  jiraIssue?: ProbeEntry;
+  confluenceSpaces: ProbeEntry;
+  confluencePages?: ProbeEntry;
 }
 
 const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {

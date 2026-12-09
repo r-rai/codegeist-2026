@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-09T16:07:00+05:30",
+  "timestamp": "2026-12-09T11:40:11.487Z",
   "forgeCliVersion": "16.1.0",
   "developerSpace": {
     "id": "f95fc45c-e11a-47c3-bd65-c01fa9d24383",
@@ -8,7 +8,7 @@
   },
   "appId": "ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e",
   "environment": "development",
-  "deployedVersion": "2.1.0",
+  "deployedVersion": "2.2.0",
   "runsOnAtlassianEligible": true,
   "forgeDeployBundledParentLib": false,
   "bundleNote": "Forge bundler failed to resolve ../lib/signet-engine; moved kernel to src/engine/ per docs/SPEC.md §4. ../seed/demo-data.json bundled cleanly.",
@@ -17,6 +17,8 @@
     "note": "Throwaway /tmp scratch manifest passed forge lint (0 issues) using app.rovo metadata and rovo:mcp without description property."
   },
   "demoSite": "https://one-atlas-ecqa.atlassian.net",
+  "demoIssueKey": "PLAT-33259",
+  "demoIssueUrl": "https://one-atlas-ecqa.atlassian.net/jira/software/c/projects/PLAT/boards/1/backlog?selectedIssue=PLAT-33259",
   "demoSiteInstall": {
     "status": "installed",
     "installations": [
@@ -36,11 +38,49 @@
       }
     ]
   },
+  "authModelFinding": "Initial v2.1.0 probe with api.asUser() threw \"Authentication Required\" (NeedsAuthenticationError) in Custom UI without per-user OAuth consent (jiraMyself 319.3ms, confluenceSpaces 184.5ms). Switched probeCapabilities (v2.2.0) to api.asApp() with SPEC §4 scopes; CP2 Live Adapter will use api.asApp().",
   "jiraMyself": {
-    "status": "pending-browser-invoke"
+    "ok": false,
+    "status": 401,
+    "elapsedMs": 400.1,
+    "note": "Expected under api.asApp() without user scopes (SPEC §4 omits user/group scopes)."
+  },
+  "jiraIssue": {
+    "ok": true,
+    "status": 200,
+    "elapsedMs": 373.3,
+    "issueKey": "PLAT-33259"
   },
   "confluenceSpaces": {
-    "status": "pending-browser-invoke"
+    "ok": false,
+    "status": 401,
+    "elapsedMs": 179.6,
+    "note": "Expected because SPEC §4 omits read:space:confluence; page endpoints return 200."
   },
-  "rovoAgentInChat": "pending-browser-check"
+  "confluencePages": {
+    "ok": true,
+    "status": 200,
+    "elapsedMs": 318.3
+  },
+  "rovoAgentInChat": "yes",
+  "rovoActionVerification": {
+    "agent": "SignetGate Auditor",
+    "prompt": "Can FIN-408 be released?",
+    "actionInvoked": "verify-approval",
+    "verdict": "BLOCKED",
+    "source": "Recorded Run",
+    "policy": "Meridian Treasury — Wire Release SOP (v12)",
+    "witnesses": [
+      "T-4.2",
+      "T-4.3"
+    ],
+    "missingPlus": [
+      "treasury-principal-override"
+    ],
+    "eligibleGroups": [
+      "treasury-principal-committee"
+    ],
+    "honeyTripped": false
+  },
+  "panelScreenshot": "docs/assets/cp1-issue-panel.png"
 }

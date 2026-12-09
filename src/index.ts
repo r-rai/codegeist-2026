@@ -103,17 +103,31 @@ export const handler = makeResolver({
     };
   },
 
-  probeCapabilities: async () => {
-    const [jiraMyself, confluenceSpaces] = await Promise.all([
-      timedFetch('jiraMyself', () => api.asUser().requestJira(route`/rest/api/3/myself`)),
+  probeCapabilities: async (req) => {
+    const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
+    const issueKey = ext.issue?.key;
+    const [jiraMyself, jiraIssue, confluenceSpaces, confluencePages] = await Promise.all([
+      timedFetch('jiraMyself', () => api.asApp().requestJira(route`/rest/api/3/myself`)),
+      timedFetch('jiraIssue', () =>
+        issueKey
+          ? api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`)
+          : api.asApp().requestJira(route`/rest/api/3/project/search?maxResults=1`),
+      ),
       timedFetch('confluenceSpaces', () =>
-        api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=1`),
+        api.asApp().requestConfluence(route`/wiki/api/v2/spaces?limit=1`),
+      ),
+      timedFetch('confluencePages', () =>
+        api.asApp().requestConfluence(route`/wiki/api/v2/pages?limit=1`),
       ),
     ]);
     return {
       probedAt: new Date().toISOString(),
+      authMode: 'asApp',
+      issueKey: issueKey ?? null,
       jiraMyself,
+      jiraIssue,
       confluenceSpaces,
+      confluencePages,
     };
   },
 });
