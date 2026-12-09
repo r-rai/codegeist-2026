@@ -35,3 +35,5 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
   - Deployed `development` v2.4.0 → v2.6.0.
   - Live FIN-1 VERIFIED, then BLOCKED after the T-4.2 edit (v4). FIN-2 BLOCKED with Honeychecker. FIN-3 VERIFIED with Early Cutoff. Rovo answered Live Atlassian.
   - Product LLM spend $0.00.
+  - `/usage`: 5h 31%, weekly 61%.
+  - `reviewer` and `judge-auditor` not run yet.

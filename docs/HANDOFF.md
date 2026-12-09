@@ -3,7 +3,7 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP2 implementation complete on branch `claude/cp2-live-adapter` (not merged to `main`). Next: Antigravity review and merge, push, CI, then `reviewer` + `judge-auditor` before `rc-2`.
+- **Checkpoint / Phase:** CP2 implementation complete on branch `claude/cp2-live-adapter` (not merged to `main`). The push was denied in Claude's session, so CI has not run. Next: push or merge, CI, then `reviewer` + `judge-auditor` (not yet run) before `rc-2`.
 - **Last Gate (`bash scripts/verify.sh`):** PASS, re-run by the reviewer on `rc-1` (2026-12-09): 9/9 smoke, `test-gate.sh` 271/271, quickstart exit 0. CI `verify.yml` run `48307860594` on `rc-1` is green. · **Tag:** `rc-1`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-live-adapter.md` (`active`). `cp1-walking-skeleton.md` is `done`.
 - **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001` v3, `development` v2.6.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
@@ -27,7 +27,7 @@ None.
 - [CP2 bonus 1] `rovo:mcp` `signet-mcp` reuses `verify-approval`, with `app.rovo` metadata. Lint: 0 issues. Deployed v2.5.0, no new scopes. Listing is unverified, so status is **GO pending user check**.
 - [CP2 bonus 2/4] Scented counterfactual slider: 96 real `verify()` bins on a log track. "Copy Escalation Brief" uses `formatEscalationBrief` in `src/summary.ts`. Clause anchors are Confluence jump links via `router.open`.
 - [CP2 bonus 3] Live FIN-2 (Northstar page `4685825` v2) is BLOCKED with Honeychecker TRIPPED on `B-2.1-r3`. Live FIN-3 (Halvorsen page `4751361`, v1 → v2 typo fix) is VERIFIED with Early Cutoff. Both were created via REST in Claude's browser session.
-- [CP2 evidence] `docs/assets/cp2-live-{before,after,honeychecker}.png` are panel-only crops. The Rovo answer for FIN-1 was BLOCKED, Live Atlassian, v4, with no consent prompt (step 1a Rovo half: PASS).
+- [CP2 evidence] `docs/assets/cp2-live-{before,after,honeychecker}.png` are panel-only crops. The Rovo answer for FIN-1 was BLOCKED, Live Atlassian, v4, with no consent prompt (step 1a Rovo half: PASS). Bonus 4 was verified in live Jira: "Copied" shows, and the `#4-2-interest-wire-ceiling` link opens the Confluence page in a new tab.
 - [CP2 step 1a] Live path uses `api.asUser()`. The panel probe returned 200 with the error uncaught and showed no consent prompt for the installing user. The resolver rethrows `NeedsAuthenticationError`, so new users get "Allow access". The Rovo action falls back to a labelled Recorded Run. No disclosure needed (SPEC §5 holds).
 - [CP2 step 1b] ADF mentions carry `attrs.text`, so no `read:jira-user` scope.
 - [CP2 step 1c] v2 `/versions` and `?version=N` return 200 (~200ms), so no KVS cache.

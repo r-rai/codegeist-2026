@@ -2,7 +2,7 @@
 
 SignetGate is a Jira issue panel plus a Rovo agent for business teams. Before a release goes out, it checks the issue's human approvals against the Confluence policy that governs the issue. The check is deterministic: no LLM is involved, every verdict comes with proof, and the same input always gives the same answer.
 
-**Judged surface:** the Forge app installed on your Jira + Confluence site (the issue panel **SignetGate**, the Rovo agent **SignetGate Auditor**, the `verify-approval` action, and the `rovo:mcp` server **SignetGate Verifier**). **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `localhost:5173`. It replays 5 seeded scenarios and every one is labelled **Recorded Run**.
+**Judged surface:** the Forge app installed on your Jira + Confluence site (the issue panel **SignetGate**, the Rovo agent **SignetGate Auditor**, and the `verify-approval` action; stretch: the `rovo:mcp` server **SignetGate Verifier**, deployed but its listing in Rovo is not yet confirmed). **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `localhost:5173`. It replays 5 seeded scenarios and every one is labelled **Recorded Run**.
 
 **Before → After (live, `FIN-1`):** someone edits clause `T-4.2` on the Confluence page from `$15,000,000` to `$7,800,000`. After a refresh, the same approved issue flips from **VERIFIED** to **BLOCKED**. The panel names the exact clause, the expected value and the actual value.
 
@@ -48,7 +48,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios) | see `latencyMs` in artifact | `docs/assets/bench.json` | `npm run bench -- --check` (re-measures, reports fresh) |
-| Live adapter parses real Jira/Confluence ADF | 7/7 adapter tests | `docs/probes/cp2-adf/*.json` | `npm run test:smoke` |
+| Live adapter parses real Jira/Confluence ADF | 7/7 adapter tests | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
 | Live API probe (asUser, versions, mentions) | all items answered | `docs/probes/cp2-live-probe.json` | **Probe Live APIs** button in the panel |
 
 ## Judge Setup (copy-paste, no admin steps)
@@ -111,7 +111,7 @@ Deploy your own copy with `forge deploy -e development && forge install` (Jira a
 | Name | Category | Role |
 | :--- | :--- | :--- |
 | None at runtime | Runtime AI model | The verifier is deterministic; product LLM spend is $0. Rovo's own Atlassian-hosted model only phrases the agent's reply around the action's verbatim summary |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`), Rovo agent/action, `rovo:mcp` | Sponsor platform | Issue panel, live Jira/Confluence reads, Rovo agent and MCP tool |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`), Rovo agent/action, `rovo:mcp` (stretch, listing unconfirmed) | Sponsor platform | Issue panel, live Jira/Confluence reads, Rovo agent and MCP tool |
 | React + Vite | Open-source library | Issue panel UI and Demo Mode |
 | Vitest, vite-node | Open-source library | Smoke tests and bench regenerator |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |

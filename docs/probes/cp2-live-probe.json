@@ -6,7 +6,8 @@
     "c_versionEndpoints": "PASS: /wiki/api/v2/pages/{id}/versions and /pages/{id}?version=1&body-format=atlas_doc_format both 200 (~200ms).",
     "d_spaceKey": "spaceKey is not on the v2 page body; /wiki/api/v2/spaces/{id} and /wiki/rest/api/content/{id}?expand=space returned no status (request threw; error not captured by the probe). Not needed: the adapter derives spaceKey from the page's _links.webui (/spaces/SGP/...). No scope added.",
     "e_jiraReads": "PASS: issue (description ADF, comments with author accountId/displayName/created, labels) and remotelinks returned 200.",
-    "scopesAdded": []
+    "scopesAdded": [],
+    "a_asUser_rovo_observed": "Observed after the v2.4.0+ deploy (not part of the scripted probe block): Rovo Chat '@SignetGate Auditor Can FIN-1 be released?' on 2026-12-09 called verify-approval with api.asUser(), showed no consent prompt, and answered 'Source: Live Atlassian | Policy: Meridian Treasury — Wire Release SOP (v4)', verdict BLOCKED, witness T-4.2. Screenshot captured but not committed (shows a real site user name)."
   },
   "probe": {
     "probedAt": "2026-12-09T17:31:19.774Z",

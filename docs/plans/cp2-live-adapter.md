@@ -191,7 +191,7 @@ Then add the Mélange / VSUP / Sketchy lenses and the `npm run bench -- --check`
   - `npm run bench -- --check` 5/5;
   - `quickstart.sh` exit 0.
 
-  CI has not run on this head: the branch is not merged to `main` (Claude does not write `main`).
+  CI has not run on this head: `git push` of `claude/cp2-live-adapter` was denied by permission in Claude's session. The step 10 exit gate (green CI on the pushed head) is unmet until the user pushes or Antigravity merges.
 - **Probe rulings (step 1 a–e):**
   - **(a)** `asUser` PASS for the panel and Rovo, with no consent prompt for the installing user.
   - **(b)** Mention `attrs.text` present.
@@ -209,4 +209,4 @@ Then add the Mélange / VSUP / Sketchy lenses and the `npm run bench -- --check`
     - 390px check for the new components.
 - **Out-of-lock files touched:** Claude acted as all three workers on its own branch: `src/`, `manifest.yml`, `frontend/`, `tests/`, `scripts/app/`, `docs/assets/`, `README.md`, `docs/probes/`.
 - **`rovo:mcp` go/no-go:** GO (lint 0, deploy v2.5.0+). Listing in Rovo is unverified; see HANDOFF.
-- **Checkpoint `/usage` snapshot:** not logged; Claude cannot read `/usage` from this session.
+- **Checkpoint `/usage` snapshot:** 2026-12-09 23:30 IST: 5h 31%, weekly 61% (Pro). `reviewer` and `judge-auditor` were **not run**, to save weekly quota; run them on the merged head.
