@@ -87,7 +87,7 @@ Then create the three policy pages and three issues below. In each **Holders** c
 - **Publish v2** only after issue 3 is approved. In v2, fix just the typos ("into", "calendar").
 
 ### Issues (any Jira project)
-Each issue's description holds a `Field | Value` table, then a `Cites:` line, then a link to its policy page. Add the labels, then post a comment starting with `Approved`.
+Each issue's description holds a `Field | Value` table, then a `Cites:` line, then a link to its policy page (paste the full browser URL containing `/pages/<id>/`, not a `/wiki/x/…` short link). Add the labels, then post a comment starting with `Approved`.
 
 | Issue | Field / Value rows | Cites | Labels | Expected verdict |
 | :--- | :--- | :--- | :--- | :--- |

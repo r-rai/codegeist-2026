@@ -68,7 +68,9 @@ function currentClausesFor(scenario: Scenario): PolicyClause[] {
 }
 
 function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
-  return seed.scenarios.find((s) => s.id === id) ?? seed.scenarios[0];
+  const s = seed.scenarios.find((x) => x.id === id);
+  if (!s) throw new Error(`seed scenario ${id} missing from seed/demo-data.json`);
+  return s;
 }
 
 function isEmbeddedIframe(): boolean {

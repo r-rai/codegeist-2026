@@ -53,7 +53,10 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   const violatedFields = new Set(report.policyDiffProof.witnesses.map((w) => w.field));
   const field = fields.find((f) => violatedFields.has(f)) ?? fields[0];
   const actual = field ? (request.payload[field] as number) : 0;
-  const thresholds = clauses.filter((c) => c.field === field && typeof c.value === 'number');
+  const thresholds = useMemo(
+    () => clauses.filter((c) => c.field === field && typeof c.value === 'number'),
+    [clauses, field],
+  );
 
   // Log scale so a 894M payload and a 7.8M ceiling both get room on one track.
   const [lo, hi] = useMemo(() => {
@@ -62,7 +65,10 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     return [Math.min(...vals) / 4, Math.max(...vals) * 2];
   }, [actual, thresholds]);
   const toPos = (v: number) => (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
-  const fromPos = (p: number) => Math.round(Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo))));
+  const fromPos = (p: number) => {
+    const v = Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
+    return Number.isInteger(actual) && v >= 1 ? Math.round(v) : Number(v.toPrecision(4));
+  };
 
   const [value, setValue] = useState(actual);
   const [samples, setSamples] = useState<Sample[]>([]);
@@ -79,7 +85,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     return () => {
       live = false;
     };
-  }, [request, policy, field, lo, hi]);
+  }, [request, policy, field, lo, hi, report.fallbackUsed]);
 
   useEffect(() => {
     if (!field) return;

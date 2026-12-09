@@ -14,7 +14,7 @@ async function getJson<T>(label: string, p: Promise<{ ok: boolean; status: numbe
   return (await res.json()) as T;
 }
 
-async function fetchAll(issueKey: string, client: Requester): Promise<Hydrated> {
+async function fetchAll(issueKey: string, client: Requester, seen: { labels?: string[] }): Promise<Hydrated> {
   const [issue, remotelinks] = await Promise.all([
     getJson<JiraIssue>(
       'Jira issue',
@@ -26,6 +26,7 @@ async function fetchAll(issueKey: string, client: Requester): Promise<Hydrated> 
   ]);
   const pageId = findPageId(remotelinks, issue.fields.description ?? {});
   const labels = issue.fields.labels ?? [];
+  seen.labels = labels; // later failures still pick the seed by `seed:<ID>` label (SPEC §3)
   if (!pageId) return { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
 
   const [current, versionList] = await Promise.all([
@@ -66,6 +67,7 @@ async function fetchAll(issueKey: string, client: Requester): Promise<Hydrated> 
  */
 export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const seen: { labels?: string[] } = {};
   try {
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -73,10 +75,10 @@ export async function hydrate(issueKey: string, client: Requester = api.asUser()
         HYDRATE_DEADLINE_MS,
       );
     });
-    return await Promise.race([fetchAll(issueKey, client), deadline]);
+    return await Promise.race([fetchAll(issueKey, client, seen), deadline]);
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
-    return { fallbackReason: e instanceof Error ? e.message : String(e) };
+    return { fallbackReason: e instanceof Error ? e.message : String(e), labels: seen.labels };
   } finally {
     clearTimeout(timer);
   }

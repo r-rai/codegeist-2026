@@ -30,6 +30,7 @@ export function nodeText(n: AdfNode | undefined): string {
   if (!n) return '';
   if (n.type === 'text') return n.text ?? '';
   if (n.type === 'mention') return String(n.attrs?.text ?? '');
+  if (n.type === 'hardBreak') return '\n';
   const inner = (n.content ?? []).map(nodeText).join('');
   return n.type === 'paragraph' || n.type === 'heading' ? `${inner}\n` : inner;
 }
@@ -45,10 +46,14 @@ function mentionNames(n: AdfNode): string[] {
   return names.concat(...(n.content ?? []).map(mentionNames));
 }
 
-/** Body rows (cells) of the first top-level table whose header row's first cell is `firstHeader`. */
+function* tables(n: AdfNode): Generator<AdfNode> {
+  if (n.type === 'table') yield n;
+  else for (const c of n.content ?? []) yield* tables(c);
+}
+
+/** Body rows (cells) of the first table, in document order (also inside layouts/panels/expands), whose header row's first cell is `firstHeader`. */
 export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
-  for (const t of doc.content ?? []) {
-    if (t.type !== 'table') continue;
+  for (const t of tables(doc)) {
     const rows = (t.content ?? []).map((r) => r.content ?? []);
     if (rows.length > 0 && nodeText(rows[0][0]).trim().toLowerCase() === firstHeader.toLowerCase()) {
       return rows.slice(1);
@@ -200,7 +205,11 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
     try {
       clauses = parseClauses(pageAdf(p));
     } catch (e) {
-      if (p !== current) continue; // a malformed historical version is skipped, never fatal
+      if (p !== current) {
+        // a malformed historical version is kept with no clauses (never fatal), so approvals on it still map to it
+        versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: [] });
+        continue;
+      }
       return { fallbackReason: e instanceof Error ? e.message : String(e) };
     }
     if (clauses === null && p === current) {

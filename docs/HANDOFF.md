@@ -6,7 +6,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 - **Checkpoint / Phase:** CP2 complete on `claude/cp2-live-adapter` (pushed; CI `verify.yml` run `48368483444` green). Not merged to `main`: Antigravity merges, then tags `rc-2` if the reviewer reports no open P0. `judge-auditor` CP2: 31/50 (see `docs/AGENT-LOG.md`).
 - **Last Gate (`bash scripts/verify.sh`):** PASS, re-run by the reviewer on `rc-1` (2026-12-09): 9/9 smoke, `test-gate.sh` 271/271, quickstart exit 0. CI `verify.yml` run `48307860594` on `rc-1` is green. · **Tag:** `rc-1`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-live-adapter.md` (`active`). `cp1-walking-skeleton.md` is `done`.
-- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001` v3, `development` v2.7.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
+- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001`, `development` v2.7.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** `docs/probes/cp1-capability-probe.json` complete (`api.asApp()` `jiraIssue` 200 / `373.3ms`, `confluencePages` 200 / `318.3ms`, `SignetGate Auditor` Rovo Chat + `verify-approval` PASS). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
@@ -21,6 +21,7 @@ None.
 ## Recent Decisions & Changed Files
 - [CP2 close-out] (1) `rovo:mcp` listing: the Rovo Studio tool picker shows only the `Verify Approval` action, with no SignetGate MCP server entry, so the module stays deployed but README makes **no MCP claim** (Best Agents bonus rests on the agent+action). (2) Site users have real names: committed captures crop them out (`docs/MANUAL-FIXES.md`); the CP3 video still needs fictional-named accounts. (3) Stray FIN-1 agent session and an empty draft agent deleted. (4) 390px checked in Demo Mode: 5/5 scenarios, no horizontal overflow, slider + brief present.
 - [CP2 judge fixes] Removed the `probeCapabilities` resolver + "Probe Live APIs" card (it logged full ADF bodies; fixtures already captured). Conversation starters are key-agnostic. Card headers lead with plain language, paper name as subtitle; latency pill reads "kernel N ms". README: probe row dropped from Verified Metrics, one-user Holders allowed, private-clone note. Deployed v2.7.0.
+- [CP2 reviewer fixes] Hydrate keeps `seed:` labels on post-issue failures; `hardBreak` splits `Cites`; clause/capability tables are found inside layouts/panels/expands; malformed historical versions are kept with no clauses; client fallback is FIN-408 by id; slider memo/deps/precision fixed. 5 new tests (`tests/smoke/hydrate.test.ts`). Clause links open the page but do not scroll (Section text is not Confluence's heading id): do not say "jump to clause" in the video.
 - [CP3 to-do from judge-auditor] `forge deploy -e production` + sharing link on README line 1; demo video + DEMO-SCRIPT + Devpost copy; storyboard re-based on live FIN-1/2/3 (or Recorded Run badge on seed footage); make repo public at submission; fresh-consent test on a new user (`04-fresh-install.png`).
 - [CP2 bonus 1] `rovo:mcp` `signet-mcp` reuses `verify-approval`, with `app.rovo` metadata. Lint: 0 issues. Deployed v2.5.0, no new scopes. Not listed in Rovo Studio as an MCP server (2026-12-09); kept, unclaimed.
 - [CP2 bonus 2/4] Scented counterfactual slider: 96 real `verify()` bins on a log track. "Copy Escalation Brief" uses `formatEscalationBrief` in `src/summary.ts`. Clause anchors are Confluence jump links via `router.open`.
@@ -33,7 +34,7 @@ None.
 - [CP2 step 1e] Jira issue, comments, labels, and remotelinks return 200. Fixtures are in `docs/probes/cp2-adf/` (scrubbed; see `docs/MANUAL-FIXES.md`).
 - [CP2 steps 2–4, 6, 8] Claude (`claude/cp2-live-adapter`) delivered:
   - `src/adapter/{parse,hydrate}.ts`, `src/summary.ts`, zero approvals ⇒ `unverified`, and the live resolver and action;
-  - tests: 18/18 smoke;
+  - tests: 24/24 smoke (incl. reviewer P1 fixes);
   - bench: `npm run bench -- --check` reproduces 5/5;
   - deploy: `v2.4.0`, with FIN-1 showing **Live Atlassian · VERIFIED**.
 - [CP2] Step 7 (`frontend/`) merged (`86fe452`): iframe-safe 10s `getContext()` timeout, Refresh button, `fallbackReason` + `requestedKey`, Mélange fold, Mulberry32 Sketchy SVG strokes; verified 5/5 scenarios at `1440x900` and `390x844` with `0` console/overflow errors.
