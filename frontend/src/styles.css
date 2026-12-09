@@ -688,20 +688,8 @@ code {
   overflow-wrap: anywhere;
 }
 
-.sg-probe-card {
-  margin-top: 0.9rem;
-}
 
-.sg-probe-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
 
-.sg-probe-head h3 {
-  margin: 0;
-}
 
 .sg-btn {
   padding: 0.38rem 0.75rem;
@@ -724,14 +712,6 @@ code {
   font-size: 0.76rem;
 }
 
-.sg-probe-pre {
-  margin: 0.7rem 0 0;
-  padding: 0.65rem;
-  background: oklch(0.96 0.005 250);
-  border-radius: 6px;
-  font-size: 0.76rem;
-  overflow-x: auto;
-}
 
 .sg-loading {
   padding: 2rem;
@@ -900,3 +880,10 @@ a.sg-anchor {
 .sg-scent-verdict.sg-scent-blocked { background: var(--vsup-blocked-bg); color: var(--vsup-blocked-fg); }
 .sg-scent-verdict.sg-scent-stale { background: var(--vsup-stale-bg); color: var(--vsup-stale-fg); }
 .sg-scent-verdict.sg-scent-unverified { background: var(--vsup-unverified-bg); color: var(--vsup-unverified-fg); }
+
+.sg-mech {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 400;
+  opacity: 0.7;
+}

@@ -37,3 +37,4 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
   - Product LLM spend $0.00.
   - `/usage`: 5h 31%, weekly 61%.
   - `reviewer` and `judge-auditor` not run yet.
+- **[CP2 judge-auditor - 2026-12-09]:** First audit, no baseline. TechImpl 8 / Design 6 / Impact 6 / Innovation 8 / Presentation 3 (provisional) = 31/50; Stage One PASS. 8 P0s: sharing link, video + Devpost, real names on site, storyboard vs live, private-repo clone, README probe metric, `rovo:mcp` unconfirmed, CI on branch. Fixed in-session: README metric + clone note, `rovo:mcp` claim withdrawn (not listed in Studio), CI green (`48368483444`), probe UI/logging removed, plain-language headers, key-agnostic starters (v2.7.0). The rest are CP3 items in `docs/HANDOFF.md`.

@@ -59,7 +59,7 @@ export function MelangeFold({
     <section className="sg-card sg-melange-card" aria-label="NetPlumber Clause Witnesses">
       <div className="sg-melange-header">
         <div>
-          <h3>NetPlumber Clause Witnesses</h3>
+          <h3>Policy clause checks <span className="sg-mech">NetPlumber witnesses</span></h3>
           <p className="sg-melange-caption">
             Mélange fold: Confluence clause plane ({policyTitle}) ↔ Jira payload ({issueKey})
           </p>

@@ -31,9 +31,9 @@ modules:
         eligible approver groups, Honeychecker retired clauses, and Recorded Run
         / Live Atlassian source verbatim.
       conversationStarters:
-        - Can FIN-408 be released?
-        - Verify approval compliance for SUP-219
-        - Check if HR-088 is affected by policy changes
+        - Can this issue be released?
+        - Verify the approvals on this issue against its linked policy
+        - Is this approval stale after the latest policy edit?
       actions:
         - verify-approval
   rovo:mcp:

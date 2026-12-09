@@ -43,23 +43,6 @@ export interface PanelPayload {
   };
 }
 
-interface ProbeEntry {
-  ok: boolean;
-  status: number | null;
-  elapsedMs: number;
-  error?: string;
-}
-
-interface ProbeSummary {
-  probedAt: string;
-  authMode?: string;
-  issueKey?: string | null;
-  jiraMyself: ProbeEntry;
-  jiraIssue?: ProbeEntry;
-  confluenceSpaces: ProbeEntry;
-  confluencePages?: ProbeEntry;
-}
-
 const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {
   verified: {
     label: 'VERIFIED',
@@ -152,8 +135,6 @@ export default function App() {
   const [panelData, setPanelData] = useState<PanelPayload | null>(null);
   const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [probe, setProbe] = useState<ProbeSummary | null>(null);
-  const [probeLoading, setProbeLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
   const [copied, setCopied] = useState(false);
@@ -302,19 +283,6 @@ export default function App() {
     setTimeout(() => setCopied(false), 1800);
   }
 
-  async function runCapabilityProbe() {
-    if (mode !== 'forge' || !bridgeRef.current) return;
-    setProbeLoading(true);
-    try {
-      const res = (await bridgeRef.current.invoke('probeCapabilities')) as ProbeSummary;
-      setProbe(res);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setProbeLoading(false);
-    }
-  }
-
   const report = panelData?.report;
   const scenario = panelData?.scenario;
   const verdict: Verdict = report?.verdict ?? 'unverified';
@@ -362,8 +330,8 @@ export default function App() {
             </span>
           )}
           {report && (
-            <span className="sg-pill sg-pill-latency" title="Kernel execution time">
-              {report.latencyMs.toFixed(2)} ms
+            <span className="sg-pill sg-pill-latency" title="Kernel execution time (excludes Jira/Confluence fetch)">
+              kernel {report.latencyMs.toFixed(2)} ms
             </span>
           )}
           {mode === 'forge' && (
@@ -465,7 +433,7 @@ export default function App() {
             />
 
             <section className="sg-card">
-              <h3>Flume DIFC Capabilities &amp; Honeychecker</h3>
+              <h3>Approver authority &amp; retired clauses <span className="sg-mech">Flume DIFC + Honeychecker</span></h3>
               <dl className="sg-kv">
                 <dt>DIFC Flow Status</dt>
                 <dd>{report.difcProof.ok ? 'Valid' : 'Missing Endorsement'}</dd>
@@ -505,7 +473,7 @@ export default function App() {
                 tone={verdict === 'unverified' ? 'unverified' : 'stale'}
                 className="sg-card"
               >
-                <h3>Adapton Staleness &amp; Early-Cutoff</h3>
+                <h3>Was the policy edited since approval? <span className="sg-mech">Adapton early cutoff</span></h3>
                 <p className="sg-policy-title">{scenario.policyTitle}</p>
                 <dl className="sg-kv">
                   <dt>Policy Versions</dt>
@@ -557,24 +525,6 @@ export default function App() {
             <ScentedCounterfactual request={panelData.input.request} policy={panelData.input.policy} report={report} />
           )}
 
-          {mode === 'forge' && (
-            <section className="sg-card sg-probe-card">
-              <div className="sg-probe-head">
-                <h3>Atlassian REST Capability Probe</h3>
-                <button
-                  type="button"
-                  className="sg-btn"
-                  onClick={() => void runCapabilityProbe()}
-                  disabled={probeLoading}
-                >
-                  {probeLoading ? 'Probing...' : 'Probe Live APIs'}
-                </button>
-              </div>
-              {probe && (
-                <pre className="sg-probe-pre">{JSON.stringify(probe, null, 2)}</pre>
-              )}
-            </section>
-          )}
         </main>
       ) : (
         <div className="sg-loading">Running deterministic verification...</div>
