@@ -1,6 +1,6 @@
 # Work Order: CP2 Live Adapter + Rovo Live + Perceptual Lenses + Bench
 
-- **Status:** `active`
+- **Status:** `active` (implementation complete on `claude/cp2-live-adapter`; awaiting merge + review)
 - **Checkpoint:** CP2 (due Dec 15, 2026, 21:00 IST; tag `rc-2`)
 - **Owner:** Antigravity executes via `/swarm` with 3 workers. Claude `reviewer` runs on the report-back, then `judge-auditor` runs.
 - **Plan File:** `docs/plans/cp2-live-adapter.md`
@@ -181,10 +181,32 @@ Then add the Mélange / VSUP / Sketchy lenses and the `npm run bench -- --check`
   Without these, CP2 has not happened.
 
 ## 6. Report-Back Block
-- **Commits made:** [hash + subject]
-- **Gate (`bash scripts/verify.sh`) result:** [PASS/FAIL + test counts + CI run id **on the pushed head**]
-- **Probe rulings (step 1 a–e):** [asUser/asApp, scopes added, mention names]
-- **Items done / deferred:** [...]
-- **Out-of-lock files touched:** [None / list]
-- **`rovo:mcp` go/no-go:** [...]
-- **Checkpoint `/usage` snapshot:** [logged by Claude at review]
+- **Commits made:** on `claude/cp2-live-adapter`:
+  - `eabe5d4` steps 1–4, 6, 8;
+  - `abe576e` bonus 2 and 4;
+  - the final commit: bonus 1 and 3, README, and docs (see `git log main..claude/cp2-live-adapter`).
+- **Gate (`bash scripts/verify.sh`) result:** PASS locally:
+  - 19/19 smoke tests;
+  - `test-gate.sh` 271/271;
+  - `npm run bench -- --check` 5/5;
+  - `quickstart.sh` exit 0.
+
+  CI has not run on this head: the branch is not merged to `main` (Claude does not write `main`).
+- **Probe rulings (step 1 a–e):**
+  - **(a)** `asUser` PASS for the panel and Rovo, with no consent prompt for the installing user.
+  - **(b)** Mention `attrs.text` present.
+  - **(c)** Versions endpoints 200 (~200ms).
+  - **(d)** `spaceKey` derived from `_links.webui`.
+  - **(e)** Jira reads 200.
+  - No scopes added. Details: `docs/probes/cp2-live-probe.json`.
+- **Items done / deferred:**
+  - Done:
+    - Steps 1–4, 6, 7 (Antigravity), 8, and 9 (README + before/after/honeychecker PNGs).
+    - Bonus 1–4.
+  - Deferred:
+    - `cp2-rovo-live.png`: captured, but held back because it shows a real site user name.
+    - `cp2-mcp.png`: Rovo Studio required a re-login.
+    - 390px check for the new components.
+- **Out-of-lock files touched:** Claude acted as all three workers on its own branch: `src/`, `manifest.yml`, `frontend/`, `tests/`, `scripts/app/`, `docs/assets/`, `README.md`, `docs/probes/`.
+- **`rovo:mcp` go/no-go:** GO (lint 0, deploy v2.5.0+). Listing in Rovo is unverified; see HANDOFF.
+- **Checkpoint `/usage` snapshot:** not logged; Claude cannot read `/usage` from this session.

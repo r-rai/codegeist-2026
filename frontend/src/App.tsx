@@ -485,7 +485,9 @@ export default function App() {
                 <dd>
                   {report.difcProof.eligibleGroups.length > 0
                     ? report.difcProof.eligibleGroups.join(', ')
-                    : 'None required'}
+                    : report.difcProof.ok
+                      ? 'None required'
+                      : 'No holders listed in the policy Capability table'}
                 </dd>
                 <dt>Honeychecker Alarm</dt>
                 <dd>

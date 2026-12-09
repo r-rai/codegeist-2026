@@ -2,6 +2,13 @@ app:
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e
+  rovo:
+    tag: signet
+    description: Deterministic approval verification against linked Confluence policy.
+    keywords:
+      - approval
+      - policy
+      - compliance
 modules:
   jira:issuePanel:
     - key: signet-panel
@@ -28,6 +35,11 @@ modules:
         - Verify approval compliance for SUP-219
         - Check if HR-088 is affected by policy changes
       actions:
+        - verify-approval
+  rovo:mcp:
+    - key: signet-mcp
+      name: SignetGate Verifier
+      tools:
         - verify-approval
   action:
     - key: verify-approval
