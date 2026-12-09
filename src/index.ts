@@ -1,58 +1,70 @@
 import { makeResolver } from '@forge/resolver';
-import api, { route } from '@forge/api';
+import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
-import type { Scenario, SeedFile } from './engine/contracts';
+import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile } from './engine/contracts';
+import { hydrate } from './adapter/hydrate';
+import { findPageId } from './adapter/parse';
+import { formatActionSummary } from './summary';
 import rawSeed from '../seed/demo-data.json';
 
 const seed = rawSeed as unknown as SeedFile;
 const REST_TIMEOUT_MS = 10_000;
+const DEFAULT_SEED_ID = 'FIN-408';
 
-function findScenario(issueKey?: string): Scenario {
-  if (issueKey) {
-    const match = seed.scenarios.find((s) => s.id === issueKey);
+/** SPEC §3 Tier A fallback: `seed:<ID>` label -> same key -> FIN-408, always by id. */
+function findSeed(labels: string[] = [], issueKey?: string): Scenario {
+  const labelled = labels.find((l) => l.startsWith('seed:'))?.slice(5);
+  for (const id of [labelled, issueKey, DEFAULT_SEED_ID]) {
+    const match = seed.scenarios.find((s) => s.id === id);
     if (match) return match;
   }
-  return seed.scenarios[0];
+  throw new Error(`seed scenario ${DEFAULT_SEED_ID} missing from seed/demo-data.json`);
 }
 
-function formatActionSummary(
-  scenario: Scenario,
-  report: Awaited<ReturnType<typeof verify>>,
-): string {
-  const lines = [
-    `SignetGate Verdict for ${report.key} (${scenario.request.title}): ${report.verdict.toUpperCase()}`,
-    `Source: ${report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'} | Policy: ${scenario.policy.title} (v${report.stalenessProof.currentVersion})`,
-  ];
-  if (report.policyDiffProof.witnesses.length > 0) {
-    const wText = report.policyDiffProof.witnesses
-      .map(
-        (w) =>
-          `${w.clauseId} (${w.field} ${w.op} ${String(w.expected)}; actual=${String(w.actual)}; anchor=#${w.anchor}; endorsed=${String(w.endorsed)})`,
-      )
-      .join('; ');
-    lines.push(`Witnesses: ${wText}`);
+function view(id: string, narrative: string, request: ApprovalRequest, policy: PolicyDoc) {
+  const versions = [...policy.versions].sort((a, b) => a.version - b.version);
+  return {
+    id,
+    narrative,
+    title: request.title,
+    policyTitle: policy.title,
+    payload: request.payload,
+    approvals: request.approvals,
+    clauses: versions.length > 0 ? versions[versions.length - 1].clauses : [],
+  };
+}
+
+/** One path for panel and Rovo: hydrate -> verify, else the labelled Recorded Run with its reason. */
+async function verifyLiveOrRecorded(requestedKey: string | undefined, consentFallback = false) {
+  let h: Awaited<ReturnType<typeof hydrate>>;
+  if (!requestedKey) {
+    h = { fallbackReason: 'no issue key in context' };
+  } else {
+    try {
+      h = await hydrate(requestedKey);
+    } catch (e) {
+      if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
+      h = { fallbackReason: 'Forge user consent required: open the SignetGate issue panel once and click Allow access' };
+    }
   }
-  if (report.difcProof.missingPlus.length > 0) {
-    lines.push(
-      `Missing Capabilities: ${report.difcProof.missingPlus.map((t) => `D+:${t}`).join(', ')}`,
+  if ('request' in h) {
+    const report = await verify(h.request, h.policy);
+    const scenario = view(
+      h.request.key,
+      `Live verification of ${h.request.key} against "${h.policy.title}" v${report.stalenessProof.currentVersion}.`,
+      h.request,
+      h.policy,
     );
+    return { report, scenario, requestedKey, policyPageUrl: h.policyPageUrl, versionsTruncated: h.versionsTruncated };
   }
-  if (report.difcProof.eligibleGroups.length > 0) {
-    lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.join(', ')}`);
-  }
-  if (report.honeyReport.tripped) {
-    lines.push(`Honeychecker Retired Clauses Cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
-  }
-  if (report.stalenessProof.stale) {
-    lines.push(
-      `Stale Policy: approved on v${report.stalenessProof.approvedVersion}, current is v${report.stalenessProof.currentVersion}`,
-    );
-  } else if (report.stalenessProof.earlyCutoff) {
-    lines.push(
-      `Adapton Early-Cutoff: v${report.stalenessProof.approvedVersion} -> v${report.stalenessProof.currentVersion} digest unchanged`,
-    );
-  }
-  return lines.join('\n');
+  const s = findSeed(h.labels, requestedKey);
+  const report = await verify(s.request, s.policy, { fallbackUsed: true });
+  return {
+    report,
+    scenario: view(s.id, s.narrative, s.request, s.policy),
+    requestedKey,
+    fallbackReason: h.fallbackReason,
+  };
 }
 
 async function timedFetchJson<T = unknown>(
@@ -90,55 +102,6 @@ async function timedFetchJson<T = unknown>(
   }
 }
 
-function matchPageIdFromUrl(url: string): string | null {
-  const pathMatch = url.match(/\/pages\/(\d+)/);
-  if (pathMatch) return pathMatch[1];
-  const queryMatch = url.match(/[?&]pageId=(\d+)/);
-  if (queryMatch) return queryMatch[1];
-  return null;
-}
-
-function extractConfluencePageId(remotelinks: unknown, description: unknown): string | null {
-  if (Array.isArray(remotelinks)) {
-    for (const link of remotelinks) {
-      if (link && typeof link === 'object') {
-        const obj = (link as { object?: { url?: string }; globalId?: string }).object;
-        const globalId = (link as { globalId?: string }).globalId;
-        if (obj?.url) {
-          const id = matchPageIdFromUrl(obj.url);
-          if (id) return id;
-        }
-        if (globalId) {
-          const id = matchPageIdFromUrl(globalId);
-          if (id) return id;
-        }
-      }
-    }
-  }
-  const stack: unknown[] = [description];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!cur || typeof cur !== 'object') continue;
-    if (Array.isArray(cur)) {
-      for (const item of cur) stack.push(item);
-      continue;
-    }
-    const rec = cur as Record<string, unknown>;
-    if (typeof rec.url === 'string') {
-      const id = matchPageIdFromUrl(rec.url);
-      if (id) return id;
-    }
-    if (typeof rec.href === 'string') {
-      const id = matchPageIdFromUrl(rec.href);
-      if (id) return id;
-    }
-    for (const val of Object.values(rec)) {
-      if (val && typeof val === 'object') stack.push(val);
-    }
-  }
-  return null;
-}
-
 function extractMentionsFromAdf(adf: unknown): Array<{ id: string | null; text: string | null; accessLevel: string | null; userType: string | null }> {
   const mentions: Array<{ id: string | null; text: string | null; accessLevel: string | null; userType: string | null }> = [];
   const stack: unknown[] = [adf];
@@ -170,23 +133,8 @@ export const handler = makeResolver({
   verifyIssue: async (req) => {
     const payload = (req.payload ?? {}) as { issueKey?: string };
     const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    const requestedKey = payload.issueKey ?? ext.issue?.key;
-    const scenario = findScenario(requestedKey);
-    const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
-    const versions = [...scenario.policy.versions].sort((a, b) => a.version - b.version);
-    const currentClauses = versions.length > 0 ? versions[versions.length - 1].clauses : [];
-    return {
-      report,
-      scenario: {
-        id: scenario.id,
-        narrative: scenario.narrative,
-        title: scenario.request.title,
-        policyTitle: scenario.policy.title,
-        payload: scenario.request.payload,
-        approvals: scenario.request.approvals,
-        clauses: currentClauses,
-      },
-    };
+    // NeedsAuthenticationError propagates so @forge/bridge shows the "Allow access" prompt.
+    return verifyLiveOrRecorded(payload.issueKey ?? ext.issue?.key);
   },
 
   probeCapabilities: async (req) => {
@@ -233,7 +181,7 @@ export const handler = makeResolver({
       jiraIssue.body && typeof jiraIssue.body === 'object'
         ? (jiraIssue.body.fields as { description?: unknown } | undefined)?.description
         : undefined;
-    const pageId = extractConfluencePageId(jiraRemotelinks.body, jiraDescription);
+    const pageId = findPageId(jiraRemotelinks.body, (jiraDescription ?? {}) as object);
 
     let confluencePageCurrent: Record<string, unknown> | null = null;
     let confluencePageVersions: Record<string, unknown> | null = null;
@@ -340,34 +288,20 @@ export const handler = makeResolver({
 });
 
 export async function verifyApprovalAction(payload: { issueKey?: string }) {
-  const requestedKey = payload?.issueKey;
-  const isSeedKey = seed.scenarios.some((s) => s.id === requestedKey);
-  if (requestedKey && !isSeedKey) {
-    // Step 1(a) Rovo asUser probe: let NeedsAuthenticationError bubble without catching
-    const t0 = performance.now();
-    const res = await api.asUser().requestJira(
-      route`/rest/api/3/issue/${requestedKey}?fields=summary`,
-    );
-    const elapsedMs = Number((performance.now() - t0).toFixed(1));
-    const data = (await res.json()) as { key?: string; fields?: { summary?: string } };
-    const scenario = findScenario(requestedKey);
-    const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
-    return {
-      summary: `CP2 Step 1 Rovo asUser probe for ${requestedKey}: status=${res.status} ok=${res.ok} elapsedMs=${elapsedMs} summary="${data.fields?.summary ?? ''}"`,
-      asUserProbe: {
-        ok: res.ok,
-        status: res.status,
-        elapsedMs,
-        key: data.key ?? requestedKey,
-        summary: data.fields?.summary ?? null,
-      },
-      report,
-    };
-  }
-  const scenario = findScenario(requestedKey);
-  const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
+  const result = await verifyLiveOrRecorded(payload?.issueKey?.trim().toUpperCase(), true);
   return {
-    summary: formatActionSummary(scenario, report),
-    report,
+    summary: formatActionSummary(
+      {
+        title: result.scenario.title,
+        policyTitle: result.scenario.policyTitle,
+        requestedKey: result.requestedKey,
+        fallbackReason: result.fallbackReason,
+      },
+      result.report,
+    ),
+    report: result.report,
+    requestedKey: result.requestedKey,
+    fallbackReason: result.fallbackReason,
+    policyPageUrl: result.policyPageUrl,
   };
 }

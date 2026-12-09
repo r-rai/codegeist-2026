@@ -1,0 +1,438 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "66400",
+  "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/issue/66400",
+  "key": "FIN-1",
+  "fields": {
+    "summary": "Release Q4 interest payment wire — Ostrander Term Loan B",
+    "issuetype": {
+      "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/issuetype/10209",
+      "id": "10209",
+      "description": "",
+      "iconUrl": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+      "name": "Task",
+      "subtask": false,
+      "avatarId": 10318,
+      "entityId": "ab6af4af-183e-45b2-bce0-91a198dce647",
+      "hierarchyLevel": 0
+    },
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "table",
+          "attrs": {
+            "isNumberColumnEnabled": false,
+            "layout": "align-start",
+            "localId": "99ebd66a-4aa0-4043-98d0-71f9f51c8d38"
+          },
+          "content": [
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "ea986fcdbee3"
+              },
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "localId": "8fd8396eae31"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Field",
+                          "marks": [
+                            {
+                              "type": "strong"
+                            }
+                          ]
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "e2f18d79a470"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "localId": "d62232e9c338"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Value",
+                          "marks": [
+                            {
+                              "type": "strong"
+                            }
+                          ]
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "3f9c8f1f2abb"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "a7d9194a9fdf"
+              },
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "6a8e25fc6158"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "amount_usd"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "f7d2627d90e0"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "27e919a63140"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "$12,000,000"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "3b7d90541278"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "34ec6fbbb410"
+              },
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "a4953dbf8e04"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "payment_type"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "b34f7f3a2694"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "e9840d433d89"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "interest"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "0d49eb8e59ed"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "805f3396e335"
+              },
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "be85dd77f972"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "currency"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "6c80aa2aa9dc"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "26af1f5de2f5"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "USD"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "30893b896e92"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "1275a4ee3b76"
+              },
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "4d109de96e25"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "counterparty"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "226cd4aa6602"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "91bd474912b3"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Ostrander Term Loan B lender syndicate"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "f2ba6fdf8be5"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "attrs": {
+                "localId": "cfc543b6a68a"
+              },
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "200f809d0c68"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "value_date"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "a26b0fa21f1f"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "localId": "e576dce03e8d"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "2026-12-14"
+                        }
+                      ],
+                      "attrs": {
+                        "localId": "6542dfab0ea9"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Cites: T-4.2"
+            }
+          ],
+          "attrs": {
+            "localId": "124b661f1d4f"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "localId": "3b54c8daed24"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "https://one-atlas-ecqa.atlassian.net/wiki/spaces/SGP/pages/4096001/Meridian+Treasury+Wire+Release+SOP",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://one-atlas-ecqa.atlassian.net/wiki/spaces/SGP/pages/4096001/Meridian+Treasury+Wire+Release+SOP"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " "
+            }
+          ],
+          "attrs": {
+            "localId": "990bb0ebcf3e"
+          }
+        }
+      ]
+    },
+    "comment": {
+      "comments": [
+        {
+          "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/issue/66400/comment/84900",
+          "id": "84900",
+          "author": {
+            "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/user?accountId=70121%3A0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+            "accountId": "70121:0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+            "displayName": "Kofi Mensah",
+            "active": true,
+            "timeZone": "Africa/Accra",
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Approved — treasury operations review complete."
+                  }
+                ],
+                "attrs": {
+                  "localId": "371305e49961"
+                }
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/user?accountId=70121%3A0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+            "accountId": "70121:0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+            "displayName": "Kofi Mensah",
+            "active": true,
+            "timeZone": "Africa/Accra",
+            "accountType": "atlassian"
+          },
+          "created": "2026-12-09T09:06:40.630-0500",
+          "updated": "2026-12-09T09:07:34.072-0500",
+          "jsdPublic": true
+        }
+      ],
+      "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/issue/66400/comment",
+      "maxResults": 1,
+      "total": 1,
+      "startAt": 0
+    },
+    "reporter": {
+      "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/user?accountId=70121%3A0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+      "accountId": "70121:0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+      "displayName": "Kofi Mensah",
+      "active": true,
+      "timeZone": "Africa/Accra",
+      "accountType": "atlassian"
+    },
+    "labels": [
+      "int:treasury-interest-release",
+      "sec:treasury-confidential",
+      "seed:FIN-408"
+    ]
+  }
+}

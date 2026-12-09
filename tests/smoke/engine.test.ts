@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '../../src/engine/index';
 import type { SeedFile } from '../../src/engine/contracts';
+import { formatActionSummary } from '../../src/summary';
 
 const seedPath = resolve(process.cwd(), 'seed/demo-data.json');
 const seed = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedFile;
@@ -89,5 +90,27 @@ describe('signet-engine deterministic verification', () => {
     expect(blocked.verdict).toBe('blocked');
     expect(blocked.policyDiffProof.witnesses.find((w) => w.field === 'tenure_years')?.actual).toBeNull();
     expect(blocked.policyDiffProof.witnesses.find((w) => w.field === 'carryover_days')?.actual).toBe('five');
+  });
+});
+
+describe('CP2 kernel ruling + action summary', () => {
+  it('zero approvals => unverified (SPEC §4 precedence #1)', async () => {
+    const fin = getScenario('FIN-408');
+    const report = await verify({ ...fin.request, approvals: [] }, fin.policy);
+    expect(report.verdict).toBe('unverified');
+  });
+
+  it('action payload stays under 100 KB and fallback line 1 names the seed and the reason', async () => {
+    for (const s of seed.scenarios) {
+      const report = await verify(s.request, s.policy, { fallbackUsed: true });
+      const summary = formatActionSummary(
+        { title: s.request.title, policyTitle: s.policy.title, requestedKey: 'FIN-1', fallbackReason: 'Jira issue returned HTTP 404' },
+        report,
+      );
+      expect(JSON.stringify({ summary, report }).length).toBeLessThan(100_000);
+      expect(summary.split('\n')[0]).toBe(
+        `Recorded Run of ${s.id} (live data unavailable for FIN-1: Jira issue returned HTTP 404)`,
+      );
+    }
   });
 });

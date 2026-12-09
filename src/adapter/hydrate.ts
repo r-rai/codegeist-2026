@@ -1,0 +1,83 @@
+// I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
+import api, { NeedsAuthenticationError, route } from '@forge/api';
+import { assemble, findPageId, type Assembled, type ConfluencePage, type JiraIssue } from './parse';
+
+export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
+const MAX_VERSIONS = 20;
+
+type Requester = ReturnType<typeof api.asUser>;
+export type Hydrated = Assembled & { versionsTruncated?: boolean; labels?: string[] };
+
+async function getJson<T>(label: string, p: Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>): Promise<T> {
+  const res = await p;
+  if (!res.ok) throw new Error(`${label} returned HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function fetchAll(issueKey: string, client: Requester): Promise<Hydrated> {
+  const [issue, remotelinks] = await Promise.all([
+    getJson<JiraIssue>(
+      'Jira issue',
+      client.requestJira(
+        route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project`,
+      ),
+    ),
+    getJson<unknown>('Jira remote links', client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`)),
+  ]);
+  const pageId = findPageId(remotelinks, issue.fields.description ?? {});
+  const labels = issue.fields.labels ?? [];
+  if (!pageId) return { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
+
+  const [current, versionList] = await Promise.all([
+    getJson<ConfluencePage>(
+      'Confluence page',
+      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
+    ),
+    getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
+      'Confluence versions',
+      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?limit=${String(MAX_VERSIONS)}`),
+    ),
+  ]);
+  const older = versionList.results
+    .map((v) => v.number)
+    .filter((n) => n !== current.version.number)
+    .sort((a, b) => b - a)
+    .slice(0, MAX_VERSIONS - 1);
+  const history = await Promise.all(
+    older.map((n) =>
+      getJson<ConfluencePage>(
+        `Confluence page v${n}`,
+        client.requestConfluence(
+          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+        ),
+      ),
+    ),
+  );
+  return {
+    ...assemble(issue, [...history, current]),
+    labels,
+    versionsTruncated: Boolean(versionList._links?.next),
+  };
+}
+
+/**
+ * Live hydrate under one 10s deadline. Any failure becomes `{ fallbackReason }`, except
+ * NeedsAuthenticationError, which is rethrown so Forge can show the user-consent prompt.
+ */
+export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`live hydrate exceeded ${HYDRATE_DEADLINE_MS / 1000}s`)),
+        HYDRATE_DEADLINE_MS,
+      );
+    });
+    return await Promise.race([fetchAll(issueKey, client), deadline]);
+  } catch (e) {
+    if (e instanceof NeedsAuthenticationError) throw e;
+    return { fallbackReason: e instanceof Error ? e.message : String(e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}

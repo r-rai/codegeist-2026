@@ -1,0 +1,47 @@
+{
+  "generatedAt": "2026-12-09T17:37:15.020Z",
+  "node": "v22.23.5",
+  "runsPerScenario": 200,
+  "reproduced": "5/5",
+  "scenarios": {
+    "FIN-408": {
+      "expected": "blocked",
+      "verdicts": {
+        "blocked": 200
+      },
+      "reproduced": true
+    },
+    "SUP-219": {
+      "expected": "blocked",
+      "verdicts": {
+        "blocked": 200
+      },
+      "reproduced": true
+    },
+    "HR-088": {
+      "expected": "verified",
+      "verdicts": {
+        "verified": 200
+      },
+      "reproduced": true
+    },
+    "MKT-114": {
+      "expected": "stale",
+      "verdicts": {
+        "stale": 200
+      },
+      "reproduced": true
+    },
+    "OPS-307": {
+      "expected": "blocked",
+      "verdicts": {
+        "blocked": 200
+      },
+      "reproduced": true
+    }
+  },
+  "latencyMs": {
+    "p50": 0.125,
+    "p95": 0.215
+  }
+}

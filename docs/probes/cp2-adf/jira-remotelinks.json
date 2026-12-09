@@ -1,0 +1,20 @@
+[
+  {
+    "id": 10102,
+    "self": "https://api.atlassian.com/ex/jira/aefea7a6-6baa-4eb0-8dda-44a421a3ace5/rest/api/3/issue/FIN-1/remotelink/10102",
+    "globalId": "appId=ab161b9c-8d25-3204-89dc-d0af4760bc58&pageId=4096001",
+    "application": {
+      "type": "com.atlassian.confluence",
+      "name": "System Confluence"
+    },
+    "relationship": "Wiki Page",
+    "object": {
+      "url": "https://one-atlas-ecqa.atlassian.net/wiki/pages/viewpage.action?pageId=4096001",
+      "title": "Wiki Page",
+      "icon": {},
+      "status": {
+        "icon": {}
+      }
+    }
+  }
+]

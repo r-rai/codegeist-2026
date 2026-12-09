@@ -1,0 +1,256 @@
+// Pure ADF -> SPEC §4 Live Adapter mapping. No @forge/* imports: tested offline on docs/probes/cp2-adf/*.json.
+import type {
+  Approval,
+  ApprovalRequest,
+  ClauseOp,
+  LabelSet,
+  PolicyClause,
+  PolicyDoc,
+  PolicyVersion,
+  Scalar,
+} from '../engine/contracts';
+
+export interface AdfNode {
+  type?: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  content?: AdfNode[];
+}
+type Row = AdfNode[];
+
+/** SPEC §4: trim, strip `,` `$` `USD` `%`; a finite number becomes a number, else the trimmed string. */
+export function normalize(cell: string): Scalar {
+  const s = cell.trim();
+  const stripped = s.replace(/,|\$|USD|%/g, '').trim();
+  // Empty after stripping (e.g. the cell "USD") stays a string: Number('') is 0.
+  return stripped !== '' && Number.isFinite(Number(stripped)) ? Number(stripped) : s;
+}
+
+export function nodeText(n: AdfNode | undefined): string {
+  if (!n) return '';
+  if (n.type === 'text') return n.text ?? '';
+  if (n.type === 'mention') return String(n.attrs?.text ?? '');
+  const inner = (n.content ?? []).map(nodeText).join('');
+  return n.type === 'paragraph' || n.type === 'heading' ? `${inner}\n` : inner;
+}
+
+function mentionIds(n: AdfNode): string[] {
+  const ids = n.type === 'mention' && typeof n.attrs?.id === 'string' ? [n.attrs.id] : [];
+  return ids.concat(...(n.content ?? []).map(mentionIds));
+}
+
+function mentionNames(n: AdfNode): string[] {
+  const names =
+    n.type === 'mention' && typeof n.attrs?.text === 'string' ? [n.attrs.text.replace(/^@/, '')] : [];
+  return names.concat(...(n.content ?? []).map(mentionNames));
+}
+
+/** Body rows (cells) of the first top-level table whose header row's first cell is `firstHeader`. */
+export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
+  for (const t of doc.content ?? []) {
+    if (t.type !== 'table') continue;
+    const rows = (t.content ?? []).map((r) => r.content ?? []);
+    if (rows.length > 0 && nodeText(rows[0][0]).trim().toLowerCase() === firstHeader.toLowerCase()) {
+      return rows.slice(1);
+    }
+  }
+  return null;
+}
+
+const cell = (r: Row, i: number) => nodeText(r[i]).trim();
+
+export function parsePayload(description: AdfNode): Record<string, Scalar> {
+  const payload: Record<string, Scalar> = {};
+  for (const r of findTable(description, 'Field') ?? []) {
+    if (cell(r, 0)) payload[cell(r, 0)] = normalize(cell(r, 1));
+  }
+  return payload;
+}
+
+export function parseCites(description: AdfNode): string[] {
+  const ids: string[] = [];
+  for (const m of nodeText(description).matchAll(/Cites:\s*([^\n]+)/gi)) {
+    for (const id of m[1].split(',').map((x) => x.trim())) if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** `sec:<tag>` / `int:<tag>` tokens from labels or free text. */
+export function parseLabelSet(tokens: string[]): LabelSet {
+  const set: LabelSet = { secrecy: [], integrity: [] };
+  for (const m of tokens.join(' ').matchAll(/\b(sec|int):([\w.-]+)/g)) {
+    const list = m[1] === 'sec' ? set.secrecy : set.integrity;
+    if (!list.includes(m[2])) list.push(m[2]);
+  }
+  return set;
+}
+
+const OPS: Record<string, ClauseOp> = {
+  '<=': '<=', '≤': '<=', '<': '<', '>=': '>=', '≥': '>=', '>': '>', '==': '==', '=': '==', '!=': '!=', '≠': '!=',
+};
+const NO_ESCALATION = new Set(['', '-', '—', '–', 'none']);
+
+/** Clause table -> clauses; `null` if the version has no clause table; throws on a malformed row. */
+export function parseClauses(page: AdfNode): PolicyClause[] | null {
+  const rows = findTable(page, 'Clause');
+  if (!rows) return null;
+  return rows
+    .filter((r) => cell(r, 0))
+    .map((r) => {
+      const op = OPS[cell(r, 2)];
+      if (!op) throw new Error(`clause ${cell(r, 0)} has unsupported operator "${cell(r, 2)}"`);
+      const esc = cell(r, 4);
+      const clause: PolicyClause = {
+        id: cell(r, 0),
+        field: cell(r, 1),
+        op,
+        value: normalize(cell(r, 3)),
+        anchor: cell(r, 5),
+        text: '',
+      };
+      if (!NO_ESCALATION.has(esc.toLowerCase())) clause.escalation = esc;
+      return clause;
+    });
+}
+
+/** Capability table: capability -> holders' accountIds and display names. */
+export function parseCapabilities(page: AdfNode): Record<string, { ids: string[]; names: string[] }> {
+  const caps: Record<string, { ids: string[]; names: string[] }> = {};
+  for (const r of findTable(page, 'Capability') ?? []) {
+    if (cell(r, 0)) caps[cell(r, 0)] = { ids: mentionIds(r[1] ?? {}), names: mentionNames(r[1] ?? {}) };
+  }
+  return caps;
+}
+
+/** Jira returns `...-0500`; make it ISO-8601 (`-05:00`) so Date.parse is reliable. */
+export function parseJiraTime(s: string): number {
+  return Date.parse(s.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+}
+
+export function pageIdFromUrl(url: string): string | null {
+  return url.match(/\/pages\/(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
+}
+
+/** SPEC §4: the first Confluence page link in the issue (remote links, then description links). */
+export function findPageId(remotelinks: unknown, description: AdfNode): string | null {
+  for (const l of Array.isArray(remotelinks) ? remotelinks : []) {
+    const id = pageIdFromUrl(String(l?.object?.url ?? '')) ?? pageIdFromUrl(String(l?.globalId ?? ''));
+    if (id) return id;
+  }
+  const stack: unknown[] = [description];
+  while (stack.length) {
+    const cur = stack.shift();
+    if (!cur || typeof cur !== 'object') continue;
+    const rec = cur as Record<string, unknown>;
+    for (const k of ['href', 'url']) {
+      const id = typeof rec[k] === 'string' ? pageIdFromUrl(rec[k] as string) : null;
+      if (id) return id;
+    }
+    stack.push(...Object.values(rec));
+  }
+  return null;
+}
+
+export interface JiraComment {
+  author?: { accountId?: string; displayName?: string };
+  created: string;
+  body?: AdfNode;
+}
+export interface JiraIssue {
+  key: string;
+  fields: {
+    summary?: string;
+    description?: AdfNode | null;
+    labels?: string[];
+    reporter?: { displayName?: string };
+    project?: { name?: string };
+    comment?: { comments?: JiraComment[] };
+  };
+}
+export interface ConfluencePage {
+  id: string;
+  title: string;
+  version: { number: number; createdAt: string };
+  body?: { atlas_doc_format?: { value?: string | AdfNode } };
+  _links?: { webui?: string; base?: string };
+}
+
+export function pageAdf(page: ConfluencePage): AdfNode {
+  const v = page.body?.atlas_doc_format?.value;
+  return typeof v === 'string' ? (JSON.parse(v) as AdfNode) : (v ?? {});
+}
+
+export type Assembled =
+  | { request: ApprovalRequest; policy: PolicyDoc; policyPageUrl?: string }
+  | { fallbackReason: string };
+
+/**
+ * Map raw Jira + Confluence responses to the frozen contract.
+ * `pages` holds the current page plus any historical versions, each with an ADF body.
+ */
+export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
+  const description = issue.fields.description ?? {};
+  const sorted = [...pages].sort((a, b) => a.version.number - b.version.number);
+  const current = sorted[sorted.length - 1];
+  if (!current) return { fallbackReason: 'no linked Confluence policy page' };
+
+  const versions: PolicyVersion[] = [];
+  for (const p of sorted) {
+    let clauses: PolicyClause[] | null;
+    try {
+      clauses = parseClauses(pageAdf(p));
+    } catch (e) {
+      if (p !== current) continue; // a malformed historical version is skipped, never fatal
+      return { fallbackReason: e instanceof Error ? e.message : String(e) };
+    }
+    if (clauses === null && p === current) {
+      return { fallbackReason: 'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table' };
+    }
+    versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: clauses ?? [] });
+  }
+
+  const currentAdf = pageAdf(current);
+  const caps = parseCapabilities(currentAdf);
+  const capabilityGrants: Record<string, string[]> = {};
+  for (const [cap, h] of Object.entries(caps)) capabilityGrants[cap] = h.names;
+
+  const approvals: Approval[] = (issue.fields.comment?.comments ?? [])
+    .filter((c) => /^\s*approved\b/i.test(nodeText(c.body)))
+    .map((c) => {
+      const at = parseJiraTime(c.created);
+      const id = c.author?.accountId ?? '';
+      return {
+        approver: c.author?.displayName ?? 'Unknown approver',
+        group: '',
+        approvedAt: new Date(at).toISOString(),
+        policyVersion: Math.max(0, ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version)),
+        capabilities: Object.entries(caps).filter(([, h]) => id && h.ids.includes(id)).map(([cap]) => cap),
+      };
+    });
+
+  const webui = current._links?.webui ?? '';
+  return {
+    request: {
+      key: issue.key,
+      title: issue.fields.summary ?? issue.key,
+      product: 'jira',
+      requester: {
+        displayName: issue.fields.reporter?.displayName ?? '',
+        team: issue.fields.project?.name ?? '',
+      },
+      payload: parsePayload(description),
+      citedClauseIds: parseCites(description),
+      labels: parseLabelSet(issue.fields.labels ?? []),
+      destination: parseLabelSet([nodeText({ content: findTable(currentAdf, 'Release target')?.flat() })]),
+      approvals,
+    },
+    policy: {
+      pageId: current.id,
+      title: current.title,
+      spaceKey: webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '',
+      versions,
+      capabilityGrants,
+    },
+    policyPageUrl: current._links?.base && webui ? `${current._links.base}${webui}` : undefined,
+  };
+}

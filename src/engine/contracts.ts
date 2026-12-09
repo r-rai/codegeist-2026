@@ -1,4 +1,4 @@
-// lib/signet-engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
+// src/engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
 export type Verdict = 'verified' | 'blocked' | 'stale' | 'unverified';
 export type ClauseOp = '<=' | '<' | '>=' | '>' | '==' | '!=';
 export type Scalar = number | string;

@@ -255,7 +255,9 @@ export async function verify(
 
   // 5. Verdict precedence (docs/SPEC.md §4)
   let verdict: Verdict = 'verified';
-  if (!difcOk || honeyTripped || witnesses.some((w) => !w.endorsed)) {
+  if (request.approvals.length === 0) {
+    verdict = 'unverified'; // precedence #1 (CP1 review ruling); proofs above still render
+  } else if (!difcOk || honeyTripped || witnesses.some((w) => !w.endorsed)) {
     verdict = 'blocked';
   } else if (stale) {
     verdict = 'stale';

@@ -19,6 +19,16 @@ Event override: `src/` holds Forge handlers + kernel (`src/engine/`) and belongs
 None.
 
 ## Recent Decisions & Changed Files
+- [CP2 step 1a] Live path uses `api.asUser()`. The panel probe returned 200 with the error uncaught and showed no consent prompt for the installing user. The resolver rethrows `NeedsAuthenticationError`, so new users get "Allow access". The Rovo action falls back to a labelled Recorded Run. No disclosure needed (SPEC §5 holds).
+- [CP2 step 1b] ADF mentions carry `attrs.text`, so no `read:jira-user` scope.
+- [CP2 step 1c] v2 `/versions` and `?version=N` return 200 (~200ms), so no KVS cache.
+- [CP2 step 1d] `spaceKey` is derived from the page `_links.webui`. The direct space endpoints threw and their error was not captured. No scope was added, so no `forge install --upgrade`.
+- [CP2 step 1e] Jira issue, comments, labels, and remotelinks return 200. Fixtures are in `docs/probes/cp2-adf/` (scrubbed; see `docs/MANUAL-FIXES.md`).
+- [CP2 steps 2–4, 6, 8] Claude (`claude/cp2-live-adapter`) delivered:
+  - `src/adapter/{parse,hydrate}.ts`, `src/summary.ts`, zero approvals ⇒ `unverified`, and the live resolver and action;
+  - tests: 18/18 smoke;
+  - bench: `npm run bench -- --check` reproduces 5/5;
+  - deploy: `v2.4.0`, with FIN-1 showing **Live Atlassian · VERIFIED**.
 - [CP2] Step 7 (`frontend/`) merged (`86fe452`): iframe-safe 10s `getContext()` timeout, Refresh button, `fallbackReason` + `requestedKey`, Mélange fold, Mulberry32 Sketchy SVG strokes; verified 5/5 scenarios at `1440x900` and `390x844` with `0` console/overflow errors.
 - [CP2] Root `"bench"` script + `vite-node` devDep added, Step 1 uncaught `asUser` probe deployed (`v2.3.0`), `SGP` page `4096001` (v3) and `FIN-1` provisioned (`ffba724`); Rovo `verifyApprovalAction` returned no consent prompt. Panel `Probe Live APIs` pending user/Claude browser run.
 - [CP1 review] Kernel move `lib/signet-engine/` → `src/engine/` approved; SPEC §3/§4 paths updated.

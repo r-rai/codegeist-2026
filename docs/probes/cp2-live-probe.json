@@ -1,0 +1,62 @@
+{
+  "_note": "Generated from the CP2_PROBE_SUMMARY Forge log line of probeCapabilities (v2.3.0) on FIN-1; identities scrubbed per docs/MANUAL-FIXES.md. Rulings added by Claude; numbers are copied from the log line by script, not retyped.",
+  "rulings": {
+    "a_asUser": "PASS for the panel: api.asUser() Jira + Confluence returned 200 with NeedsAuthenticationError left uncaught, and no 'Allow access' prompt appeared for the installing user in this session (consent was likely granted earlier; CP1 hit the error). Live path uses asUser; NeedsAuthenticationError is rethrown from the panel resolver so new users get the consent prompt; the Rovo action falls back to a labelled Recorded Run with reason 'Forge user consent required'.",
+    "b_mentionNames": "PASS: ADF mention nodes carry attrs.text (display name, leading '@') next to attrs.id. No read:jira-user scope needed.",
+    "c_versionEndpoints": "PASS: /wiki/api/v2/pages/{id}/versions and /pages/{id}?version=1&body-format=atlas_doc_format both 200 (~200ms).",
+    "d_spaceKey": "spaceKey is not on the v2 page body; /wiki/api/v2/spaces/{id} and /wiki/rest/api/content/{id}?expand=space returned no status (request threw; error not captured by the probe). Not needed: the adapter derives spaceKey from the page's _links.webui (/spaces/SGP/...). No scope added.",
+    "e_jiraReads": "PASS: issue (description ADF, comments with author accountId/displayName/created, labels) and remotelinks returned 200.",
+    "scopesAdded": []
+  },
+  "probe": {
+    "probedAt": "2026-12-09T17:31:19.774Z",
+    "authMode": "asUser",
+    "issueKey": "FIN-1",
+    "pageId": "4096001",
+    "asUserJira": {
+      "ok": true,
+      "status": 200,
+      "elapsedMs": 377.4
+    },
+    "asUserConfluence": {
+      "ok": true,
+      "status": 200,
+      "elapsedMs": 296.1
+    },
+    "jiraIssueStatus": 200,
+    "jiraIssueElapsedMs": 249.4,
+    "jiraRemotelinksStatus": 200,
+    "jiraRemotelinksElapsedMs": 400.5,
+    "hasSpaceKeyOnPage": false,
+    "spaceId": "4030468",
+    "mentions": [
+      {
+        "id": "60ad3000aa00bb00cc00dd01",
+        "text": "@Halvard Lindqvist",
+        "accessLevel": null,
+        "userType": null
+      },
+      {
+        "id": "70121:0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5",
+        "text": "@Kofi Mensah",
+        "accessLevel": null,
+        "userType": null
+      }
+    ],
+    "confluencePageCurrentStatus": 200,
+    "confluencePageCurrentElapsedMs": 205.6,
+    "confluencePageVersionsStatus": 200,
+    "confluencePageVersionsElapsedMs": 184.3,
+    "confluencePageV1Status": 200,
+    "confluencePageV1ElapsedMs": 200.8,
+    "confluenceSpaceByIdStatus": null,
+    "confluenceContentExpandSpaceStatus": null
+  },
+  "fixtures": [
+    "docs/probes/cp2-adf/jira-issue.json",
+    "docs/probes/cp2-adf/jira-remotelinks.json",
+    "docs/probes/cp2-adf/confluence-current.json",
+    "docs/probes/cp2-adf/confluence-versions.json",
+    "docs/probes/cp2-adf/confluence-v1.json"
+  ]
+}
