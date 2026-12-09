@@ -143,9 +143,15 @@ Exit gate:
 - Never cut: the step 4 deploy + install + probe, the Step 8 verdict tests, or the `"Recorded Run"` badge. Without them CP1 has not happened.
 
 ## 6. Report-Back Block
-- **Commits made:** _(Antigravity fills in hash + subject per step)_
-- **Gate (`bash scripts/verify.sh`) result:** _(PASS/FAIL + smoke test counts)_
-- **Items done / deferred:** _(list by step number)_
-- **Probe results:** _(paste `docs/probes/cp1-capability-probe.json` summary; any pivots)_
-- **Out-of-lock files touched:** _(None / list)_
-- **Checkpoint `/usage` snapshot:** _(logged in `docs/AGENT-LOG.md`)_
+- **Commits made:**
+  - `00684c2` — `CP1: add deterministic SignetGate kernel, Forge handlers, and manifest`
+  - `718bdc9` — `CP1: add 5 seed scenarios, offline smoke tests, and quickstart.sh`
+  - `22b8b5e` — `CP1: add Forge Custom UI issue panel and local Demo Mode`
+  - `(next)` — `CP1: log capability probe, src/engine move, and CP1 report-back`
+- **Gate (`bash scripts/verify.sh`) result:** PASS (root `typecheck` + `test:smoke` 2 files / 9 tests passed; `frontend` `typecheck` + `vite build` passed; `bash scripts/quickstart.sh` exit 0; local Demo Mode browser check 6/6 scenarios passed with 0 console/page/network errors and 0 horizontal overflow at `1440x900` and `390x844`).
+- **Items done / deferred:**
+  - Done: Steps 1–3 (`src/engine/`, `src/index.ts`, `manifest.yml`, `forge register`, `forge lint`), Step 4 (`forge deploy -e development` v2.1.0 + throwaway `rovo:mcp` lint probe + `docs/probes/cp1-capability-probe.json`), Steps 5–6 (`frontend/` Custom UI + local Demo Mode), Steps 7–9 (5 seed scenarios, 9 smoke tests, `scripts/quickstart.sh`).
+  - Pending / Deferred: Step 0 GitHub remote push (held per user request) & Step 4 `forge install --demo-site` + live Jira/Confluence REST & Rovo chat probe + Step 10 `docs/assets/cp1-issue-panel.png` & CI/`rc-1` tag (blocked on `Error: No demo site found. Run forge site provision to create one, or use forge install --site <site> with another site.`).
+- **Probe results:** `docs/probes/cp1-capability-probe.json` — CLI `16.1.0`, app `ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e` deployed `v2.1.0` to `development` (Runs on Atlassian eligible); `forgeDeployBundledParentLib: false` (pivot: moved kernel to `src/engine/` per SPEC §4; `../seed/demo-data.json` bundled cleanly); `rovoMcpLint.accepted: true` (without `description` on `rovo:mcp`); `demoSiteInstall.status: "blocked-no-demo-site"`; `jiraMyself`, `confluenceSpaces`, `rovoAgentInChat` pending site install.
+- **Out-of-lock files touched:** None
+- **Checkpoint `/usage` snapshot:** Pending user/Claude `/usage` check (logged in `docs/AGENT-LOG.md` at CP0).

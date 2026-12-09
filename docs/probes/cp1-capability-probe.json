@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-12-09T15:32:00+05:30",
+  "forgeCliVersion": "16.1.0",
+  "developerSpace": {
+    "id": "f95fc45c-e11a-47c3-bd65-c01fa9d24383",
+    "name": "signetgate-space",
+    "setupUrl": "https://developer.atlassian.com/console/developer-space/f95fc45c-e11a-47c3-bd65-c01fa9d24383"
+  },
+  "appId": "ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e",
+  "environment": "development",
+  "deployedVersion": "2.1.0",
+  "runsOnAtlassianEligible": true,
+  "forgeDeployBundledParentLib": false,
+  "bundleNote": "Forge bundler failed to resolve ../lib/signet-engine; moved kernel to src/engine/ per docs/SPEC.md §4. ../seed/demo-data.json bundled cleanly.",
+  "rovoMcpLint": {
+    "accepted": true,
+    "note": "Throwaway /tmp scratch manifest passed forge lint (0 issues) using app.rovo metadata and rovo:mcp without description property."
+  },
+  "demoSiteInstall": {
+    "status": "blocked-no-demo-site",
+    "error": "No demo site found. Run forge site provision to create one, or use forge install --site <site> with another site."
+  },
+  "jiraMyself": {
+    "status": "pending-site-install"
+  },
+  "confluenceSpaces": {
+    "status": "pending-site-install"
+  },
+  "rovoAgentInChat": "pending-site-install"
+}
