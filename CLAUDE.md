@@ -3,13 +3,9 @@
 This file provides guidance to Claude Code (claude.ai/code) when working in this repository.
 
 ## Repository State
-(`architect`: replace this section at CP0 in event repos.)
+Codegeist 2026 event repo (Atlassian Forge). Product: **SignetGate**, a Jira issue panel + Rovo agent/action that deterministically verifies approvals against the governing Confluence policy (Flume DIFC, NetPlumber, Honeywords, Adapton kernel). Category: Apps for Business Teams. Bonus: Best Agents (MCP stretch). Deadline Dec 22, 2026 12:00 PT; internal submit Dec 21 12:00 PT. The app must stay installable through judging, which ends Feb 3, 2027.
 
-This is a reusable hackathon harness (agents, skills, rules, lifecycle hooks, doc templates), documented in `HACKATHON-PLAYBOOK.md`. As shipped it has zero application code, package manifests, or `README.md` (MLH/Devpost compliant).
-
-The kit source is a git repo. Every kit commit carries a `Kit-Source: hackathon-agent-kit` trailer, and kit-only plans/audits live in `kit-meta/`. `kickoff.sh` refuses to run where that history or `kit-meta/` is present.
-
-At kickoff: create a fresh folder after the official start, copy the kit in without `.git`, `kit-meta/`, or `.claude/worktrees/` (`rsync -a --exclude .git --exclude kit-meta --exclude .claude/worktrees <kit>/ .`), run `bash scripts/kickoff.sh --format <multiday|48h|24h> --deliverable <web-live-url|deck-video-repo|cli|notebook>` (defaults to `multiday` for 3–5 day sprints + `web-live-url`), then make the harness-only first commit.
+The harness was imported at kickoff (`25f216d`). `docs/SPEC.md` + `docs/GOALS.md` were frozen at CP0 (2026-12-09). The active work order is named in `docs/HANDOFF.md`.
 
 ## Role in the Dual-Agent Loop (Claude Pro: 5h Windows + Weekly Cap)
 The loop is **`plan -> execute -> review`**:
@@ -32,20 +28,22 @@ Quota: check `/usage` (5h % and weekly %) before every `opus` run and log it at 
 - **Freeze**: after the `freeze` tag, product commits need a `P0:` subject prefix. `.githooks/commit-msg` warns, and blocks when `FREEZE_STRICT=1`.
 - **Product LLM spend**: stay within the cap set in `docs/SPEC.md` §3 and the work order, and log calls in `docs/AGENT-LOG.md`.
 
-## Project Commands (Update at CP0)
-- Kickoff: `bash scripts/kickoff.sh --format … --deliverable …` (a re-run with different flags is refused)
+## Project Commands
 - Harness self-test (after editing any script, hook, or settings file): `bash scripts/test-gate.sh`
 - Fast / Full / Pre-submit gate: `VERIFY_FAST=1 ./scripts/verify.sh` | `./scripts/verify.sh` | `VERIFY_SUBMIT=1 ./scripts/verify.sh`
 - Pre-submit sanity: `bash scripts/cleanup-for-submit.sh` (`--apply` removes `templates/` once SPEC/GOALS/README exist)
-- Dev server / smoke test: set at CP0 (e.g. `npm run dev`, `npm run test:smoke`, `pytest -q`)
+- Install + offline check: `bash scripts/quickstart.sh`
+- Root (Forge + kernel + tests): `npm run typecheck` · `npm run test:smoke` · `npm run bench -- --check` (from CP2)
+- Frontend: `npm --prefix frontend run dev` (local Demo Mode, `localhost:5173`) · `npm --prefix frontend run build` (builds the `frontend/dist` that Forge serves)
+- Forge: `forge lint` · `forge deploy -e development` · `forge install --demo-site` · `forge tunnel` (production deploy + sharing link at CP3)
 
 ## Architecture & Swarm Locks
 - **Cross-platform native skills**: `.agents/skills/` holds all 10 skills (ideation, 6 build/QA/pitch skills, plus 3 quota-failover skills for `architect`, `reviewer`, `judge-auditor`), exposed natively to Claude Code via `.claude/skills/` symlinks.
 - **Antigravity**: `GEMINI.md` (always-on rules), `.agents/hooks.json` (`PreInvocation` / `PreToolUse` / `Stop`), `.agents/skills/`.
 - **Claude Code**: `.claude/agents/` (`architect`, `reviewer`, `judge-auditor`), `.claude/skills/`, and `.claude/settings.json` (deny rules + `UserPromptSubmit` / `PreToolUse` / `Stop` hooks).
-- **3-worker write locks** (full table in `docs/SPEC.md` §4):
-  - Worker 1 (Backend): `backend/`, `api/`, `lib/`, `server/`, `app/api/`, root manifests/lockfile, `.env.example`.
-  - Worker 2 (Frontend): `frontend/` (incl. its manifest + lockfile), `src/`, `components/`, `app/` (except `app/api/`).
+- **3-worker write locks** (full table in `docs/SPEC.md` §4; **event override: `src/` holds Forge handlers and belongs to Worker 1**):
+  - Worker 1 (Backend / Forge): `src/`, `lib/`, `backend/`, `api/`, `server/`, `app/api/`, root manifests/lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`.
+  - Worker 2 (Frontend): `frontend/` only (incl. its manifest + lockfile).
   - Worker 3 (QA & Docs): `seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`.
   - Unowned harness (edits must pass `test-gate.sh`): `scripts/{verify.sh,guard-check.py,turn-snapshot.py,kickoff.sh,test-gate.sh,cleanup-for-submit.sh}`, `scripts/*.txt`, `.github/workflows/verify.yml`.
 

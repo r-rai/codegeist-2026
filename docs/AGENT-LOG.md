@@ -8,7 +8,7 @@ Log Claude Pro `/usage` (5h session % and weekly %) and Antigravity quota notes 
 
 | Checkpoint | Timestamp | Claude 5h % | Claude Weekly % | Model / Mode | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| CP0 | — | — | — | `opus` / `sonnet` | Initial kickoff & SPEC review |
+| CP0 | 2026-12-09 13:40 IST | 18% | 55% (resets Dec 10 06:30 IST) | `opus` (architect) | SPEC/GOALS freeze + CP1 order. Weekly is past half on Day 1: keep Claude to reviews; Antigravity executes CP1. |
 
 ## Product LLM Spend Ledger
 
@@ -16,9 +16,10 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 
 | Timestamp | Provider / Model | Work Order / Stage | Requests / Tokens | Est. Cost (USD) | Cap Remaining |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| — | — | — | — | — | — |
+| 2026-12-09 | None | CP0 freeze | 0 | $0.00 | $0.00 cap (SPEC §3: no product LLM) |
 
 ## Milestone & Review History
 
 - **[CP0]:** Repository initialized from `hackathon-agent-kit`.
 - **[CP0 - 2026-12-09]:** Cleanly bootstrapped `/home/ravi/hackathons/codegeist-2026` (`--format multiday --deliverable web-live-url`; `test-gate.sh` 269/269 PASS). Completed 3-scout live research recon (HCI/Perceptual, Systems/Verification, Codegeist History & Forge Limits). Locked Merge B (**SignetGate** — Business Teams primary track + Best Agents, Best Atlassian MCP, Best Teamwork Graph bonus tracks). Sequence: local Demo Mode + Forge scaffold first, then wire Forge deploy once Atlassian Cloud Developer site is ready.
+- **[CP0 architect - 2026-12-09]:** Read Official Rules verbatim. Froze `docs/SPEC.md` + `docs/GOALS.md`. Cut bonus stacking to Best Agents (rule: max one Bonus Prize per submission; MCP stretch; TWG/Marketplace/`@forge/llm` cut). Required live Jira+Confluence verification (Tech Impl "single hardcoded demo path" clause). Reassigned `src/` to Worker 1 for Forge handlers. Wrote the `seed/demo-data.json` stub (3 scenarios) and issued `docs/plans/cp1-walking-skeleton.md`.

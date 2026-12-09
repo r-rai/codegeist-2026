@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "id": "FIN-408",
+      "narrative": "Three treasury leads approved an interest wire, but the payload is the full loan principal. The interest ceiling clause is violated and nobody holding the principal-override capability signed.",
+      "request": {
+        "key": "FIN-408",
+        "title": "Release Q4 interest payment wire — Ostrander Term Loan B",
+        "product": "jsm",
+        "requester": { "displayName": "Dana Whitfield", "team": "Treasury Operations" },
+        "payload": {
+          "amount_usd": 894000000,
+          "payment_type": "interest",
+          "currency": "USD",
+          "counterparty": "Ostrander Term Loan B lender syndicate",
+          "value_date": "2026-12-14"
+        },
+        "citedClauseIds": ["T-4.1"],
+        "labels": { "secrecy": ["treasury-confidential"], "integrity": ["treasury-interest-release"] },
+        "destination": { "secrecy": ["treasury-confidential"], "integrity": ["treasury-interest-release"] },
+        "approvals": [
+          { "approver": "Kofi Mensah", "group": "treasury-operations-leads", "approvedAt": "2026-12-08T14:02:00Z", "policyVersion": 12, "capabilities": ["D+:treasury-interest-release"] },
+          { "approver": "Sofia Castellanos", "group": "treasury-operations-leads", "approvedAt": "2026-12-08T14:19:00Z", "policyVersion": 12, "capabilities": ["D+:treasury-interest-release"] },
+          { "approver": "Arjun Venkataraman", "group": "treasury-operations-leads", "approvedAt": "2026-12-08T15:41:00Z", "policyVersion": 12, "capabilities": ["D+:treasury-interest-release"] }
+        ]
+      },
+      "policy": {
+        "pageId": "884213",
+        "title": "Meridian Treasury — Wire Release SOP",
+        "spaceKey": "TREAS",
+        "versions": [
+          {
+            "version": 12,
+            "publishedAt": "2026-11-03T09:14:00Z",
+            "clauses": [
+              { "id": "T-4.1", "field": "payment_type", "op": "==", "value": "interest", "anchor": "4-1-payment-classification", "text": "Scheduled loan servicing wires must be classified as interest payments." },
+              { "id": "T-4.2", "field": "amount_usd", "op": "<=", "value": 7800000, "anchor": "4-2-interest-wire-ceiling", "text": "An interest-payment wire may not exceed the scheduled interest amount of USD 7,800,000 without Treasury Principal Committee endorsement.", "escalation": "treasury-principal-override" },
+              { "id": "T-4.3", "field": "amount_usd", "op": "<=", "value": 25000000, "anchor": "4-3-dual-control", "text": "Any wire above USD 25,000,000 requires dual control by the Treasury Principal Committee.", "escalation": "treasury-principal-override" }
+            ]
+          }
+        ],
+        "capabilityGrants": {
+          "D+:treasury-interest-release": ["treasury-operations-leads"],
+          "D+:treasury-principal-override": ["treasury-principal-committee"]
+        }
+      },
+      "expectedVerdict": "blocked"
+    },
+    {
+      "id": "SUP-219",
+      "narrative": "A supervisor approved a 90-day retroactive bereavement refund by citing a clause that Policy v4 retired; the current policy allows 30 days and no retroactive claims.",
+      "request": {
+        "key": "SUP-219",
+        "title": "Retroactive bereavement fare refund — booking NS7K2Q",
+        "product": "jsm",
+        "requester": { "displayName": "Tomasz Wierzbicki", "team": "Customer Care Tier 2" },
+        "payload": {
+          "refund_window_days": 90,
+          "retroactive": "yes",
+          "refund_amount_usd": 1240
+        },
+        "citedClauseIds": ["B-2.1-r3"],
+        "labels": { "secrecy": ["customer-pii"], "integrity": ["care-refund-standard"] },
+        "destination": { "secrecy": ["customer-pii"], "integrity": ["care-refund-standard"] },
+        "approvals": [
+          { "approver": "Imani Okafor", "group": "care-supervisors", "approvedAt": "2026-12-07T10:26:00Z", "policyVersion": 4, "capabilities": ["D+:care-refund-standard"] }
+        ]
+      },
+      "policy": {
+        "pageId": "1290447",
+        "title": "Northstar Air Customer Care — Bereavement Fare Policy",
+        "spaceKey": "CARE",
+        "versions": [
+          {
+            "version": 3,
+            "publishedAt": "2025-06-02T08:00:00Z",
+            "clauses": [
+              { "id": "B-2.1-r3", "field": "refund_window_days", "op": "<=", "value": 90, "anchor": "2-1-refund-window", "text": "Bereavement refunds may be requested up to 90 days after travel, including retroactive claims." },
+              { "id": "B-2.3", "field": "refund_amount_usd", "op": "<=", "value": 2500, "anchor": "2-3-refund-cap", "text": "A single bereavement refund may not exceed USD 2,500." }
+            ]
+          },
+          {
+            "version": 4,
+            "publishedAt": "2026-08-19T08:00:00Z",
+            "clauses": [
+              { "id": "B-2.1", "field": "refund_window_days", "op": "<=", "value": 30, "anchor": "2-1-refund-window", "text": "Bereavement refunds must be requested within 30 days of travel.", "escalation": "care-policy-exception" },
+              { "id": "B-2.2", "field": "retroactive", "op": "==", "value": "no", "anchor": "2-2-retroactive-claims", "text": "Retroactive bereavement claims are no longer accepted.", "escalation": "care-policy-exception" },
+              { "id": "B-2.3", "field": "refund_amount_usd", "op": "<=", "value": 2500, "anchor": "2-3-refund-cap", "text": "A single bereavement refund may not exceed USD 2,500." }
+            ]
+          }
+        ],
+        "capabilityGrants": {
+          "D+:care-refund-standard": ["care-supervisors"],
+          "D+:care-policy-exception": ["care-policy-council"]
+        }
+      },
+      "expectedVerdict": "blocked"
+    },
+    {
+      "id": "HR-088",
+      "narrative": "The PTO policy moved from v7 to v8 after approval, but the edit only fixed spelling; the clause semantics are unchanged, so the approval stays valid.",
+      "request": {
+        "key": "HR-088",
+        "title": "Carry over 5 PTO days into 2027 — Rafael Lindqvist",
+        "product": "jira",
+        "requester": { "displayName": "Rafael Lindqvist", "team": "Platform Engineering" },
+        "payload": {
+          "carryover_days": 5,
+          "tenure_years": 3
+        },
+        "citedClauseIds": ["P-3.4"],
+        "labels": { "secrecy": ["employee-record"], "integrity": ["hr-pto-approval"] },
+        "destination": { "secrecy": ["employee-record"], "integrity": ["hr-pto-approval"] },
+        "approvals": [
+          { "approver": "Mei-Ling Barros", "group": "people-partners", "approvedAt": "2026-11-20T11:05:00Z", "policyVersion": 7, "capabilities": ["D+:hr-pto-approval"] }
+        ]
+      },
+      "policy": {
+        "pageId": "2034518",
+        "title": "Halvorsen Group — Paid Time Off Policy",
+        "spaceKey": "PEOPLE",
+        "versions": [
+          {
+            "version": 7,
+            "publishedAt": "2026-01-12T07:30:00Z",
+            "clauses": [
+              { "id": "P-3.1", "field": "tenure_years", "op": ">=", "value": 1, "anchor": "3-1-eligibility", "text": "Carry-over applies to employees with at least one year of tenure." },
+              { "id": "P-3.4", "field": "carryover_days", "op": "<=", "value": 5, "anchor": "3-4-carry-over", "text": "Employees may carry over up to five (5) unused PTO days in to the next calender year." }
+            ]
+          },
+          {
+            "version": 8,
+            "publishedAt": "2026-11-27T07:30:00Z",
+            "clauses": [
+              { "id": "P-3.1", "field": "tenure_years", "op": ">=", "value": 1, "anchor": "3-1-eligibility", "text": "Carry-over applies to employees with at least one year of tenure." },
+              { "id": "P-3.4", "field": "carryover_days", "op": "<=", "value": 5, "anchor": "3-4-carry-over", "text": "Employees may carry over up to five (5) unused PTO days into the next calendar year." }
+            ]
+          }
+        ],
+        "capabilityGrants": {
+          "D+:hr-pto-approval": ["people-partners"]
+        }
+      },
+      "expectedVerdict": "verified"
+    }
+  ]
+}

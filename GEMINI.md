@@ -18,8 +18,9 @@ This repository uses an asymmetric dual-agent setup optimized for **3–5 day (`
 ## 2. Checkout Protocol & 3-Worker Swarm Locks
 - **Checkout protocol**: Antigravity owns `main` (`workspace: "share"` checkouts); Claude works only on `claude/*` branches in `.claude/worktrees/*` and merges into `main` only after review approval. Don't rebase or commit on `main` during live jobs or recordings.
 - Read `docs/HANDOFF.md`, the active work order, and `docs/SPEC.md` §4 before editing. Respect the write locks:
-  - **Worker 1 (`/backend-engineer`)**: `backend/` (incl. manifests/lockfile), `api/`, `lib/`, `server/`, `app/api/`, root manifests/lockfile, `.env.example`.
-  - **Worker 2 (`/frontend-engineer`)**: `frontend/` (incl. `frontend/package.json` + lockfile), `src/`, `components/`, `app/` except `app/api/` (frontend helpers go in `src/lib/` or `frontend/lib/`).
+  - **Codegeist 2026 override (`docs/SPEC.md` §4 wins over the defaults below):** `src/` holds Forge function handlers and belongs to Worker 1 (plus `manifest.yml`, `tsconfig.json`, `docs/probes/`). Worker 2 works only in `frontend/`.
+  - **Worker 1 (`/backend-engineer`)**: `src/` (Forge handlers, event override), `backend/` (incl. manifests/lockfile), `api/`, `lib/`, `server/`, `app/api/`, root manifests/lockfile, `.env.example`.
+  - **Worker 2 (`/frontend-engineer`)**: `frontend/` only (incl. `frontend/package.json` + lockfile); frontend helpers go in `frontend/src/lib/`. Do not touch root `src/` (event override).
   - **Worker 3 (`/qa-browser-tester`)**: `seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`.
   - **Unowned harness**: `scripts/{verify.sh,guard-check.py,turn-snapshot.py,kickoff.sh,test-gate.sh,cleanup-for-submit.sh}`, `scripts/*.txt`, `.github/workflows/verify.yml` (edits must pass `bash scripts/test-gate.sh`).
 - **Cross-lock & staging**: Append 1-line requests under `## Requests` in `docs/HANDOFF.md`; `/sponsor-integrator` edits `lib/sponsors/` only while Worker 1 is idle. Never run `git add -A` on a shared checkout—stage only locked paths.

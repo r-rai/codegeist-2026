@@ -5,7 +5,7 @@ description: Swarm Worker 2 skill for building the interactive vertical slice UI
 
 # Frontend Vertical-Slice Engineer (Swarm Worker 2)
 
-**Write Scope:** `frontend/` (including `frontend/package.json` + lockfile), `src/`, `components/`, `app/` (except `app/api/`). Put frontend helpers in `src/lib/` or `frontend/lib/`, never root `lib/`. Stage only owned paths (`git add frontend/ ...`) unless running in isolated `workspace: "share"`.
+**Write Scope:** `frontend/` (including `frontend/package.json` + lockfile), `src/`, `components/`, `app/` (except `app/api/`). Put frontend helpers in `src/lib/` or `frontend/lib/`, never root `lib/`. **Codegeist 2026 override (`docs/SPEC.md` §4):** root `src/` belongs to Worker 1 (Forge handlers); write only in `frontend/`. Stage only owned paths (`git add frontend/ ...`) unless running in isolated `workspace: "share"`.
 
 ## Steps
 1. Read `docs/SPEC.md`, `docs/GOALS.md`, `docs/HANDOFF.md`, and `seed/demo-data.json`.
