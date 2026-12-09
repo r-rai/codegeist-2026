@@ -6,7 +6,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 - **Checkpoint / Phase:** CP1 approved (Claude `reviewer`: APPROVE WITH P1s on `rc-1`). CP2 is open, due Dec 15 21:00 IST.
 - **Last Gate (`bash scripts/verify.sh`):** PASS, re-run by the reviewer on `rc-1` (2026-12-09): 9/9 smoke, `test-gate.sh` 271/271, quickstart exit 0. CI `verify.yml` run `48307860594` on `rc-1` is green. · **Tag:** `rc-1`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-live-adapter.md` (`active`). `cp1-walking-skeleton.md` is `done`.
-- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `development` v2.2.0, Runs on Atlassian eligible) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
+- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001` v3, `development` v2.3.0, Runs on Atlassian eligible) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** `docs/probes/cp1-capability-probe.json` complete (`api.asApp()` `jiraIssue` 200 / `373.3ms`, `confluencePages` 200 / `318.3ms`, `SignetGate Auditor` Rovo Chat + `verify-approval` PASS). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
@@ -16,9 +16,11 @@ Event override: `src/` holds Forge handlers + kernel (`src/engine/`) and belongs
 - **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [CP2 steps 6, 8, 9: adapter tests on probe fixtures, bench `--check`, README judge setup + live before/after screenshots]
 
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
-- [CP2 step 8] -> **Worker 1**: add root script `"bench": "vite-node scripts/app/bench.ts --"` and `vite-node` as an explicit devDependency.
+None.
 
 ## Recent Decisions & Changed Files
+- [CP2] Step 7 (`frontend/`) merged (`86fe452`): iframe-safe 10s `getContext()` timeout, Refresh button, `fallbackReason` + `requestedKey`, Mélange fold, Mulberry32 Sketchy SVG strokes; verified 5/5 scenarios at `1440x900` and `390x844` with `0` console/overflow errors.
+- [CP2] Root `"bench"` script + `vite-node` devDep added, Step 1 uncaught `asUser` probe deployed (`v2.3.0`), `SGP` page `4096001` (v3) and `FIN-1` provisioned (`ffba724`); Rovo `verifyApprovalAction` returned no consent prompt. Panel `Probe Live APIs` pending user/Claude browser run.
 - [CP1 review] Kernel move `lib/signet-engine/` → `src/engine/` approved; SPEC §3/§4 paths updated.
 - [CP1 review] SPEC §4 amended: zero approvals ⇒ `unverified` (was `stale`). SPEC §3 Tier A amended: fallback picks seed by `seed:<ID>` label → same key → `FIN-408`.
 - [CP1 review] `asApp` accepted for CP1 seed-only reads. CP2 step 1 re-probes `asUser` with `NeedsAuthenticationError` left uncaught and decides; if it stays `asApp`, disclose it (SPEC §5 says "Forge user context only").
