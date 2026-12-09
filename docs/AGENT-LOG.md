@@ -21,3 +21,4 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 ## Milestone & Review History
 
 - **[CP0]:** Repository initialized from `hackathon-agent-kit`.
+- **[CP0 - 2026-12-09]:** Cleanly bootstrapped `/home/ravi/hackathons/codegeist-2026` (`--format multiday --deliverable web-live-url`; `test-gate.sh` 269/269 PASS). Completed 3-scout live research recon (HCI/Perceptual, Systems/Verification, Codegeist History & Forge Limits). Locked Merge B (**SignetGate** — Business Teams primary track + Best Agents, Best Atlassian MCP, Best Teamwork Graph bonus tracks). Sequence: local Demo Mode + Forge scaffold first, then wire Forge deploy once Atlassian Cloud Developer site is ready.
