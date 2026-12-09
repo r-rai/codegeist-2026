@@ -1,13 +1,13 @@
 {
   "_note": "Generated from the CP2_PROBE_SUMMARY Forge log line of probeCapabilities (v2.3.0) on FIN-1; identities scrubbed per docs/MANUAL-FIXES.md. Rulings added by Claude; numbers are copied from the log line by script, not retyped.",
   "rulings": {
-    "a_asUser": "PASS for the panel: api.asUser() Jira + Confluence returned 200 with NeedsAuthenticationError left uncaught, and no 'Allow access' prompt appeared for the installing user in this session (consent was likely granted earlier; CP1 hit the error). Live path uses asUser; NeedsAuthenticationError is rethrown from the panel resolver so new users get the consent prompt; the Rovo action falls back to a labelled Recorded Run with reason 'Forge user consent required'.",
+    "a_asUser": "PASS for the panel: api.asUser() Jira + Confluence returned 200 with NeedsAuthenticationError left uncaught, and no 'Allow access' prompt appeared for the installing user in this session (consent was likely granted earlier; CP1 hit the error). Live path uses asUser; NeedsAuthenticationError is rethrown from the panel resolver which should give new users the consent prompt (UNOBSERVED: nobody has yet opened the panel as a first-time user; CP3 fresh-site test); the Rovo action falls back to a labelled Recorded Run with reason 'Forge user consent required'.",
     "b_mentionNames": "PASS: ADF mention nodes carry attrs.text (display name, leading '@') next to attrs.id. No read:jira-user scope needed.",
     "c_versionEndpoints": "PASS: /wiki/api/v2/pages/{id}/versions and /pages/{id}?version=1&body-format=atlas_doc_format both 200 (~200ms).",
     "d_spaceKey": "spaceKey is not on the v2 page body; /wiki/api/v2/spaces/{id} and /wiki/rest/api/content/{id}?expand=space returned no status (request threw; error not captured by the probe). Not needed: the adapter derives spaceKey from the page's _links.webui (/spaces/SGP/...). No scope added.",
     "e_jiraReads": "PASS: issue (description ADF, comments with author accountId/displayName/created, labels) and remotelinks returned 200.",
     "scopesAdded": [],
-    "a_asUser_rovo_observed": "Observed after the v2.4.0+ deploy (not part of the scripted probe block): Rovo Chat '@SignetGate Auditor Can FIN-1 be released?' on 2026-12-09 called verify-approval with api.asUser(), showed no consent prompt, and answered 'Source: Live Atlassian | Policy: Meridian Treasury — Wire Release SOP (v4)', verdict BLOCKED, witness T-4.2. Screenshot captured but not committed (shows a real site user name)."
+    "a_asUser_rovo_observed": "Observed after the v2.4.0+ deploy (not part of the scripted probe block): Rovo Chat '@SignetGate Auditor Can FIN-1 be released?' on 2026-12-09 called verify-approval with api.asUser(), showed no consent prompt, and answered 'Source: Live Atlassian | Policy: Meridian Treasury — Wire Release SOP (v4)', verdict BLOCKED, witness T-4.2. Committed as docs/assets/cp2-rovo-live.png, cropped above the line that renders a real site user name (docs/MANUAL-FIXES.md)."
   },
   "probe": {
     "probedAt": "2026-12-09T17:31:19.774Z",

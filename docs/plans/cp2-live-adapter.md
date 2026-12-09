@@ -1,6 +1,6 @@
 # Work Order: CP2 Live Adapter + Rovo Live + Perceptual Lenses + Bench
 
-- **Status:** `active` (implementation complete on `claude/cp2-live-adapter`; awaiting merge + review)
+- **Status:** `active` (complete and reviewed on `claude/cp2-live-adapter`, CI green; stays `active` until Antigravity merges to `main`, then `done`)
 - **Checkpoint:** CP2 (due Dec 15, 2026, 21:00 IST; tag `rc-2`)
 - **Owner:** Antigravity executes via `/swarm` with 3 workers. Claude `reviewer` runs on the report-back, then `judge-auditor` runs.
 - **Plan File:** `docs/plans/cp2-live-adapter.md`
@@ -191,9 +191,9 @@ Then add the Mélange / VSUP / Sketchy lenses and the `npm run bench -- --check`
   - `npm run bench -- --check` 5/5;
   - `quickstart.sh` exit 0.
 
-  CI has not run on this head: `git push` of `claude/cp2-live-adapter` was denied by permission in Claude's session. The step 10 exit gate (green CI on the pushed head) is unmet until the user pushes or Antigravity merges.
+  CI: pushed; `verify.yml` green on `440a7fb` (`48368483444`) and on `9940326` (`48370791683`). Step 10 exit gate met on the branch.
 - **Probe rulings (step 1 a–e):**
-  - **(a)** `asUser` PASS for the panel and Rovo, with no consent prompt for the installing user.
+  - **(a)** `asUser` PASS for the panel and Rovo, with no consent prompt for the installing user. The first-time-user consent prompt is **unobserved** (CP3 fresh-site test).
   - **(b)** Mention `attrs.text` present.
   - **(c)** Versions endpoints 200 (~200ms).
   - **(d)** `spaceKey` derived from `_links.webui`.
@@ -203,13 +203,13 @@ Then add the Mélange / VSUP / Sketchy lenses and the `npm run bench -- --check`
   - Done:
     - Steps 1–4, 6, 7 (Antigravity), 8, and 9 (README + before/after/honeychecker PNGs).
     - Bonus 1–4.
-  - Deferred:
-    - `cp2-rovo-live.png`: captured, but held back because it shows a real site user name.
-    - `cp2-mcp.png`: Rovo Studio required a re-login.
-    - 390px check for the new components.
+  - Closed later the same night:
+    - `cp2-rovo-live.png` is committed. It is cropped above the line that shows a real name.
+    - The 390px check passed in Demo Mode: 5 of 5 scenarios, with no horizontal overflow.
+  - Not produced: `cp2-mcp.png`. The Studio tool picker lists only the action, and no MCP server entry.
 - **Out-of-lock files touched:** Claude acted as all three workers on its own branch: `src/`, `manifest.yml`, `frontend/`, `tests/`, `scripts/app/`, `docs/assets/`, `README.md`, `docs/probes/`.
-- **`rovo:mcp` go/no-go:** GO (lint 0, deploy v2.5.0+). Listing in Rovo is unverified; see HANDOFF.
-- **Checkpoint `/usage` snapshot:** 2026-12-09 23:30 IST: 5h 31%, weekly 61% (Pro). `reviewer` and `judge-auditor` were **not run**, to save weekly quota; run them on the merged head.
+- **`rovo:mcp` go/no-go:** the module is deployed and lints clean. It is not listed as an MCP server in Rovo Studio, so it is kept but unclaimed: no README or bonus claim.
+- **Checkpoint `/usage` snapshot:** 2026-12-09 23:30 IST: 5h 31%, weekly 61% (Pro). `reviewer` and `judge-auditor` ran later the same night on the branch (see the close-out below).
 
 **Review close-out (2026-12-09, Claude):**
 - CI is green on the branch: `verify.yml` run `48368483444` passed on `440a7fb`.

@@ -27,7 +27,7 @@ flowchart LR
   H --> P["src/adapter/parse.ts<br/>pure ADF → contract"]
   P --> K["src/engine verify()<br/>Adapton · NetPlumber · Flume · Honeychecker"]
   K --> PANEL["Issue panel (frontend/)"]
-  K --> ROVO["Rovo action / rovo:mcp<br/>src/summary.ts"]
+  K --> ROVO["Rovo action<br/>src/summary.ts"]
   H -. timeout / no table .-> SEED[("seed/demo-data.json<br/>Recorded Run + reason")]
   SEED --> K
 ```
@@ -111,7 +111,7 @@ Deploy your own copy with `forge deploy -e development && forge install` (Jira a
 | Name | Category | Role |
 | :--- | :--- | :--- |
 | None at runtime | Runtime AI model | The verifier is deterministic; product LLM spend is $0. Rovo's own Atlassian-hosted model only phrases the agent's reply around the action's verbatim summary |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`), Rovo agent/action, `rovo:mcp` (stretch, listing unconfirmed) | Sponsor platform | Issue panel, live Jira/Confluence reads, Rovo agent and action |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`), Rovo agent/action | Sponsor platform | Issue panel, live Jira/Confluence reads, Rovo agent and action |
 | React + Vite | Open-source library | Issue panel UI and Demo Mode |
 | Vitest, vite-node | Open-source library | Smoke tests and bench regenerator |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |

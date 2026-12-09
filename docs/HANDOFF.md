@@ -3,10 +3,10 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP2 complete on `claude/cp2-live-adapter` (pushed; CI `verify.yml` run `48368483444` green). Not merged to `main`: Antigravity merges, then tags `rc-2` if the reviewer reports no open P0. `judge-auditor` CP2: 31/50 (see `docs/AGENT-LOG.md`).
+- **Checkpoint / Phase:** CP2 complete on `claude/cp2-live-adapter` (pushed; CI `verify.yml` run `48368483444` green). Not merged to `main`: Antigravity merges. Per the CP2 instruction there is no `rc-2` while any P0 is open: reviewer P0s 0 and CI green (met), but judge-auditor P0s stay open (production sharing link, video + Devpost, fictional-name accounts, storyboard re-based on live FIN-1/2/3), so `rc-2` waits for those or for the user to waive them. `judge-auditor` CP2: 31/50 (see `docs/AGENT-LOG.md`).
 - **Last Gate (`bash scripts/verify.sh`):** PASS, re-run by the reviewer on `rc-1` (2026-12-09): 9/9 smoke, `test-gate.sh` 271/271, quickstart exit 0. CI `verify.yml` run `48307860594` on `rc-1` is green. · **Tag:** `rc-1`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-live-adapter.md` (`active`). `cp1-walking-skeleton.md` is `done`.
-- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001`, `development` v2.7.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
+- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001`, `development` v2.9.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** `docs/probes/cp1-capability-probe.json` complete (`api.asApp()` `jiraIssue` 200 / `373.3ms`, `confluencePages` 200 / `318.3ms`, `SignetGate Auditor` Rovo Chat + `verify-approval` PASS). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)

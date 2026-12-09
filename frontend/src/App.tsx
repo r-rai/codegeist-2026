@@ -73,6 +73,14 @@ function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
   return s;
 }
 
+/** Turn a resolver rejection into the panel's fallbackReason; a consent failure gets the same actionable text as the Rovo action. */
+function fallbackReasonOf(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /authenticat|consent|allow access/i.test(msg)
+    ? 'Forge user consent required: click Allow access on this panel (or reload the issue) to read live data'
+    : msg;
+}
+
 function isEmbeddedIframe(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -175,7 +183,7 @@ export default function App() {
           }
         } catch (err) {
           if (cancelled) return;
-          const reason = err instanceof Error ? err.message : String(err);
+          const reason = fallbackReasonOf(err);
           setErrorMsg(reason);
           const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
             requestedKey: detectedKey,
@@ -227,7 +235,7 @@ export default function App() {
       setPanelData(res);
       setActiveStageIdx(STAGES.length - 1);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = fallbackReasonOf(err);
       setErrorMsg(reason);
       const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
         requestedKey: targetKey,
