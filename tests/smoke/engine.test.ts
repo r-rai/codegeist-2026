@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '../../src/engine/index';
 import type { SeedFile } from '../../src/engine/contracts';
-import { formatActionSummary } from '../../src/summary';
+import { formatActionSummary, formatEscalationBrief } from '../../src/summary';
 
 const seedPath = resolve(process.cwd(), 'seed/demo-data.json');
 const seed = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedFile;
@@ -112,5 +112,20 @@ describe('CP2 kernel ruling + action summary', () => {
         `Recorded Run of ${s.id} (live data unavailable for FIN-1: Jira issue returned HTTP 404)`,
       );
     }
+  });
+});
+
+describe('Bonus 4 escalation brief', () => {
+  it('includes digests, witness jump links and the eligible approvers', async () => {
+    const fin = getScenario('FIN-408');
+    const report = await verify(fin.request, fin.policy);
+    const brief = formatEscalationBrief(
+      { title: fin.request.title, policyTitle: fin.policy.title, policyPageUrl: 'https://wiki.test/p' },
+      report,
+    );
+    expect(brief).toContain(report.stalenessProof.currentDigest);
+    expect(brief).toContain('T-4.2: https://wiki.test/p#4-2-interest-wire-ceiling');
+    expect(brief).toContain('Next step: request endorsement from treasury-principal-committee.');
+    expect(brief).toContain('Source: Live Atlassian');
   });
 });

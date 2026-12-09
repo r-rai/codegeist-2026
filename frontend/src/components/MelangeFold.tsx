@@ -7,6 +7,8 @@ interface MelangeFoldProps {
   shadowedClauseIds: string[];
   policyTitle: string;
   issueKey: string;
+  policyPageUrl?: string;
+  onOpenAnchor?: (url: string) => void;
 }
 
 function formatScalar(value: Scalar): string {
@@ -48,6 +50,8 @@ export function MelangeFold({
   shadowedClauseIds,
   policyTitle,
   issueKey,
+  policyPageUrl,
+  onOpenAnchor,
 }: MelangeFoldProps) {
   const clauseById = new Map(clauses.map((c) => [c.id, c]));
 
@@ -87,7 +91,20 @@ export function MelangeFold({
                   <div className="sg-melange-face sg-melange-policy">
                     <div className="sg-melange-face-top">
                       <strong>{w.clauseId}</strong>
-                      <span className="sg-anchor">#{w.anchor}</span>
+                      {policyPageUrl && onOpenAnchor ? (
+                        <a
+                          className="sg-anchor"
+                          href={`${policyPageUrl}#${w.anchor}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onOpenAnchor(`${policyPageUrl}#${w.anchor}`);
+                          }}
+                        >
+                          #{w.anchor}
+                        </a>
+                      ) : (
+                        <span className="sg-anchor">#{w.anchor}</span>
+                      )}
                       {clause?.escalation && (
                         <span
                           className="sg-escalation-tag"

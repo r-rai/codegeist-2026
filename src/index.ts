@@ -55,7 +55,14 @@ async function verifyLiveOrRecorded(requestedKey: string | undefined, consentFal
       h.request,
       h.policy,
     );
-    return { report, scenario, requestedKey, policyPageUrl: h.policyPageUrl, versionsTruncated: h.versionsTruncated };
+    return {
+      report,
+      scenario,
+      requestedKey,
+      policyPageUrl: h.policyPageUrl,
+      versionsTruncated: h.versionsTruncated,
+      input: { request: h.request, policy: h.policy }, // counterfactual slider re-runs verify() in the panel
+    };
   }
   const s = findSeed(h.labels, requestedKey);
   const report = await verify(s.request, s.policy, { fallbackUsed: true });
@@ -64,6 +71,7 @@ async function verifyLiveOrRecorded(requestedKey: string | undefined, consentFal
     scenario: view(s.id, s.narrative, s.request, s.policy),
     requestedKey,
     fallbackReason: h.fallbackReason,
+    input: { request: s.request, policy: s.policy },
   };
 }
 

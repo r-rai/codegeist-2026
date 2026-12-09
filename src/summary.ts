@@ -49,3 +49,27 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
   }
   return lines.join('\n');
 }
+
+/**
+ * Bonus 4: copy-paste Escalation & Audit Proof Brief (panel "Copy Escalation Brief", read-only).
+ * The action summary plus the Adapton digests and clause jump links.
+ */
+export function formatEscalationBrief(
+  ctx: SummaryContext & { policyPageUrl?: string },
+  report: VerificationReport,
+): string {
+  const s = report.stalenessProof;
+  const lines = [
+    `SignetGate Escalation & Audit Proof Brief — ${report.key}`,
+    formatActionSummary(ctx, report),
+    `Adapton digests (SHA-256): approved v${s.approvedVersion} ${s.approvedDigest || 'n/a'} | current v${s.currentVersion} ${s.currentDigest || 'n/a'}`,
+    `Honeychecker: ${report.honeyReport.tripped ? `TRIPPED (${report.honeyReport.retiredClauseIds.join(', ')})` : 'clear'}`,
+  ];
+  if (ctx.policyPageUrl) {
+    for (const w of report.policyDiffProof.witnesses) lines.push(`${w.clauseId}: ${ctx.policyPageUrl}#${w.anchor}`);
+  }
+  if (report.difcProof.eligibleGroups.length > 0) {
+    lines.push(`Next step: request endorsement from ${report.difcProof.eligibleGroups.join(', ')}.`);
+  }
+  return lines.join('\n');
+}

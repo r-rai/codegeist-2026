@@ -806,3 +806,97 @@ code {
     display: none;
   }
 }
+
+/* Bonus 4: escalation brief */
+.sg-btn-brief {
+  margin-top: 0.6rem;
+}
+a.sg-anchor {
+  color: inherit;
+  text-decoration: underline dotted;
+}
+
+/* Bonus 2: Scented Widgets counterfactual slider */
+.sg-scented {
+  margin-top: 0.9rem;
+}
+.sg-scented-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.sg-scented-head h3 {
+  margin: 0;
+}
+.sg-pill-readonly {
+  background: var(--vsup-unverified-bg);
+  color: var(--vsup-unverified-fg);
+  border: 1px dashed var(--vsup-unverified-border);
+}
+.sg-scent-track {
+  position: relative;
+  margin: 0.7rem 0 0.3rem;
+}
+.sg-scent-svg {
+  display: block;
+  width: 100%;
+  height: 64px;
+}
+.sg-scent-bar.sg-scent-verified { fill: var(--vsup-verified-border); }
+.sg-scent-bar.sg-scent-blocked { fill: var(--vsup-blocked-border); }
+.sg-scent-bar.sg-scent-stale { fill: var(--vsup-stale-border); }
+.sg-scent-bar.sg-scent-unverified { fill: var(--vsup-unverified-border); }
+.sg-scent-threshold {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.sg-scent-actual {
+  stroke: var(--ink);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.sg-scent-range {
+  width: 100%;
+  margin: 0.25rem 0 0;
+  accent-color: var(--ink);
+}
+.sg-scent-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.sg-scent-key {
+  display: inline-block;
+  width: 14px;
+  vertical-align: middle;
+  border-top: 2px dashed var(--ink);
+}
+.sg-scent-key-actual {
+  border-top: 3px solid var(--ink);
+}
+.sg-scent-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  align-items: center;
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+}
+.sg-scent-verdict {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-weight: 700;
+}
+.sg-scent-verdict.sg-scent-verified { background: var(--vsup-verified-bg); color: var(--vsup-verified-fg); }
+.sg-scent-verdict.sg-scent-blocked { background: var(--vsup-blocked-bg); color: var(--vsup-blocked-fg); }
+.sg-scent-verdict.sg-scent-stale { background: var(--vsup-stale-bg); color: var(--vsup-stale-fg); }
+.sg-scent-verdict.sg-scent-unverified { background: var(--vsup-unverified-bg); color: var(--vsup-unverified-fg); }

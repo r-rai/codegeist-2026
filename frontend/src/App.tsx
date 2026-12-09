@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   verify,
   type Approval,
+  type ApprovalRequest,
+  type PolicyDoc,
   type PolicyClause,
   type Scalar,
   type Scenario,
@@ -12,6 +14,8 @@ import {
 import rawSeed from '../../seed/demo-data.json';
 import { MelangeFold } from './components/MelangeFold';
 import { SketchyFrame } from './components/SketchyFrame';
+import { ScentedCounterfactual } from './components/ScentedCounterfactual';
+import { formatEscalationBrief } from '../../src/summary';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -26,6 +30,8 @@ export interface PanelPayload {
   requestedKey?: string;
   fallbackReason?: string;
   versionsTruncated?: boolean;
+  policyPageUrl?: string;
+  input?: { request: ApprovalRequest; policy: PolicyDoc };
   scenario: {
     id: string;
     narrative: string;
@@ -126,6 +132,7 @@ async function buildSeedPayload(
     report,
     requestedKey: opts?.requestedKey,
     fallbackReason: opts?.fallbackReason,
+    input: { request: scenario.request, policy: scenario.policy },
     scenario: {
       id: scenario.id,
       narrative: scenario.narrative,
@@ -149,6 +156,7 @@ export default function App() {
   const [probeLoading, setProbeLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const activeSeedScenario = useMemo(
     () => seed.scenarios.find((s) => s.id === selectedId) ?? seed.scenarios[0],
@@ -258,6 +266,40 @@ export default function App() {
     const payload = await buildSeedPayload(scenario);
     setPanelData(payload);
     setActiveStageIdx(STAGES.length - 1);
+  }
+
+  function openPolicy(url: string) {
+    // Custom UI iframes must navigate through the bridge; Demo Mode uses a normal new tab.
+    if (bridgeRef.current) void bridgeRef.current.router.open(url);
+    else window.open(url, '_blank', 'noopener');
+  }
+
+  function copyBrief() {
+    if (!panelData) return;
+    const text = formatEscalationBrief(
+      {
+        title: panelData.scenario.title,
+        policyTitle: panelData.scenario.policyTitle,
+        requestedKey: panelData.requestedKey,
+        fallbackReason: panelData.fallbackReason,
+        policyPageUrl: panelData.policyPageUrl,
+      },
+      panelData.report,
+    );
+    // execCommand runs synchronously inside the click gesture, so it works in the Jira iframe
+    // without clipboard-write permission; the async Clipboard API is only a backup.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) void navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   }
 
   async function runCapabilityProbe() {
@@ -403,6 +445,11 @@ export default function App() {
               </div>
               <p className="sg-verdict-copy">{verdictMeta.headline}</p>
               <p className="sg-narrative">{scenario.narrative}</p>
+              {(verdict === 'blocked' || verdict === 'stale') && (
+                <button type="button" className="sg-btn sg-btn-brief" onClick={copyBrief}>
+                  {copied ? 'Copied' : 'Copy Escalation Brief'}
+                </button>
+              )}
             </SketchyFrame>
           </section>
 
@@ -413,6 +460,8 @@ export default function App() {
               shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
               policyTitle={scenario.policyTitle}
               issueKey={report.key}
+              policyPageUrl={panelData?.policyPageUrl}
+              onOpenAnchor={openPolicy}
             />
 
             <section className="sg-card">
@@ -501,6 +550,10 @@ export default function App() {
               </dl>
             </section>
           </div>
+
+          {panelData?.input && (
+            <ScentedCounterfactual request={panelData.input.request} policy={panelData.input.policy} report={report} />
+          )}
 
           {mode === 'forge' && (
             <section className="sg-card sg-probe-card">
