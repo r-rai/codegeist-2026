@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-09T15:32:00+05:30",
+  "timestamp": "2026-12-09T16:07:00+05:30",
   "forgeCliVersion": "16.1.0",
   "developerSpace": {
     "id": "f95fc45c-e11a-47c3-bd65-c01fa9d24383",
@@ -16,15 +16,31 @@
     "accepted": true,
     "note": "Throwaway /tmp scratch manifest passed forge lint (0 issues) using app.rovo metadata and rovo:mcp without description property."
   },
+  "demoSite": "https://one-atlas-ecqa.atlassian.net",
   "demoSiteInstall": {
-    "status": "blocked-no-demo-site",
-    "error": "No demo site found. Run forge site provision to create one, or use forge install --site <site> with another site."
+    "status": "installed",
+    "installations": [
+      {
+        "installationId": "c108ed2b-851f-4439-83c5-91e029315408",
+        "product": "Jira",
+        "environment": "development",
+        "version": 2,
+        "status": "Up-to-date"
+      },
+      {
+        "installationId": "ee50109a-4982-4c69-8008-13aa52c4f7b8",
+        "product": "Confluence",
+        "environment": "development",
+        "version": 2,
+        "status": "Up-to-date"
+      }
+    ]
   },
   "jiraMyself": {
-    "status": "pending-site-install"
+    "status": "pending-browser-invoke"
   },
   "confluenceSpaces": {
-    "status": "pending-site-install"
+    "status": "pending-browser-invoke"
   },
-  "rovoAgentInChat": "pending-site-install"
+  "rovoAgentInChat": "pending-browser-check"
 }
