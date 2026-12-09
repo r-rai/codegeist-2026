@@ -143,6 +143,97 @@
         }
       },
       "expectedVerdict": "verified"
+    },
+    {
+      "id": "MKT-114",
+      "narrative": "Privacy counsel approved an EU launch DPIA under Policy v1 (90-day retention). Policy v2 tightened retention to 30 days—the payload happens to comply, but the approval predates the semantic change.",
+      "request": {
+        "key": "MKT-114",
+        "title": "EU autumn campaign telemetry — Kestrel Analytics launch",
+        "product": "jira",
+        "requester": { "displayName": "Nadia Al-Mansoor", "team": "Product Marketing" },
+        "payload": {
+          "retention_days": 30,
+          "dpia_reviewed": "yes",
+          "region": "EU"
+        },
+        "citedClauseIds": ["L-1.2"],
+        "labels": { "secrecy": ["eu-analytics"], "integrity": ["privacy-dpia-cleared"] },
+        "destination": { "secrecy": ["eu-analytics"], "integrity": ["privacy-dpia-cleared"] },
+        "approvals": [
+          { "approver": "Sven Lindholm", "group": "privacy-counsel", "approvedAt": "2026-09-14T15:10:00Z", "policyVersion": 1, "capabilities": ["D+:privacy-dpia-cleared"] }
+        ]
+      },
+      "policy": {
+        "pageId": "3104822",
+        "title": "Kestrel Commerce — EU Launch Data Privacy SOP",
+        "spaceKey": "LEGAL",
+        "versions": [
+          {
+            "version": 1,
+            "publishedAt": "2026-07-01T09:00:00Z",
+            "clauses": [
+              { "id": "L-1.1", "field": "dpia_reviewed", "op": "==", "value": "yes", "anchor": "1-1-dpia-signoff", "text": "EU telemetry launches require a completed Data Protection Impact Assessment." },
+              { "id": "L-1.2", "field": "retention_days", "op": "<=", "value": 90, "anchor": "1-2-retention-cap", "text": "Campaign event logs may be retained for up to 90 days.", "escalation": "dpo-retention-waiver" }
+            ]
+          },
+          {
+            "version": 2,
+            "publishedAt": "2026-11-18T14:00:00Z",
+            "clauses": [
+              { "id": "L-1.1", "field": "dpia_reviewed", "op": "==", "value": "yes", "anchor": "1-1-dpia-signoff", "text": "EU telemetry launches require a completed Data Protection Impact Assessment." },
+              { "id": "L-1.2", "field": "retention_days", "op": "<=", "value": 30, "anchor": "1-2-retention-cap", "text": "Campaign event logs may be retained for up to 30 days.", "escalation": "dpo-retention-waiver" }
+            ]
+          }
+        ],
+        "capabilityGrants": {
+          "D+:privacy-dpia-cleared": ["privacy-counsel"],
+          "D+:dpo-retention-waiver": ["data-protection-officer"]
+        }
+      },
+      "expectedVerdict": "stale"
+    },
+    {
+      "id": "OPS-307",
+      "narrative": "Operations submitted three split purchase orders totaling USD 42,000 citing the older USD 50,000 clause P-5.1, which is shadowed by tighter USD 25,000 clause P-5.2 without CFO Finance Office endorsement.",
+      "request": {
+        "key": "OPS-307",
+        "title": "Split vendor PO batch — Bramwell regional depot fit-out",
+        "product": "jsm",
+        "requester": { "displayName": "Devon Gallagher", "team": "Workplace Operations" },
+        "payload": {
+          "po_total_usd": 42000,
+          "split_po_count": 3,
+          "vendor_tier": "new"
+        },
+        "citedClauseIds": ["P-5.1"],
+        "labels": { "secrecy": ["vendor-contract"], "integrity": ["proc-standard-po"] },
+        "destination": { "secrecy": ["vendor-contract"], "integrity": ["proc-standard-po"] },
+        "approvals": [
+          { "approver": "Priya Subramanian", "group": "procurement-managers", "approvedAt": "2026-12-06T09:42:00Z", "policyVersion": 5, "capabilities": ["D+:proc-standard-po"] }
+        ]
+      },
+      "policy": {
+        "pageId": "4429105",
+        "title": "Bramwell Logistics — Vendor Procurement SOP",
+        "spaceKey": "PROC",
+        "versions": [
+          {
+            "version": 5,
+            "publishedAt": "2026-10-10T10:00:00Z",
+            "clauses": [
+              { "id": "P-5.1", "field": "po_total_usd", "op": "<=", "value": 50000, "anchor": "5-1-legacy-po-cap", "text": "Standard purchase orders may not exceed USD 50,000 without CFO Finance Office endorsement.", "escalation": "cfo-spend-override" },
+              { "id": "P-5.2", "field": "po_total_usd", "op": "<=", "value": 25000, "anchor": "5-2-q4-spend-freeze", "text": "Under Q4 spend controls, single or aggregate purchase orders above USD 25,000 require CFO Finance Office endorsement.", "escalation": "cfo-spend-override" },
+              { "id": "P-5.3", "field": "split_po_count", "op": "<=", "value": 1, "anchor": "5-3-anti-splitting", "text": "Splitting a vendor commitment across multiple POs (>1) requires CFO Finance Office endorsement.", "escalation": "cfo-spend-override" }
+            ]
+          }
+        ],
+        "capabilityGrants": {
+          "D+:proc-standard-po": ["procurement-managers"],
+          "D+:cfo-spend-override": ["cfo-finance-office"]
+        }
+      },
+      "expectedVerdict": "blocked"
     }
   ]
 }
