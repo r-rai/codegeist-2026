@@ -1,6 +1,6 @@
 # Work Order: CP1 Walking Skeleton + Forge Platform Ping
 
-- **Status:** `active`
+- **Status:** `done` (reviewer APPROVE WITH P1s, 2026-12-09; P1s carried into `docs/plans/cp2-live-adapter.md`)
 - **Checkpoint:** CP1 (due Dec 11, 2026, 21:00 IST; tag `rc-1`)
 - **Owner:** Antigravity executes via `/swarm` with 3 workers. Step 0 belongs to the user. Claude `reviewer` runs after the report-back.
 - **Plan File:** `docs/plans/cp1-walking-skeleton.md`
@@ -158,4 +158,34 @@ Exit gate:
   - Pending / Deferred: None (ready for Claude `reviewer` on `rc-1` before starting CP2).
 - **Probe results:** `docs/probes/cp1-capability-probe.json` — CLI `16.1.0`, app `ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e` deployed `v2.2.0` (`development`, Runs on Atlassian eligible, `viewportSize: large`) and installed on `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`; Jira `c108ed2b-851f-4439-83c5-91e029315408`, Confluence `ee50109a-4982-4c69-8008-13aa52c4f7b8`); `forgeDeployBundledParentLib: false` (kernel at `src/engine/` per SPEC §4); `rovoMcpLint.accepted: true`; initial `api.asUser()` threw `"Authentication Required"` in Custom UI (`319.3ms` / `184.5ms`); switched to `api.asApp()` with SPEC §4 scopes (`jiraIssue`: `200` / `373.3ms`, `confluencePages`: `200` / `318.3ms`, `jiraMyself`: `401` / `400.1ms` expected, `confluenceSpaces`: `401` / `179.6ms` expected); `rovoAgentInChat: "yes"` (`SignetGate Auditor` invoked `verify-approval` on `"Can FIN-408 be released?"` returning `BLOCKED`, `Recorded Run`, `T-4.2`, `T-4.3`, `D+:treasury-principal-override`, `treasury-principal-committee`, `tripped=false`); panel screenshot saved at `docs/assets/cp1-issue-panel.png` (`0` console errors, `0` 4xx/5xx panel requests).
 - **Out-of-lock files touched:** `scripts/test-gate.sh` (unowned kit harness, 1-line `setup()` sandbox cleanup removing event `scripts/quickstart.sh` and `scripts/app` so CI self-test passes once `scripts/quickstart.sh` exists; verified `bash scripts/test-gate.sh` 271 passed, 0 failed per `docs/SPEC.md` §4).
-- **Checkpoint `/usage` snapshot:** Pending Claude `/usage` check during `rc-1` review (CP0 logged in `docs/AGENT-LOG.md`).
+- **Checkpoint `/usage` snapshot:** CP1 logged in `docs/AGENT-LOG.md` by Claude reviewer (5h 4%, weekly 57%).
+
+## 7. Reviewer Verdict (Claude, 2026-12-09, on `rc-1` = `7e8bba5`)
+**APPROVE WITH P1s. CP1 is done.**
+
+**Re-run on `rc-1` (clean worktree):**
+- `bash scripts/quickstart.sh`: exit `0` (smoke 2 files / 9 tests).
+- `bash scripts/verify.sh`: `VERIFY PASSED`.
+- `bash scripts/test-gate.sh`: 271/271.
+- CI is green on the tag itself: run `48307860594` (`rc-1`) and run `48307027062` (`main`). The report-back cites run `48302700174`, which ran on `30f1d57`, not on `rc-1`.
+
+**Contract parity:** `src/engine/contracts.ts` is byte-identical to the SPEC §4 block.
+
+**Artifact-attested, not re-run:** `forge install list`, Rovo chat, Demo Mode with 0 console errors, and the in-Jira panel. These rest on `docs/probes/cp1-capability-probe.json` and `docs/assets/cp1-issue-panel.png`.
+
+**Rulings**
+1. The `lib/signet-engine/` → `src/engine/` move is approved. The SPEC paths are updated.
+2. `asApp` is accepted for CP1 only, because CP1 returns seed data. The probe caught `NeedsAuthenticationError` inside `timedFetch`, so the consent prompt never had a chance to appear. CP2 step 1 re-probes `asUser` and decides.
+3. A request with zero approvals now yields `unverified` (SPEC §4 precedence item 1). Before this ruling it yielded `stale`.
+4. Fallback picks the seed scenario by the `seed:<ID>` label, else the same key, else `FIN-408` (SPEC §3 Tier A). Live Jira keys cannot be `FIN-408`, because Jira numbers issues sequentially.
+5. The one-line change to `scripts/test-gate.sh` `setup()` is approved; the harness self-test still passes 271/271.
+
+| Sev | file:line | Finding | Concrete fix (CP2 step) |
+| :--- | :--- | :--- | :--- |
+| P1 | `src/index.ts:61` | `timedFetch` never clears its `setTimeout`, and it applies the 10s budget per call. SPEC §3 asks for 10s total. | One shared deadline with `clearTimeout` in `finally` (step 2) |
+| P1 | `src/index.ts:16` | Fallback returns `scenarios[0]`, which depends on seed order, not on the id `FIN-408`. | Look up by id (step 3) |
+| P1 | `src/engine/index.ts:139` | No approvals gives `approvedVersion = 0`, so the verdict is `stale` instead of `unverified`. | Kernel ruling 3 (step 4) |
+| P1 | `frontend/src/App.tsx:84` | If `getContext()` takes more than 300ms inside Jira, the panel silently falls back to seed Demo Mode. | Keep awaiting the context while inside an iframe (step 7) |
+| P1 | `tests/smoke/engine.test.ts:25` | The `<100 KB` check covers only `report`, not the action's `{summary, report}` response. | `src/summary.ts` + test (steps 3, 6) |
+| P1 | `src/index.ts:84` | An unknown issue key returns FIN-408's report with no stated reason. | `fallbackReason` + `requestedKey` (step 3) |
+| P1 | `src/engine/contracts.ts:1` | The header comment still says `lib/signet-engine/`. | Fix the comment (step 3) |

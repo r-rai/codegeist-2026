@@ -88,7 +88,7 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
 
 ## 3. Anti-Wrapper Technical Depth, Two-Tier Timeout & Cost Contract
 - **Research / Paper-to-Toy Provenance.** Each paper is reduced to a toy-scale, deterministic, honestly-labeled mechanism. Nothing wraps an LLM prompt.
-  - **Kernel (`lib/signet-engine/`, zero deps, zero LLM calls):**
+  - **Kernel (`src/engine/` (moved from `lib/signet-engine/` at CP1: Forge does not bundle `../lib`), zero deps, zero LLM calls):**
     1. **Flume DIFC** (*Krohn et al., SOSP 2007*): secrecy/integrity label sets and approver capabilities `D+:<tag>` / `D-:<tag>`. It checks `S_src \ D-(approvers) ⊆ S_dst` and `I_dst' \ D+(approvers) ⊆ I_src`, where `I_dst'` = destination integrity ∪ escalation tags of violated clauses. It returns the missing capabilities and the eligible groups.
     2. **NetPlumber** (*Kazemian et al., NSDI 2013*), toy version: evaluates each policy clause `(field, op, value)` against the payload. It emits concrete counterexample witnesses and **shadowed** clauses, meaning clauses that a tighter same-field clause makes never decisive.
     3. **Honeywords** (*Juels & Rivest, CCS 2013*): every clause present in an earlier policy version but absent from the current one becomes a honey-constraint. The check trips when a request cites a retired clause, or when it satisfies a retired clause while violating the current clause on the same field.
@@ -104,14 +104,14 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
   - `<300ms` first stage-pill feedback in the UI.
   - `<100 KB` action response.
   - Zero external egress.
-  - On any timeout, missing link, or REST error, fall back to the seed scenario with the same key (or `FIN-408`) with `fallbackUsed: true`, `source: "recorded-run"`, and a visible `"Recorded Run"` badge.
+  - On any timeout, missing link, or REST error, fall back to the seed scenario named by the issue label `seed:<ID>`, else the one with the same key, else `FIN-408`, with `fallbackUsed: true`, `source: "recorded-run"`, and a visible `"Recorded Run"` badge.
   - Verifier latency is reported per call (`latencyMs`). Any `<10ms` claim needs the CP2 bench artifact.
 - **Product LLM spend cap: \$0.00.** There is no `@forge/llm` and no external model. The Rovo agent's language model is Atlassian-hosted and not billed to us. Any LLM proposal needs a SPEC change and a `docs/AGENT-LOG.md` ledger row.
 
 ## 4. Architecture, Contracts & Swarm Boundaries (Complete Lock Table)
 - **Tech stack:**
   - TypeScript throughout. Root `npm` package for Forge, the kernel, and tests (`vitest`).
-  - `frontend/` is its own `npm` package (React + Vite + TS, `base: './'`, builds to `frontend/dist`). It imports the kernel through a Vite alias plus tsconfig `paths` (`@signet/engine` → `../lib/signet-engine`). Never copy the kernel.
+  - `frontend/` is its own `npm` package (React + Vite + TS, `base: './'`, builds to `frontend/dist`). It imports the kernel through a Vite alias plus tsconfig `paths` (`@signet/engine` → `../src/engine`). Never copy the kernel.
   - The kernel uses only `globalThis.crypto.subtle` (Web Crypto: Node ≥20 and browsers). No `node:` imports, no dependencies. `verify()` is `async`.
 - **Forge layout:**
   - Root `manifest.yml` with:
@@ -124,9 +124,9 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
   - No `permissions.external.fetch`.
   - No licensing or Marketplace listing.
   - Scopes: `read:jira-work`, `read:confluence-content.all`, `read:page:confluence` (finalize with `forge lint`). No user or group scopes are needed (see Live Adapter capabilities).
-- **Contract files (frozen; changes require a `docs/HANDOFF.md` note + `reviewer`):** `lib/signet-engine/contracts.ts` (verbatim below), `manifest.yml` module keys (`signet-panel`, `verify-approval`, `signet-auditor`), `seed/demo-data.json` (`SeedFile`).
+- **Contract files (frozen; changes require a `docs/HANDOFF.md` note + `reviewer`):** `src/engine/contracts.ts` (verbatim below), `manifest.yml` module keys (`signet-panel`, `verify-approval`, `signet-auditor`), `seed/demo-data.json` (`SeedFile`).
   ```ts
-  // lib/signet-engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
+  // src/engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
   export type Verdict = 'verified' | 'blocked' | 'stale' | 'unverified';
   export type ClauseOp = '<=' | '<' | '>=' | '>' | '==' | '!=';
   export type Scalar = number | string;
@@ -182,7 +182,7 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
   ```
 - **Kernel API:** `verify(request, policy, opts?: { fallbackUsed?: boolean }) => Promise<VerificationReport>`. `source` is `'recorded-run'` iff `fallbackUsed`.
   - **Verdict precedence:**
-    1. `unverified` if the policy has no versions.
+    1. `unverified` if the policy has no versions or the request has no approvals (CP1 review ruling).
     2. `blocked` if `!difcProof.ok || honeyReport.tripped || witnesses.some(w => !w.endorsed)`. A violated clause with no `escalation` tag can never be endorsed.
     3. `stale` if `stalenessProof.stale`.
     4. Otherwise `verified`.

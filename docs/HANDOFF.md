@@ -3,22 +3,25 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP1 complete & tagged `rc-1` — stopped for Claude `reviewer` before starting CP2.
-- **Last Gate (`bash scripts/verify.sh`):** PASS (2026-12-09; 9/9 smoke tests, `test-gate.sh` 271/271, GitHub Actions `verify.yml` run `48302700174` green for `verify` + `quickstart`) · **Tag:** `rc-1`
-- **Active Work Order (`docs/plans/`):** `docs/plans/cp1-walking-skeleton.md` (`active` — Report-Back Block filled; awaiting Claude `reviewer` approval to mark `done`)
+- **Checkpoint / Phase:** CP1 approved (Claude `reviewer`: APPROVE WITH P1s on `rc-1`). CP2 is open, due Dec 15 21:00 IST.
+- **Last Gate (`bash scripts/verify.sh`):** PASS, re-run by the reviewer on `rc-1` (2026-12-09): 9/9 smoke, `test-gate.sh` 271/271, quickstart exit 0. CI `verify.yml` run `48307860594` on `rc-1` is green. · **Tag:** `rc-1`
+- **Active Work Order (`docs/plans/`):** `docs/plans/cp2-live-adapter.md` (`active`). `cp1-walking-skeleton.md` is `done`.
 - **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `development` v2.2.0, Runs on Atlassian eligible) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** `docs/probes/cp1-capability-probe.json` complete (`api.asApp()` `jiraIssue` 200 / `373.3ms`, `confluencePages` 200 / `318.3ms`, `SignetGate Auditor` Rovo Chat + `verify-approval` PASS). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
 Event override: `src/` holds Forge handlers + kernel (`src/engine/`) and belongs to **Worker 1**, not Worker 2 (SPEC §4).
-- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [Idle — CP1 complete]
-- **Worker 2 (`frontend/` only, incl. its `package.json` + lockfile):** [Idle — CP1 complete]
-- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [Idle — CP1 complete; `docs/assets/cp1-issue-panel.png` committed]
+- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [CP2 steps 1–5: live probe **first**, then adapter, live resolvers/action, zero-approval ruling, `rovo:mcp` go/no-go]
+- **Worker 2 (`frontend/` only, incl. its `package.json` + lockfile):** [CP2 step 7: iframe-safe Forge detection, `fallbackReason`, Mélange / VSUP / Sketchy]
+- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [CP2 steps 6, 8, 9: adapter tests on probe fixtures, bench `--check`, README judge setup + live before/after screenshots]
 
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
-- [CP1 -> `rc-1` review] -> **Claude `reviewer`**: Review `rc-1` against `docs/plans/cp1-walking-skeleton.md` (incl. `api.asApp()` switch and 1-line `scripts/test-gate.sh` `setup()` cleanup) and issue CP2 work order once approved.
+- [CP2 step 8] -> **Worker 1**: add root script `"bench": "vite-node scripts/app/bench.ts --"` and `vite-node` as an explicit devDependency.
 
 ## Recent Decisions & Changed Files
+- [CP1 review] Kernel move `lib/signet-engine/` → `src/engine/` approved; SPEC §3/§4 paths updated.
+- [CP1 review] SPEC §4 amended: zero approvals ⇒ `unverified` (was `stale`). SPEC §3 Tier A amended: fallback picks seed by `seed:<ID>` label → same key → `FIN-408`.
+- [CP1 review] `asApp` accepted for CP1 seed-only reads. CP2 step 1 re-probes `asUser` with `NeedsAuthenticationError` left uncaught and decides; if it stays `asApp`, disclose it (SPEC §5 says "Forge user context only").
 - [CP1] Switched `probeCapabilities` (and CP2 Live Adapter plan) from `api.asUser()` to `api.asApp()` after live Jira Custom UI test showed `NeedsAuthenticationError` (`"Authentication Required"`) without per-user OAuth consent; `viewportSize: large` set on `signet-panel`.
 - [CP1] Excluded event `scripts/quickstart.sh` and `scripts/app` in `scripts/test-gate.sh` `setup()` (271/271 PASS locally and in `verify.yml` CI).
-- Changed: `src/index.ts`, `frontend/src/App.tsx`, `manifest.yml`, `scripts/test-gate.sh`, `docs/probes/cp1-capability-probe.json`, `docs/assets/cp1-issue-panel.png`, `docs/plans/cp1-walking-skeleton.md`, `docs/HANDOFF.md`, `docs/AGENT-LOG.md`.
+- Changed (CP1 review): `docs/SPEC.md`, `docs/plans/cp1-walking-skeleton.md`, `docs/plans/cp2-live-adapter.md`, `docs/HANDOFF.md`, `docs/AGENT-LOG.md`.
