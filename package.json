@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test:smoke": "vitest run tests/smoke"
+    "test:smoke": "vitest run tests/smoke",
+    "bench": "vite-node scripts/app/bench.ts --"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",
@@ -14,6 +15,7 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "typescript": "^5.8.0",
+    "vite-node": "^3.1.0",
     "vitest": "^3.1.0"
   }
 }
