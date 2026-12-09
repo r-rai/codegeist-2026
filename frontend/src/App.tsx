@@ -10,15 +10,22 @@ import {
   type Verdict,
 } from '@signet/engine';
 import rawSeed from '../../seed/demo-data.json';
+import { MelangeFold } from './components/MelangeFold';
+import { SketchyFrame } from './components/SketchyFrame';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
 const seed = rawSeed as unknown as SeedFile;
 
 const STAGES = ['Digest', 'Clauses', 'Capabilities', 'Honeychecker', 'Verdict'] as const;
+const FORGE_CONTEXT_TIMEOUT_MS = 10_000;
+const FALLBACK_SCENARIO_ID = 'FIN-408';
 
-interface PanelPayload {
+export interface PanelPayload {
   report: VerificationReport;
+  requestedKey?: string;
+  fallbackReason?: string;
+  versionsTruncated?: boolean;
   scenario: {
     id: string;
     narrative: string;
@@ -62,7 +69,7 @@ const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {
   },
   unverified: {
     label: 'UNVERIFIED',
-    headline: 'No governing policy version is linked or available.',
+    headline: 'No governing policy version linked or zero approvals recorded.',
   },
 };
 
@@ -71,35 +78,73 @@ function currentClausesFor(scenario: Scenario): PolicyClause[] {
   return sorted.length > 0 ? sorted[sorted.length - 1].clauses : [];
 }
 
-async function detectForgeContext(): Promise<{
-  inForge: boolean;
-  issueKey?: string;
-  bridge?: ForgeBridge;
-}> {
-  if (typeof window === 'undefined' || window.self === window.top) {
-    return { inForge: false };
-  }
+function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
+  return seed.scenarios.find((s) => s.id === id) ?? seed.scenarios[0];
+}
+
+function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    const bridge = await import('@forge/bridge');
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+async function getForgeContextWithTimeout(
+  bridge: ForgeBridge,
+  timeoutMs = FORGE_CONTEXT_TIMEOUT_MS,
+): Promise<{ issueKey?: string }> {
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  try {
     const ctx = await Promise.race([
       bridge.view.getContext(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 300)),
+      new Promise<never>((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(new Error(`Forge view.getContext() timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
     ]);
-    if (ctx && typeof ctx === 'object') {
-      const ext = (ctx as { extension?: { issue?: { key?: string } } }).extension;
-      return { inForge: true, issueKey: ext?.issue?.key, bridge };
+    if (!ctx || typeof ctx !== 'object') {
+      throw new Error('Forge view.getContext() returned an empty context');
     }
-  } catch {
-    // Outside Atlassian iframe: enter local Demo Mode cleanly.
+    const ext = (ctx as { extension?: { issue?: { key?: string } } }).extension;
+    return { issueKey: ext?.issue?.key };
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
   }
-  return { inForge: false };
+}
+
+async function buildSeedPayload(
+  scenario: Scenario,
+  opts?: { requestedKey?: string; fallbackReason?: string },
+): Promise<PanelPayload> {
+  const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
+  return {
+    report,
+    requestedKey: opts?.requestedKey,
+    fallbackReason: opts?.fallbackReason,
+    scenario: {
+      id: scenario.id,
+      narrative: scenario.narrative,
+      title: scenario.request.title,
+      policyTitle: scenario.policy.title,
+      payload: scenario.request.payload,
+      approvals: scenario.request.approvals,
+      clauses: currentClausesFor(scenario),
+    },
+  };
 }
 
 export default function App() {
   const [mode, setMode] = useState<'detecting' | 'forge' | 'demo'>('detecting');
   const [selectedId, setSelectedId] = useState<string>(seed.scenarios[0].id);
+  const [liveIssueKey, setLiveIssueKey] = useState<string | undefined>(undefined);
   const [panelData, setPanelData] = useState<PanelPayload | null>(null);
   const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [probe, setProbe] = useState<ProbeSummary | null>(null);
   const [probeLoading, setProbeLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -114,86 +159,104 @@ export default function App() {
     let cancelled = false;
 
     async function init() {
-      const { inForge, issueKey, bridge } = await detectForgeContext();
-      if (cancelled) return;
-
-      if (inForge && bridge) {
-        bridgeRef.current = bridge;
+      if (isEmbeddedIframe()) {
+        // Inside Jira iframe: stay in Forge mode and surface stage 1 immediately (<300ms).
         setMode('forge');
         setActiveStageIdx(1);
+
+        let detectedKey: string | undefined;
         try {
-          const res = (await bridge.invoke('verifyIssue', { issueKey })) as PanelPayload;
+          const bridge = await import('@forge/bridge');
+          if (cancelled) return;
+          bridgeRef.current = bridge;
+
+          const ctx = await getForgeContextWithTimeout(bridge, FORGE_CONTEXT_TIMEOUT_MS);
+          if (cancelled) return;
+          detectedKey = ctx.issueKey;
+          setLiveIssueKey(detectedKey);
+
+          const res = (await bridge.invoke('verifyIssue', {
+            issueKey: detectedKey,
+          })) as PanelPayload;
           if (!cancelled) {
             setPanelData(res);
             setActiveStageIdx(STAGES.length - 1);
           }
-          return;
         } catch (err) {
+          if (cancelled) return;
+          const reason = err instanceof Error ? err.message : String(err);
+          setErrorMsg(reason);
+          const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
+            requestedKey: detectedKey,
+            fallbackReason: reason,
+          });
           if (!cancelled) {
-            setErrorMsg(err instanceof Error ? err.message : String(err));
+            setPanelData(fallbackPayload);
+            setActiveStageIdx(STAGES.length - 1);
           }
         }
+        return;
       }
 
       setMode('demo');
       setActiveStageIdx(1);
-      const report = await verify(activeSeedScenario.request, activeSeedScenario.policy, {
-        fallbackUsed: true,
-      });
+      const demoPayload = await buildSeedPayload(activeSeedScenario);
       if (!cancelled) {
-        setPanelData({
-          report,
-          scenario: {
-            id: activeSeedScenario.id,
-            narrative: activeSeedScenario.narrative,
-            title: activeSeedScenario.request.title,
-            policyTitle: activeSeedScenario.policy.title,
-            payload: activeSeedScenario.request.payload,
-            approvals: activeSeedScenario.request.approvals,
-            clauses: currentClausesFor(activeSeedScenario),
-          },
-        });
+        setPanelData(demoPayload);
         setActiveStageIdx(STAGES.length - 1);
       }
     }
 
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
   }, []);
 
+  async function refreshLiveIssue() {
+    if (mode !== 'forge') return;
+    setRefreshing(true);
+    setActiveStageIdx(1);
+    setErrorMsg(null);
+
+    let targetKey = liveIssueKey ?? panelData?.requestedKey;
+    try {
+      const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
+      bridgeRef.current = bridge;
+
+      if (!targetKey) {
+        const ctx = await getForgeContextWithTimeout(bridge, FORGE_CONTEXT_TIMEOUT_MS);
+        targetKey = ctx.issueKey;
+        setLiveIssueKey(targetKey);
+      }
+
+      const res = (await bridge.invoke('verifyIssue', {
+        issueKey: targetKey,
+      })) as PanelPayload;
+      setPanelData(res);
+      setActiveStageIdx(STAGES.length - 1);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setErrorMsg(reason);
+      const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
+        requestedKey: targetKey,
+        fallbackReason: reason,
+      });
+      setPanelData(fallbackPayload);
+      setActiveStageIdx(STAGES.length - 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   async function selectScenario(scenario: Scenario) {
+    if (mode === 'forge') return;
     setSelectedId(scenario.id);
     setActiveStageIdx(1);
     setErrorMsg(null);
 
-    if (mode === 'forge' && bridgeRef.current) {
-      try {
-        const res = (await bridgeRef.current.invoke('verifyIssue', {
-          issueKey: scenario.id,
-        })) as PanelPayload;
-        setPanelData(res);
-        setActiveStageIdx(STAGES.length - 1);
-        return;
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
-      }
-    }
-
-    const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
-    setPanelData({
-      report,
-      scenario: {
-        id: scenario.id,
-        narrative: scenario.narrative,
-        title: scenario.request.title,
-        policyTitle: scenario.policy.title,
-        payload: scenario.request.payload,
-        approvals: scenario.request.approvals,
-        clauses: currentClausesFor(scenario),
-      },
-    });
+    const payload = await buildSeedPayload(scenario);
+    setPanelData(payload);
     setActiveStageIdx(STAGES.length - 1);
   }
 
@@ -214,6 +277,12 @@ export default function App() {
   const scenario = panelData?.scenario;
   const verdict: Verdict = report?.verdict ?? 'unverified';
   const verdictMeta = VERDICT_META[verdict];
+  const isSketchyVerdict = verdict === 'stale' || verdict === 'unverified';
+  const isSketchyStaleness =
+    Boolean(report?.stalenessProof.stale) || verdict === 'unverified';
+  const showRequestedKey = Boolean(
+    report && panelData?.requestedKey && panelData.requestedKey !== report.key,
+  );
 
   return (
     <div className="sg-shell">
@@ -240,15 +309,35 @@ export default function App() {
               {report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}
             </span>
           )}
+          {report?.fallbackUsed && (panelData?.fallbackReason || showRequestedKey) && (
+            <span
+              className="sg-fallback-reason"
+              title={panelData?.fallbackReason ?? undefined}
+            >
+              {showRequestedKey && `Requested ${panelData?.requestedKey} → ${report.key}`}
+              {showRequestedKey && panelData?.fallbackReason ? ' · ' : ''}
+              {panelData?.fallbackReason}
+            </span>
+          )}
           {report && (
             <span className="sg-pill sg-pill-latency" title="Kernel execution time">
               {report.latencyMs.toFixed(2)} ms
             </span>
           )}
+          {mode === 'forge' && (
+            <button
+              type="button"
+              className="sg-btn sg-btn-refresh"
+              onClick={() => void refreshLiveIssue()}
+              disabled={refreshing}
+            >
+              {refreshing ? 'Refreshing...' : 'Refresh'}
+            </button>
+          )}
         </div>
       </header>
 
-      {mode !== 'forge' && (
+      {mode === 'demo' && (
         <nav className="sg-switcher" aria-label="Demo scenarios">
           {seed.scenarios.map((s) => (
             <button
@@ -284,71 +373,47 @@ export default function App() {
 
       {report && scenario ? (
         <main className="sg-main">
-          <section className={`sg-verdict sg-vsup-${verdict}`}>
-            <div className="sg-verdict-head">
-              <div>
-                <span className="sg-verdict-tag">{verdictMeta.label}</span>
-                <h2>
-                  {report.key}: {scenario.title}
-                </h2>
-              </div>
-              <div className="sg-before-after">
-                <div className="sg-ba-box">
-                  <span className="sg-ba-label">Before (Human Approvals)</span>
-                  <strong>{scenario.approvals.length} Approved</strong>
+          <section aria-label="Verification verdict">
+            <SketchyFrame
+              enabled={isSketchyVerdict}
+              seedKey={report.key}
+              tone={verdict === 'unverified' ? 'unverified' : 'stale'}
+              className={`sg-verdict sg-vsup-${verdict}`}
+            >
+              <div className="sg-verdict-head">
+                <div>
+                  <span className="sg-verdict-tag">{verdictMeta.label}</span>
+                  <h2>
+                    {report.key}: {scenario.title}
+                  </h2>
                 </div>
-                <span className="sg-ba-arrow" aria-hidden="true">
-                  →
-                </span>
-                <div className="sg-ba-box">
-                  <span className="sg-ba-label">After (SignetGate)</span>
-                  <strong>{verdictMeta.label}</strong>
+                <div className="sg-before-after">
+                  <div className="sg-ba-box">
+                    <span className="sg-ba-label">Before (Human Approvals)</span>
+                    <strong>{scenario.approvals.length} Approved</strong>
+                  </div>
+                  <span className="sg-ba-arrow" aria-hidden="true">
+                    →
+                  </span>
+                  <div className="sg-ba-box">
+                    <span className="sg-ba-label">After (SignetGate)</span>
+                    <strong>{verdictMeta.label}</strong>
+                  </div>
                 </div>
               </div>
-            </div>
-            <p className="sg-verdict-copy">{verdictMeta.headline}</p>
-            <p className="sg-narrative">{scenario.narrative}</p>
+              <p className="sg-verdict-copy">{verdictMeta.headline}</p>
+              <p className="sg-narrative">{scenario.narrative}</p>
+            </SketchyFrame>
           </section>
 
           <div className="sg-grid">
-            <section className="sg-card">
-              <h3>NetPlumber Clause Witnesses</h3>
-              {report.policyDiffProof.witnesses.length === 0 ? (
-                <p className="sg-muted">No active policy clauses violated.</p>
-              ) : (
-                <ul className="sg-witness-list">
-                  {report.policyDiffProof.witnesses.map((w) => (
-                    <li key={w.clauseId} className="sg-witness-item">
-                      <div className="sg-witness-top">
-                        <strong>{w.clauseId}</strong>
-                        <span className="sg-anchor">#{w.anchor}</span>
-                        <span
-                          className={`sg-endorse ${
-                            w.endorsed ? 'is-endorsed' : 'is-unendorsed'
-                          }`}
-                        >
-                          {w.endorsed ? 'Endorsed' : 'Unendorsed'}
-                        </span>
-                      </div>
-                      <div className="sg-witness-math">
-                        <span>
-                          Expected: <code>{w.field} {w.op} {String(w.expected)}</code>
-                        </span>
-                        <span>
-                          Actual: <code>{w.actual === null ? 'missing' : String(w.actual)}</code>
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {report.policyDiffProof.shadowedClauseIds.length > 0 && (
-                <p className="sg-subnote">
-                  Shadowed clauses:{' '}
-                  <code>{report.policyDiffProof.shadowedClauseIds.join(', ')}</code>
-                </p>
-              )}
-            </section>
+            <MelangeFold
+              witnesses={report.policyDiffProof.witnesses}
+              clauses={scenario.clauses}
+              shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
+              policyTitle={scenario.policyTitle}
+              issueKey={report.key}
+            />
 
             <section className="sg-card">
               <h3>Flume DIFC Capabilities &amp; Honeychecker</h3>
@@ -382,39 +447,51 @@ export default function App() {
               </dl>
             </section>
 
-            <section className="sg-card">
-              <h3>Adapton Staleness &amp; Early-Cutoff</h3>
-              <p className="sg-policy-title">{scenario.policyTitle}</p>
-              <dl className="sg-kv">
-                <dt>Policy Versions</dt>
-                <dd>
-                  Approved v{report.stalenessProof.approvedVersion} → Current v
-                  {report.stalenessProof.currentVersion}
-                </dd>
-                <dt>Staleness Status</dt>
-                <dd>
-                  {report.stalenessProof.earlyCutoff
-                    ? 'Early Cutoff (typo/prose edit — semantic digest identical)'
-                    : report.stalenessProof.stale
-                      ? 'STALE (semantic clause digest changed)'
-                      : 'Current'}
-                </dd>
-                <dt>Approved Digest</dt>
-                <dd>
-                  <code>{report.stalenessProof.approvedDigest.slice(0, 16) || 'n/a'}</code>
-                </dd>
-                <dt>Current Digest</dt>
-                <dd>
-                  <code>{report.stalenessProof.currentDigest.slice(0, 16) || 'n/a'}</code>
-                </dd>
-              </dl>
+            <section aria-label="Adapton Staleness and Early-Cutoff">
+              <SketchyFrame
+                enabled={isSketchyStaleness}
+                seedKey={`${report.key}:staleness`}
+                tone={verdict === 'unverified' ? 'unverified' : 'stale'}
+                className="sg-card"
+              >
+                <h3>Adapton Staleness &amp; Early-Cutoff</h3>
+                <p className="sg-policy-title">{scenario.policyTitle}</p>
+                <dl className="sg-kv">
+                  <dt>Policy Versions</dt>
+                  <dd>
+                    Approved v{report.stalenessProof.approvedVersion} → Current v
+                    {report.stalenessProof.currentVersion}
+                  </dd>
+                  <dt>Staleness Status</dt>
+                  <dd>
+                    {report.stalenessProof.earlyCutoff
+                      ? 'Early Cutoff (typo/prose edit — semantic digest identical)'
+                      : report.stalenessProof.stale
+                        ? 'STALE (semantic clause digest changed)'
+                        : 'Current'}
+                  </dd>
+                  <dt>Approved Digest</dt>
+                  <dd>
+                    <code>{report.stalenessProof.approvedDigest.slice(0, 16) || 'n/a'}</code>
+                  </dd>
+                  <dt>Current Digest</dt>
+                  <dd>
+                    <code>{report.stalenessProof.currentDigest.slice(0, 16) || 'n/a'}</code>
+                  </dd>
+                </dl>
+                {panelData?.versionsTruncated && (
+                  <p className="sg-subnote">
+                    Policy version history truncated to latest 20 revisions.
+                  </p>
+                )}
+              </SketchyFrame>
             </section>
 
-            <section className="sg-card">
+            <section className="sg-card sg-payload-card">
               <h3>Request Payload</h3>
-              <dl className="sg-kv">
+              <dl className="sg-kv sg-kv-payload">
                 {Object.entries(scenario.payload).map(([k, v]) => (
-                  <div key={k} className="sg-kv-row">
+                  <div key={k} className="sg-kv-payload-item">
                     <dt>{k}</dt>
                     <dd>
                       <code>{String(v)}</code>

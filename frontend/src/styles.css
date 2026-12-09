@@ -21,6 +21,11 @@
   --vsup-unverified-bg: oklch(0.93 0.01 250);
   --vsup-unverified-fg: oklch(0.38 0.01 250);
   --vsup-unverified-border: oklch(0.74 0.01 250);
+
+  /* Graphite stroke palette for Wood et al. Sketchy rendering */
+  --graphite-stale: oklch(0.42 0.07 72);
+  --graphite-unverified: oklch(0.42 0.015 250);
+  --graphite-blocked: oklch(0.4 0.11 25);
 }
 
 * {
@@ -33,6 +38,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   line-height: 1.45;
+  overflow-x: hidden;
 }
 
 code {
@@ -41,12 +47,19 @@ code {
   background: oklch(0.95 0.006 250);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
 .sg-shell {
   max-width: 1080px;
+  width: 100%;
   margin: 0 auto;
   padding: 1rem 1.25rem 2rem;
+}
+
+.sg-main {
+  width: 100%;
+  min-width: 0;
 }
 
 .sg-topbar {
@@ -63,9 +76,11 @@ code {
   display: flex;
   align-items: center;
   gap: 0.7rem;
+  min-width: 0;
 }
 
 .sg-mark {
+  flex-shrink: 0;
   width: 14px;
   height: 28px;
   border-radius: 3px;
@@ -87,7 +102,9 @@ code {
 .sg-badges {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.45rem;
+  max-width: 100%;
 }
 
 .sg-pill {
@@ -111,6 +128,19 @@ code {
   background: var(--vsup-verified-bg);
   color: var(--vsup-verified-fg);
   border-color: var(--vsup-verified-border);
+}
+
+.sg-fallback-reason {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  background: oklch(0.96 0.025 78);
+  color: var(--vsup-stale-fg);
+  border: 1px dashed var(--vsup-stale-border);
+  overflow-wrap: anywhere;
 }
 
 .sg-switcher {
@@ -236,6 +266,11 @@ code {
   gap: 0.75rem;
 }
 
+.sg-verdict-head > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .sg-verdict-tag {
   display: inline-block;
   font-size: 0.74rem;
@@ -248,17 +283,20 @@ code {
   margin: 0;
   font-size: 1.08rem;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .sg-verdict-copy {
   margin: 0.5rem 0 0.25rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .sg-narrative {
   margin: 0;
   color: var(--ink);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 
 .sg-before-after {
@@ -270,6 +308,7 @@ code {
   border-radius: 6px;
   border: 1px solid oklch(0.84 0.01 250);
   color: var(--ink);
+  max-width: 100%;
 }
 
 .sg-ba-box {
@@ -293,9 +332,13 @@ code {
   gap: 0.9rem;
 }
 
+.sg-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 720px) {
   .sg-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -304,6 +347,7 @@ code {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.95rem 1rem;
+  min-width: 0;
 }
 
 .sg-card h3 {
@@ -317,33 +361,117 @@ code {
   font-size: 0.88rem;
 }
 
-.sg-witness-list {
+/* Mélange Space-Folding Lens (Elmqvist et al., CHI 2008) */
+.sg-melange-card {
+  grid-column: 1 / -1;
+}
+
+.sg-melange-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.sg-melange-header h3 {
+  margin: 0 0 0.18rem;
+}
+
+.sg-melange-caption {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.sg-melange-count {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--vsup-blocked-bg);
+  color: var(--vsup-blocked-fg);
+  border: 1px solid var(--vsup-blocked-border);
+}
+
+.sg-melange-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.75rem;
 }
 
-.sg-witness-item {
+.sg-melange-li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sg-melange-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 0.9fr);
+  align-items: stretch;
+  border-radius: 7px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.55rem 0.7rem;
-  background: oklch(0.985 0.003 95);
+  background: oklch(0.985 0.004 95);
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.sg-witness-top {
+.sg-melange-row.is-unendorsed {
+  background: oklch(0.985 0.012 25);
+  border-color: oklch(0.84 0.04 25);
+}
+
+.sg-melange-face {
+  padding: 0.65rem 0.8rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.sg-melange-face-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.sg-melange-expr {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-  margin-bottom: 0.3rem;
+  font-size: 0.84rem;
+}
+
+.sg-plane-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 600;
 }
 
 .sg-anchor {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.sg-escalation-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.1rem 0.42rem;
+  border-radius: 4px;
+  background: oklch(0.94 0.02 250);
+  color: oklch(0.32 0.06 250);
+  border: 1px solid oklch(0.84 0.03 250);
+  overflow-wrap: anywhere;
 }
 
 .sg-endorse {
@@ -364,11 +492,139 @@ code {
   color: var(--vsup-verified-fg);
 }
 
-.sg-witness-math {
+.sg-melange-crease {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112px;
+  padding: 0.4rem 0.55rem;
+  background: linear-gradient(
+    90deg,
+    oklch(0.95 0.008 95) 0%,
+    oklch(0.88 0.012 95) 49%,
+    oklch(0.96 0.006 95) 51%,
+    oklch(0.93 0.008 95) 100%
+  );
+  border-left: 1px solid oklch(0.85 0.01 95);
+  border-right: 1px solid oklch(0.85 0.01 95);
+}
+
+.sg-crease-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+.sg-crease-light {
+  fill: oklch(0.99 0.003 95 / 0.55);
+}
+
+.sg-crease-shade {
+  fill: oklch(0.84 0.015 95 / 0.45);
+}
+
+.sg-crease-spine {
+  stroke: oklch(0.62 0.02 95);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.sg-crease-bridge {
+  stroke: oklch(0.55 0.1 25 / 0.4);
+  stroke-width: 1.25;
+}
+
+.sg-delta-pill {
+  position: relative;
+  z-index: 1;
+  padding: 0.18rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--vsup-blocked-fg);
+  border: 1px solid var(--vsup-blocked-border);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sg-val-actual {
+  color: var(--vsup-blocked-fg);
+  background: var(--vsup-blocked-bg);
+  font-weight: 700;
+}
+
+.sg-val-missing {
+  color: var(--vsup-stale-fg);
+  background: var(--vsup-stale-bg);
+  font-weight: 700;
+}
+
+.sg-shadowed-box {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--border);
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  font-size: 0.84rem;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.sg-shadowed-label {
+  font-weight: 600;
+}
+
+.sg-shadowed-chip {
+  color: var(--ink);
+}
+
+/* Deterministic Double-Pass Sketchy Rendering (Wood et al., InfoVis 2012) */
+.sg-sketchy-host {
+  position: relative;
+  max-width: 100%;
+}
+
+.sg-sketchy-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.sg-sketchy-pass-1 {
+  stroke: var(--graphite-stale);
+  stroke-width: 1.7;
+  stroke-opacity: 0.82;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sg-sketchy-pass-2 {
+  stroke: var(--graphite-stale);
+  stroke-width: 1.05;
+  stroke-opacity: 0.48;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 8 3;
+}
+
+.sg-sketchy-tone-unverified .sg-sketchy-pass-1,
+.sg-sketchy-tone-unverified .sg-sketchy-pass-2 {
+  stroke: var(--graphite-unverified);
+}
+
+.sg-sketchy-tone-blocked .sg-sketchy-pass-1,
+.sg-sketchy-tone-blocked .sg-sketchy-pass-2 {
+  stroke: var(--graphite-blocked);
 }
 
 .sg-subnote {
@@ -395,6 +651,22 @@ code {
   display: contents;
 }
 
+.sg-payload-card {
+  grid-column: 1 / -1;
+}
+
+.sg-kv-payload {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.55rem 1rem;
+}
+
+.sg-kv-payload-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
 .sg-kv dt {
   color: var(--muted);
   font-weight: 600;
@@ -413,6 +685,7 @@ code {
   color: var(--vsup-blocked-fg);
   font-size: 0.86rem;
   margin-bottom: 0.85rem;
+  overflow-wrap: anywhere;
 }
 
 .sg-probe-card {
@@ -441,6 +714,16 @@ code {
   cursor: pointer;
 }
 
+.sg-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.sg-btn-refresh {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.76rem;
+}
+
 .sg-probe-pre {
   margin: 0.7rem 0 0;
   padding: 0.65rem;
@@ -454,4 +737,72 @@ code {
   padding: 2rem;
   text-align: center;
   color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .sg-shell {
+    padding: 0.75rem 0.75rem 1.5rem;
+  }
+
+  .sg-verdict {
+    padding: 0.85rem;
+  }
+
+  .sg-verdict-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sg-before-after {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 0.45rem 0.6rem;
+  }
+
+  .sg-kv,
+  .sg-kv-payload {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem 0;
+  }
+
+  .sg-kv dt {
+    margin-top: 0.35rem;
+  }
+
+  .sg-melange-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sg-melange-face {
+    padding: 0.55rem 0.65rem;
+  }
+
+  .sg-endorse {
+    margin-left: 0;
+  }
+
+  .sg-melange-crease {
+    min-width: 0;
+    padding: 0.38rem 0.65rem;
+    border-left: 0;
+    border-right: 0;
+    border-top: 1px solid oklch(0.85 0.01 95);
+    border-bottom: 1px solid oklch(0.85 0.01 95);
+    background: linear-gradient(
+      180deg,
+      oklch(0.95 0.008 95) 0%,
+      oklch(0.88 0.012 95) 49%,
+      oklch(0.96 0.006 95) 51%,
+      oklch(0.93 0.008 95) 100%
+    );
+  }
+
+  .sg-delta-pill {
+    white-space: normal;
+  }
+
+  .sg-crease-svg {
+    display: none;
+  }
 }
