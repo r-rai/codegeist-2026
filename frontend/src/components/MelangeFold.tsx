@@ -94,10 +94,10 @@ export function MelangeFold({
                       {policyPageUrl && onOpenAnchor ? (
                         <a
                           className="sg-anchor"
-                          href={`${policyPageUrl}#${w.anchor}`}
+                          href={`${policyPageUrl}#${encodeURIComponent(w.anchor)}`}
                           onClick={(e) => {
                             e.preventDefault();
-                            onOpenAnchor(`${policyPageUrl}#${w.anchor}`);
+                            onOpenAnchor(`${policyPageUrl}#${encodeURIComponent(w.anchor)}`);
                           }}
                         >
                           #{w.anchor}

@@ -58,16 +58,29 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     [clauses, field],
   );
 
-  // Log scale so a 894M payload and a 7.8M ceiling both get room on one track.
-  const [lo, hi] = useMemo(() => {
-    const vals = [actual, ...thresholds.map((c) => c.value as number)].filter((v) => v > 0);
-    if (vals.length === 0) return [1, 100];
-    return [Math.min(...vals) / 4, Math.max(...vals) * 2];
+  // Log scale for positive values; fall back to linear [min - pad, max + pad] when any value <= 0.
+  const { lo, hi, linear } = useMemo(() => {
+    const vals = [actual, ...thresholds.map((c) => c.value as number)];
+    if (vals.some((v) => v <= 0)) {
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      const span = max - min;
+      const pad = span > 0 ? span * 0.25 : Math.max(Math.abs(max) * 0.5, 10);
+      return { lo: min - pad, hi: max + pad, linear: true };
+    }
+    return { lo: Math.min(...vals) / 4, hi: Math.max(...vals) * 2, linear: false };
   }, [actual, thresholds]);
-  const toPos = (v: number) => (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
+  const toPos = (v: number) => {
+    const raw = linear
+      ? (v - lo) / Math.max(hi - lo, 1e-9)
+      : (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
+    return Math.min(1, Math.max(0, raw));
+  };
   const fromPos = (p: number) => {
-    const v = Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
-    return Number.isInteger(actual) && v >= 1 ? Math.round(v) : Number(v.toPrecision(4));
+    const v = linear
+      ? lo + p * (hi - lo)
+      : Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
+    return Number.isInteger(actual) && (linear || v >= 1) ? Math.round(v) : Number(v.toPrecision(4));
   };
 
   const [value, setValue] = useState(actual);
@@ -85,7 +98,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     return () => {
       live = false;
     };
-  }, [request, policy, field, lo, hi, report.fallbackUsed]);
+  }, [request, policy, field, lo, hi, linear, report.fallbackUsed]);
 
   useEffect(() => {
     if (!field) return;

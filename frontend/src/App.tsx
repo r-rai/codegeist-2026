@@ -147,7 +147,15 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
+  const reqSeqRef = useRef(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const activeSeedScenario = useMemo(
     () => seed.scenarios.find((s) => s.id === selectedId) ?? seed.scenarios[0],
@@ -158,6 +166,7 @@ export default function App() {
     let cancelled = false;
 
     async function init() {
+      const seq = ++reqSeqRef.current;
       if (isEmbeddedIframe()) {
         // Inside Jira iframe: stay in Forge mode and surface stage 1 immediately (<300ms).
         setMode('forge');
@@ -166,30 +175,30 @@ export default function App() {
         let detectedKey: string | undefined;
         try {
           const bridge = await import('@forge/bridge');
-          if (cancelled) return;
+          if (cancelled || seq !== reqSeqRef.current) return;
           bridgeRef.current = bridge;
 
           const ctx = await getForgeContextWithTimeout(bridge, FORGE_CONTEXT_TIMEOUT_MS);
-          if (cancelled) return;
+          if (cancelled || seq !== reqSeqRef.current) return;
           detectedKey = ctx.issueKey;
           setLiveIssueKey(detectedKey);
 
           const res = (await bridge.invoke('verifyIssue', {
             issueKey: detectedKey,
           })) as PanelPayload;
-          if (!cancelled) {
+          if (!cancelled && seq === reqSeqRef.current) {
             setPanelData(res);
             setActiveStageIdx(STAGES.length - 1);
           }
         } catch (err) {
-          if (cancelled) return;
+          if (cancelled || seq !== reqSeqRef.current) return;
           const reason = fallbackReasonOf(err);
           setErrorMsg(reason);
           const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
             requestedKey: detectedKey,
             fallbackReason: reason,
           });
-          if (!cancelled) {
+          if (!cancelled && seq === reqSeqRef.current) {
             setPanelData(fallbackPayload);
             setActiveStageIdx(STAGES.length - 1);
           }
@@ -200,7 +209,7 @@ export default function App() {
       setMode('demo');
       setActiveStageIdx(1);
       const demoPayload = await buildSeedPayload(activeSeedScenario);
-      if (!cancelled) {
+      if (!cancelled && seq === reqSeqRef.current) {
         setPanelData(demoPayload);
         setActiveStageIdx(STAGES.length - 1);
       }
@@ -214,6 +223,7 @@ export default function App() {
 
   async function refreshLiveIssue() {
     if (mode !== 'forge') return;
+    const seq = ++reqSeqRef.current;
     setRefreshing(true);
     setActiveStageIdx(1);
     setErrorMsg(null);
@@ -221,10 +231,12 @@ export default function App() {
     let targetKey = liveIssueKey ?? panelData?.requestedKey;
     try {
       const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
+      if (seq !== reqSeqRef.current) return;
       bridgeRef.current = bridge;
 
       if (!targetKey) {
         const ctx = await getForgeContextWithTimeout(bridge, FORGE_CONTEXT_TIMEOUT_MS);
+        if (seq !== reqSeqRef.current) return;
         targetKey = ctx.issueKey;
         setLiveIssueKey(targetKey);
       }
@@ -232,29 +244,34 @@ export default function App() {
       const res = (await bridge.invoke('verifyIssue', {
         issueKey: targetKey,
       })) as PanelPayload;
+      if (seq !== reqSeqRef.current) return;
       setPanelData(res);
       setActiveStageIdx(STAGES.length - 1);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       const reason = fallbackReasonOf(err);
       setErrorMsg(reason);
       const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
         requestedKey: targetKey,
         fallbackReason: reason,
       });
+      if (seq !== reqSeqRef.current) return;
       setPanelData(fallbackPayload);
       setActiveStageIdx(STAGES.length - 1);
     } finally {
-      setRefreshing(false);
+      if (seq === reqSeqRef.current) setRefreshing(false);
     }
   }
 
   async function selectScenario(scenario: Scenario) {
     if (mode === 'forge') return;
+    const seq = ++reqSeqRef.current;
     setSelectedId(scenario.id);
     setActiveStageIdx(1);
     setErrorMsg(null);
 
     const payload = await buildSeedPayload(scenario);
+    if (seq !== reqSeqRef.current) return;
     setPanelData(payload);
     setActiveStageIdx(STAGES.length - 1);
   }
@@ -263,6 +280,15 @@ export default function App() {
     // Custom UI iframes must navigate through the bridge; Demo Mode uses a normal new tab.
     if (bridgeRef.current) void bridgeRef.current.router.open(url);
     else window.open(url, '_blank', 'noopener');
+  }
+
+  function markCopied() {
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    setCopied(true);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1800);
   }
 
   function copyBrief() {
@@ -288,9 +314,11 @@ export default function App() {
     ta.select();
     const ok = document.execCommand('copy');
     ta.remove();
-    if (!ok) void navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (ok) {
+      markCopied();
+    } else {
+      void navigator.clipboard?.writeText(text).then(markCopied, () => undefined);
+    }
   }
 
   const report = panelData?.report;
@@ -349,7 +377,7 @@ export default function App() {
               type="button"
               className="sg-btn sg-btn-refresh"
               onClick={() => void refreshLiveIssue()}
-              disabled={refreshing}
+              disabled={refreshing || !panelData}
             >
               {refreshing ? 'Refreshing...' : 'Refresh'}
             </button>
@@ -488,16 +516,19 @@ export default function App() {
                 <dl className="sg-kv">
                   <dt>Policy Versions</dt>
                   <dd>
-                    Approved v{report.stalenessProof.approvedVersion} → Current v
-                    {report.stalenessProof.currentVersion}
+                    {report.stalenessProof.approvedVersion === 0
+                      ? `No approvals recorded (Current v${report.stalenessProof.currentVersion})`
+                      : `Approved v${report.stalenessProof.approvedVersion} → Current v${report.stalenessProof.currentVersion}`}
                   </dd>
                   <dt>Staleness Status</dt>
                   <dd>
-                    {report.stalenessProof.earlyCutoff
-                      ? 'Early Cutoff (typo/prose edit — semantic digest identical)'
-                      : report.stalenessProof.stale
-                        ? 'STALE (semantic clause digest changed)'
-                        : 'Current'}
+                    {report.stalenessProof.approvedVersion === 0
+                      ? 'No approvals recorded'
+                      : report.stalenessProof.earlyCutoff
+                        ? 'Early Cutoff (typo/prose edit — semantic digest identical)'
+                        : report.stalenessProof.stale
+                          ? 'STALE (semantic clause digest changed)'
+                          : 'Current'}
                   </dd>
                   <dt>Approved Digest</dt>
                   <dd>
