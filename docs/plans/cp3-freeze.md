@@ -154,10 +154,24 @@ After this, only `P0:` commits land.
 - `LICENSE` is **not** required. `verify.sh` only checks for it when README or SPEC declares an open-source license, and neither does. Add one at CP4 only if the repo goes public with one declared.
 
 ## 6. Report-Back Block
-- **Commits made:** [hash + subject]
-- **Gate (`bash scripts/verify.sh`) result:** [PASS/FAIL + test counts]
-- **Production version + sharing link recorded:** [yes/no + where]
-- **Fresh-site findings (consent seen? Rovo present? setup minutes):** [...]
-- **Items done / deferred:** [...]
-- **Out-of-lock files touched:** [None / list]
-- **Checkpoint `/usage` snapshot:** [5h % / weekly % logged in `docs/AGENT-LOG.md`]
+- **Commits made (step 1b):**
+  - `1c72b22` `CP3 step 1b (Worker 1): fix zero-approval stale, D- summary, escalation DIFC, remotelink and comment pagination`
+  - `a22956b` `CP3 step 1b (Worker 2): add Refresh/seq race guard, linear slider fallback, no-approval card, copyBrief and anchor encoding`
+  - `e7baf09` `CP3 step 1b (Worker 3): add P0/P1/P2 and handler smoke tests plus baseline-integrity README note`
+- **Gate (`bash scripts/verify.sh`) result:**
+  - `bash scripts/verify.sh`: PASS (exit 0); `34/34` smoke (`tests/smoke/` across 5 files: `adapter` 7, `hydrate` 8, `engine` 13, `handlers` 4, `seed-schema` 2; `58/58` incl. worktree); root typecheck + `frontend/` build clean (`dist/assets/index-*.js` 1.41s).
+  - `npm run bench -- --check`: PASS (`reproduced 5/5 (committed 5/5); fresh latency p50=0.123ms p95=0.252ms on v22.23.5`).
+  - `forge lint`: PASS (`No issues found.`).
+  - `forge deploy -e development`: Deployed `signetgate` `[2.10.0]` to `development` (`Runs on Atlassian` eligible).
+  - Live `one-atlas-ecqa.atlassian.net` check (browser relay + panel verification, 0 panel console errors / 4xx-5xx):
+    - `FIN-1`: **Live Atlassian** · **BLOCKED** (`T-4.2` `12000000 > 7800000`, `missingPlus: ["treasury-principal-override"]`, `stale: true` v3→v4).
+    - `FIN-2`: **Live Atlassian** · **BLOCKED** · **Honeychecker TRIPPED** (`retiredClauseIds: ["B-2.1-r3"]`, `missingPlus: ["care-policy-exception"]`).
+    - `FIN-3`: **Live Atlassian** · **VERIFIED** · **Early Cutoff** (`v1 -> v2`, digest unchanged).
+    - Note: browser webview compositor rendered a dark box over the left edge of the cross-origin Forge iframe in screenshots, so full report values were confirmed from `useInvokeExtensionRelayMutation` GraphQL 200 responses alongside visible right-side panel verdicts (`BLOCKED` / `VERIFIED`).
+- **Production version + sharing link recorded:** Pending CP3 steps 1–2 (stopped after step 1b for Claude review).
+- **Fresh-site findings (consent seen? Rovo present? setup minutes):** Pending CP3 step 4.
+- **Items done / deferred:**
+  - Done (step 1b): all 4 P0s (`versionChanged` guard + `"No approvals recorded"` UI, `D-:` in `summary.ts`, escalation DIFC `heldPlus`-only, `/remotelink` catch), all 4 P1s (comment pagination `total > comments.length`, `Refresh` guard + `reqSeqRef`, linear slider fallback `<= 0`, `tests/smoke/handlers.test.ts`), both P2s (`copyBrief` success-only + timer cleanup, `encodeURIComponent(w.anchor)`), and `#3b` README note.
+  - Deferred (per plan): CP3 steps 1–10 awaiting Claude review of step 1b.
+- **Out-of-lock files touched:** None (Worker 1: `src/`, Worker 2: `frontend/`, Worker 3: `tests/` + `README.md`, Docs: `docs/HANDOFF.md` + `docs/plans/cp3-freeze.md`).
+- **Checkpoint `/usage` snapshot:** Pending CP3 `rc-3` / Claude review.
