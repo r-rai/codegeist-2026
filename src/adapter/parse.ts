@@ -118,11 +118,21 @@ export function parseClauses(page: AdfNode): PolicyClause[] | null {
     });
 }
 
-/** Capability table: capability -> holders' accountIds and display names. */
+/**
+ * Capability table: capability -> holders' accountIds and display names.
+ * Only @mentions grant the capability (`ids`); a plain-text cell ("Treasury Principal Committee")
+ * just names who to escalate to, so a solo judge's own Approved comment never endorses a violation.
+ */
 export function parseCapabilities(page: AdfNode): Record<string, { ids: string[]; names: string[] }> {
   const caps: Record<string, { ids: string[]; names: string[] }> = {};
   for (const r of findTable(page, 'Capability') ?? []) {
-    if (cell(r, 0)) caps[cell(r, 0)] = { ids: mentionIds(r[1] ?? {}), names: mentionNames(r[1] ?? {}) };
+    if (!cell(r, 0)) continue;
+    const mentioned = mentionNames(r[1] ?? {});
+    const plain = cell(r, 1)
+      .split(/[,\n]/)
+      .map((x) => x.trim())
+      .filter((x) => !NO_ESCALATION.has(x.toLowerCase()));
+    caps[cell(r, 0)] = { ids: mentionIds(r[1] ?? {}), names: mentioned.length > 0 ? mentioned : plain };
   }
   return caps;
 }
@@ -133,7 +143,7 @@ export function parseJiraTime(s: string): number {
 }
 
 export function pageIdFromUrl(url: string): string | null {
-  return url.match(/\/pages\/(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
+  return url.match(/\/pages\/(?:edit(?:-v2)?\/)?(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
 }
 
 /** SPEC §4: the first Confluence page link in the issue (remote links, then description links). */

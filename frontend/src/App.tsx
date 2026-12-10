@@ -21,7 +21,8 @@ type ForgeBridge = typeof import('@forge/bridge');
 
 const seed = rawSeed as unknown as SeedFile;
 
-const STAGES = ['Digest', 'Clauses', 'Capabilities', 'Honeychecker', 'Verdict'] as const;
+// Stage 1 covers the Jira/Confluence fetch; the kernel stages finish together in well under 1 ms.
+const STAGES = ['Hydrate', 'Digest', 'Clauses', 'DIFC & Honeychecker', 'Verdict'] as const;
 const FORGE_CONTEXT_TIMEOUT_MS = 10_000;
 const FALLBACK_SCENARIO_ID = 'FIN-408';
 
@@ -170,7 +171,7 @@ export default function App() {
       if (isEmbeddedIframe()) {
         // Inside Jira iframe: stay in Forge mode and surface stage 1 immediately (<300ms).
         setMode('forge');
-        setActiveStageIdx(1);
+        setActiveStageIdx(0);
 
         let detectedKey: string | undefined;
         try {
@@ -207,7 +208,7 @@ export default function App() {
       }
 
       setMode('demo');
-      setActiveStageIdx(1);
+      setActiveStageIdx(0);
       const demoPayload = await buildSeedPayload(activeSeedScenario);
       if (!cancelled && seq === reqSeqRef.current) {
         setPanelData(demoPayload);
@@ -225,7 +226,7 @@ export default function App() {
     if (mode !== 'forge') return;
     const seq = ++reqSeqRef.current;
     setRefreshing(true);
-    setActiveStageIdx(1);
+    setActiveStageIdx(0);
     setErrorMsg(null);
 
     let targetKey = liveIssueKey ?? panelData?.requestedKey;
@@ -264,13 +265,18 @@ export default function App() {
   }
 
   async function selectScenario(scenario: Scenario) {
-    if (mode === 'forge') return;
+    if (mode === 'forge' && !panelData?.report.fallbackUsed) return;
     const seq = ++reqSeqRef.current;
     setSelectedId(scenario.id);
-    setActiveStageIdx(1);
-    setErrorMsg(null);
+    setActiveStageIdx(0);
 
-    const payload = await buildSeedPayload(scenario);
+    // In the Jira panel the switcher only appears on a Recorded Run: keep why this issue has no live verdict.
+    const payload = await buildSeedPayload(
+      scenario,
+      mode === 'forge'
+        ? { requestedKey: panelData?.requestedKey, fallbackReason: panelData?.fallbackReason }
+        : undefined,
+    );
     if (seq !== reqSeqRef.current) return;
     setPanelData(payload);
     setActiveStageIdx(STAGES.length - 1);
@@ -328,6 +334,7 @@ export default function App() {
   const isSketchyVerdict = verdict === 'stale' || verdict === 'unverified';
   const isSketchyStaleness =
     Boolean(report?.stalenessProof.stale) || verdict === 'unverified';
+  const showSwitcher = mode === 'demo' || (mode === 'forge' && Boolean(report?.fallbackUsed));
   const showRequestedKey = Boolean(
     report && panelData?.requestedKey && panelData.requestedKey !== report.key,
   );
@@ -340,7 +347,7 @@ export default function App() {
           <div>
             <h1>SignetGate</h1>
             <p className="sg-subtitle">
-              Deterministic Approval &amp; Policy Verification Kernel
+              Checks Jira approvals against the live Confluence policy before release
             </p>
           </div>
         </div>
@@ -385,13 +392,24 @@ export default function App() {
         </div>
       </header>
 
-      {mode === 'demo' && (
-        <nav className="sg-switcher" aria-label="Demo scenarios">
+      {mode === 'forge' && report?.fallbackUsed && (
+        <div className="sg-callout" role="note">
+          <strong>{panelData?.requestedKey ?? 'This issue'} has no live verdict yet.</strong> Below are the
+          Recorded Run reference scenarios; pick one to explore. To verify this issue live, add a{' '}
+          <code>Field | Value</code> table and a link to a Confluence page with a{' '}
+          <code>Clause | Field | Operator | Value | Escalation | Section</code> table (see the README's Judge
+          Setup), then click Refresh.
+        </div>
+      )}
+
+      {showSwitcher && (
+        <nav className="sg-switcher" aria-label={mode === 'demo' ? 'Demo scenarios' : 'Recorded Run reference scenarios'}>
           {seed.scenarios.map((s) => (
             <button
               key={s.id}
               type="button"
-              className={`sg-tab ${selectedId === s.id ? 'is-active' : ''}`}
+              aria-pressed={panelData?.scenario.id === s.id}
+              className={`sg-tab ${panelData?.scenario.id === s.id ? 'is-active' : ''}`}
               onClick={() => void selectScenario(s)}
             >
               <span className="sg-tab-key">{s.id}</span>
@@ -451,6 +469,17 @@ export default function App() {
               </div>
               <p className="sg-verdict-copy">{verdictMeta.headline}</p>
               <p className="sg-narrative">{scenario.narrative}</p>
+              {scenario.approvals.length > 0 && (
+                <ul className="sg-approvals" aria-label="Recorded approvals">
+                  {scenario.approvals.map((a, i) => (
+                    <li key={`${a.approver}-${i}`} className="sg-approval-chip">
+                      <span aria-hidden="true">✓</span> {a.approver} ·{' '}
+                      {a.policyVersion > 0 ? `approved on v${a.policyVersion}` : 'approved before the loaded policy history'} ·{' '}
+                      {a.capabilities.length > 0 ? `holds ${a.capabilities.join(', ')}` : 'holds no capabilities'}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {(verdict === 'blocked' || verdict === 'stale') && (
                 <button type="button" className="sg-btn sg-btn-brief" onClick={copyBrief}>
                   {copied ? 'Copied' : 'Copy Escalation Brief'}
@@ -465,6 +494,7 @@ export default function App() {
               clauses={scenario.clauses}
               shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
               policyTitle={scenario.policyTitle}
+              payload={scenario.payload}
               issueKey={report.key}
               policyPageUrl={panelData?.policyPageUrl}
               onOpenAnchor={openPolicy}

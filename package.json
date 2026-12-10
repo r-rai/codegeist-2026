@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test:smoke": "vitest run tests/smoke",
+    "test:smoke": "vitest run tests/smoke --exclude '.claude/**'",
     "bench": "vite-node scripts/app/bench.ts --"
   },
   "dependencies": {

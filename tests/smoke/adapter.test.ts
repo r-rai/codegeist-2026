@@ -5,6 +5,8 @@ import {
   assemble,
   findPageId,
   normalize,
+  pageIdFromUrl,
+  type AdfNode,
   parseJiraTime,
   type ConfluencePage,
   type JiraIssue,
@@ -37,6 +39,32 @@ describe('live adapter (ADF fixtures from docs/probes/cp2-adf)', () => {
 
   it('finds the linked policy page', () => {
     expect(findPageId(remotelinks, issue.fields.description ?? {})).toBe('4096001');
+  });
+
+  it('reads the page id from view, editor and ?pageId= URLs', () => {
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/spaces/SGP/pages/4096001/Wire+Release+SOP')).toBe('4096001');
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/spaces/SGP/pages/edit-v2/4096001')).toBe('4096001');
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/pages/viewpage.action?pageId=4096001')).toBe('4096001');
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/x/AbCd')).toBeNull();
+  });
+
+  it('plain-text Holders name the escalation group but grant nothing', async () => {
+    const adf = JSON.parse(current.body?.atlas_doc_format?.value as string);
+    const capTable = adf.content.find((n: AdfNode) => n.type === 'table' && JSON.stringify(n).includes('Capability'));
+    // D+:treasury-principal-override row: replace the @mention with a committee name
+    capTable.content[2].content[1].content = [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Treasury Principal Committee' }] },
+    ];
+    const page = { ...current, body: { atlas_doc_format: { value: JSON.stringify(adf) } } };
+    const out = assemble(issue, [v1, page]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    expect(out.policy.capabilityGrants['D+:treasury-principal-override']).toEqual(['Treasury Principal Committee']);
+    expect(out.request.approvals[0].capabilities).not.toContain('D+:treasury-principal-override');
+
+    const report = await verify({ ...out.request, payload: { ...out.request.payload, amount_usd: 20_000_000 } }, out.policy);
+    expect(report.verdict).toBe('blocked');
+    expect(report.difcProof.missingPlus).toContain('treasury-principal-override');
+    expect(report.difcProof.eligibleGroups).toEqual(['Treasury Principal Committee']);
   });
 
   it('parses payload, cites, labels and release target', () => {

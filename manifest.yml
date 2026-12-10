@@ -2,13 +2,6 @@ app:
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/467e7c9e-4b6f-4e10-b904-ad3d2612038e
-  rovo:
-    tag: signet
-    description: Deterministic approval verification against linked Confluence policy.
-    keywords:
-      - approval
-      - policy
-      - compliance
 modules:
   jira:issuePanel:
     - key: signet-panel
@@ -25,8 +18,10 @@ modules:
         Confluence policy clauses and capability grants.
       prompt: >
         You are SignetGate Auditor, a deterministic approval-verification
-        assistant. Always call the verify-approval action with the user's
-        Jira/JSM issue key before answering. Quote the verdict, witnesses
+        assistant. Always call the verify-approval action once for every
+        Jira/JSM issue key the user names before answering; for several keys,
+        answer with one row per issue (key, verdict, blocking clause or missing
+        capability, who to escalate to). Quote the verdict, witnesses
         (clause ID, expected vs actual, anchor), missing D+ capabilities,
         eligible approver groups, Honeychecker retired clauses, and Recorded Run
         / Live Atlassian source verbatim.
@@ -34,12 +29,8 @@ modules:
         - Can this issue be released?
         - Verify the approvals on this issue against its linked policy
         - Is this approval stale after the latest policy edit?
+        - Triage these issues for release and draft escalations for blocked ones
       actions:
-        - verify-approval
-  rovo:mcp:
-    - key: signet-mcp
-      name: SignetGate Verifier
-      tools:
         - verify-approval
   action:
     - key: verify-approval

@@ -6,6 +6,7 @@ interface MelangeFoldProps {
   clauses: PolicyClause[];
   shadowedClauseIds: string[];
   policyTitle: string;
+  payload: Record<string, Scalar>;
   issueKey: string;
   policyPageUrl?: string;
   onOpenAnchor?: (url: string) => void;
@@ -49,11 +50,14 @@ export function MelangeFold({
   clauses,
   shadowedClauseIds,
   policyTitle,
+  payload,
   issueKey,
   policyPageUrl,
   onOpenAnchor,
 }: MelangeFoldProps) {
   const clauseById = new Map(clauses.map((c) => [c.id, c]));
+  const violated = new Set(witnesses.map((w) => w.clauseId));
+  const passed = clauses.filter((c) => !violated.has(c.id));
 
   return (
     <section className="sg-card sg-melange-card" aria-label="NetPlumber Clause Witnesses">
@@ -160,6 +164,17 @@ export function MelangeFold({
               </li>
             );
           })}
+        </ul>
+      )}
+
+      {passed.length > 0 && (
+        <ul className="sg-passed-list" aria-label="Satisfied clauses">
+          {passed.map((c) => (
+            <li key={c.id} className="sg-pass-chip">
+              <span aria-hidden="true">✓</span> {c.id} <code>{c.field} {c.op} {formatScalar(c.value)}</code> (actual:{' '}
+              {Object.hasOwn(payload, c.field) ? formatScalar(payload[c.field]) : 'missing'})
+            </li>
+          ))}
         </ul>
       )}
 
