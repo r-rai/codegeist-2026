@@ -1,6 +1,6 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
 import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { assemble, findPageId, type Assembled, type ConfluencePage, type JiraIssue } from './parse';
+import { assemble, findPageId, type Assembled, type ConfluencePage, type JiraComment, type JiraIssue } from './parse';
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
@@ -22,14 +22,25 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
         route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project`,
       ),
     ),
-    getJson<unknown>('Jira remote links', client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`)),
+    getJson<unknown>(
+      'Jira remote links',
+      client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`),
+    ).catch((e) => {
+      if (e instanceof NeedsAuthenticationError) throw e;
+      return [];
+    }),
   ]);
   const pageId = findPageId(remotelinks, issue.fields.description ?? {});
   const labels = issue.fields.labels ?? [];
   seen.labels = labels; // later failures still pick the seed by `seed:<ID>` label (SPEC §3)
   if (!pageId) return { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
 
-  const [current, versionList] = await Promise.all([
+  const embeddedComments = issue.fields.comment?.comments ?? [];
+  const needsAllComments =
+    typeof issue.fields.comment?.total === 'number' &&
+    issue.fields.comment.total > embeddedComments.length;
+
+  const [current, versionList, extraComments] = await Promise.all([
     getJson<ConfluencePage>(
       'Confluence page',
       client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
@@ -38,6 +49,12 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
       'Confluence versions',
       client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?limit=${String(MAX_VERSIONS)}`),
     ),
+    needsAllComments
+      ? getJson<{ comments?: JiraComment[] }>(
+          'Jira comments',
+          client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?maxResults=100`),
+        )
+      : Promise.resolve(undefined),
   ]);
   const older = versionList.results
     .map((v) => v.number)
@@ -54,8 +71,17 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
       ),
     ),
   );
+  const hydratedIssue: JiraIssue = extraComments
+    ? {
+        ...issue,
+        fields: {
+          ...issue.fields,
+          comment: { ...issue.fields.comment, comments: extraComments.comments ?? embeddedComments },
+        },
+      }
+    : issue;
   return {
-    ...assemble(issue, [...history, current]),
+    ...assemble(hydratedIssue, [...history, current]),
     labels,
     versionsTruncated: Boolean(versionList._links?.next),
   };

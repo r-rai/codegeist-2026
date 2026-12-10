@@ -29,8 +29,12 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
       .join('; ');
     lines.push(`Witnesses: ${wText}`);
   }
-  if (report.difcProof.missingPlus.length > 0) {
-    lines.push(`Missing Capabilities: ${report.difcProof.missingPlus.map((t) => `D+:${t}`).join(', ')}`);
+  const missingCaps = [
+    ...report.difcProof.missingPlus.map((t) => `D+:${t}`),
+    ...report.difcProof.missingMinus.map((t) => `D-:${t}`),
+  ];
+  if (missingCaps.length > 0) {
+    lines.push(`Missing Capabilities: ${missingCaps.join(', ')}`);
   }
   if (report.difcProof.eligibleGroups.length > 0) {
     lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.join(', ')}`);
@@ -66,7 +70,9 @@ export function formatEscalationBrief(
     `Honeychecker: ${report.honeyReport.tripped ? `TRIPPED (${report.honeyReport.retiredClauseIds.join(', ')})` : 'clear'}`,
   ];
   if (ctx.policyPageUrl) {
-    for (const w of report.policyDiffProof.witnesses) lines.push(`${w.clauseId}: ${ctx.policyPageUrl}#${w.anchor}`);
+    for (const w of report.policyDiffProof.witnesses) {
+      lines.push(`${w.clauseId}: ${ctx.policyPageUrl}#${encodeURIComponent(w.anchor)}`);
+    }
   }
   if (report.difcProof.eligibleGroups.length > 0) {
     lines.push(`Next step: request endorsement from ${report.difcProof.eligibleGroups.join(', ')}.`);

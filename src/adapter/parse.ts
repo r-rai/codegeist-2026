@@ -169,7 +169,7 @@ export interface JiraIssue {
     labels?: string[];
     reporter?: { displayName?: string };
     project?: { name?: string };
-    comment?: { comments?: JiraComment[] };
+    comment?: { comments?: JiraComment[]; total?: number };
   };
 }
 export interface ConfluencePage {

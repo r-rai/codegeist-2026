@@ -159,7 +159,7 @@ export async function verify(
     computePolicyDigest(currentVer),
     approvedVerObj ? computePolicyDigest(approvedVerObj) : Promise.resolve(''),
   ]);
-  const versionChanged = approvedVersion !== currentVer.version;
+  const versionChanged = request.approvals.length > 0 && approvedVersion !== currentVer.version;
   const earlyCutoff = versionChanged && approvedDigest !== '' && approvedDigest === currentDigest;
   const stale = versionChanged && !earlyCutoff;
 
@@ -203,16 +203,14 @@ export async function verify(
   }
 
   const srcIntegrity = new Set(request.labels.integrity);
-  const requiredIntegrity: string[] = [];
+  const missingPlus: string[] = [];
   for (const tag of request.destination.integrity) {
-    pushUnique(requiredIntegrity, tag);
+    if (!srcIntegrity.has(tag) && !heldPlus.has(tag)) {
+      pushUnique(missingPlus, tag);
+    }
   }
   for (const tag of escalationTags) {
-    pushUnique(requiredIntegrity, tag);
-  }
-  const missingPlus: string[] = [];
-  for (const tag of requiredIntegrity) {
-    if (!srcIntegrity.has(tag) && !heldPlus.has(tag)) {
+    if (!heldPlus.has(tag)) {
       pushUnique(missingPlus, tag);
     }
   }
