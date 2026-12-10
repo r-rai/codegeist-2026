@@ -94,10 +94,47 @@ describe('signet-engine deterministic verification', () => {
 });
 
 describe('CP2 kernel ruling + action summary', () => {
-  it('zero approvals => unverified (SPEC §4 precedence #1)', async () => {
+  it('zero approvals => unverified and not stale (SPEC §4 precedence #1)', async () => {
     const fin = getScenario('FIN-408');
     const report = await verify({ ...fin.request, approvals: [] }, fin.policy);
     expect(report.verdict).toBe('unverified');
+    expect(report.stalenessProof.stale).toBe(false);
+    expect(report.stalenessProof.approvedVersion).toBe(0);
+    const summary = formatActionSummary({ title: fin.request.title, policyTitle: fin.policy.title }, report);
+    expect(summary).not.toContain('Stale Policy');
+  });
+
+  it('sec:-only block lists Missing Capabilities D-:<tag> in summary', async () => {
+    const hr = getScenario('HR-088');
+    const report = await verify(
+      {
+        ...hr.request,
+        labels: { secrecy: [...hr.request.labels.secrecy, 'restricted-pii'], integrity: hr.request.labels.integrity },
+      },
+      hr.policy,
+    );
+    expect(report.verdict).toBe('blocked');
+    expect(report.difcProof.missingMinus).toEqual(['restricted-pii']);
+    const summary = formatActionSummary({ title: hr.request.title, policyTitle: hr.policy.title }, report);
+    expect(summary).toContain('Missing Capabilities: D-:restricted-pii');
+  });
+
+  it('issue int:<escalation> label without endorsing approver does not satisfy escalation DIFC', async () => {
+    const fin = getScenario('FIN-408');
+    const report = await verify(
+      {
+        ...fin.request,
+        labels: {
+          secrecy: fin.request.labels.secrecy,
+          integrity: [...fin.request.labels.integrity, 'treasury-principal-override'],
+        },
+      },
+      fin.policy,
+    );
+    expect(report.verdict).toBe('blocked');
+    expect(report.difcProof.ok).toBe(false);
+    expect(report.difcProof.missingPlus).toContain('treasury-principal-override');
+    expect(report.difcProof.eligibleGroups).toEqual(['treasury-principal-committee']);
   });
 
   it('action payload stays under 100 KB and fallback line 1 names the seed and the reason', async () => {
@@ -127,5 +164,16 @@ describe('Bonus 4 escalation brief', () => {
     expect(brief).toContain('T-4.2: https://wiki.test/p#4-2-interest-wire-ceiling');
     expect(brief).toContain('Next step: request endorsement from treasury-principal-committee.');
     expect(brief).toContain('Source: Live Atlassian');
+  });
+
+  it('percent-encodes witness anchors containing spaces in escalation brief links', async () => {
+    const fin = getScenario('FIN-408');
+    const report = await verify(fin.request, fin.policy);
+    report.policyDiffProof.witnesses[0] = { ...report.policyDiffProof.witnesses[0], anchor: '4.2 Wire Ceiling' };
+    const brief = formatEscalationBrief(
+      { title: fin.request.title, policyTitle: fin.policy.title, policyPageUrl: 'https://wiki.test/p' },
+      report,
+    );
+    expect(brief).toContain('T-4.2: https://wiki.test/p#4.2%20Wire%20Ceiling');
   });
 });

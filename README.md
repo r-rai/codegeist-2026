@@ -55,6 +55,8 @@ Install the app from the sharing link into Jira and Confluence. It requests read
 
 Then create the three policy pages and three issues below. In each **Holders** cell, @mention the person who will post the `Approved` comment. For each issue, open **•••/Apps → SignetGate** once to add the panel.
 
+**Note:** An `int:<tag>` label on the issue satisfies the policy's baseline integrity; only escalation clauses require an approver holding `D+:<tag>`.
+
 ### Policy page 1 — "Meridian Treasury — Wire Release SOP"
 | Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
