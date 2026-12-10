@@ -3,17 +3,17 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP2 merged to `main` (`25b52bc` / `9eada62`); CI `verify.yml` run `48453997600` green on `main`. `judge-auditor` CP2 scored 31/50 (see `docs/AGENT-LOG.md`); `rc-2` tagged with user waiver (remaining judge-auditor P0s deferred to CP3: production sharing link, video + Devpost, fictional-name accounts, storyboard re-base). Ready for CP3 work order.
+- **Checkpoint / Phase:** CP2 merged to `main` (`25b52bc` / `9eada62`); CI `verify.yml` run `48453997600` green on `main`. `judge-auditor` CP2 scored 31/50 (see `docs/AGENT-LOG.md`); `rc-2` tagged with user waiver (remaining judge-auditor P0s deferred to CP3: production sharing link, video + Devpost, fictional-name accounts, storyboard re-base). CP3 work order issued.
 - **Last Gate (`bash scripts/verify.sh`):** PASS on `main` (2026-12-10): 24/24 smoke (`tests/smoke/`, 48/48 incl. worktree), `bench --check` 5/5 (p50=0.127ms p95=0.268ms), root + `frontend/` build clean. CI `verify.yml` run `48453997600` on `main` is green. · **Tag:** `rc-2`
-- **Active Work Order (`docs/plans/`):** None (awaiting CP3 work order). `cp2-live-adapter.md` and `cp1-walking-skeleton.md` are `done`.
+- **Active Work Order (`docs/plans/`):** `docs/plans/cp3-freeze.md` (`active`). `cp2-live-adapter.md` and `cp1-walking-skeleton.md` are `done`.
 - **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`PLAT-33259`, `FIN-1`, Confluence `SGP` page `4096001`, `development` v2.9.0; live `FIN-1`/`FIN-2`/`FIN-3` all show **Live Atlassian**; SGP page `4096001` is now v4 with T-4.2 = $7,800,000, so FIN-1 reads BLOCKED) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** `docs/probes/cp1-capability-probe.json` complete (`api.asApp()` `jiraIssue` 200 / `373.3ms`, `confluencePages` 200 / `318.3ms`, `SignetGate Auditor` Rovo Chat + `verify-approval` PASS). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
 Event override: `src/` holds Forge handlers + kernel (`src/engine/`) and belongs to **Worker 1**, not Worker 2 (SPEC §4).
-- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [CP2 steps 1–5: live probe **first**, then adapter, live resolvers/action, zero-approval ruling, `rovo:mcp` go/no-go]
-- **Worker 2 (`frontend/` only, incl. its `package.json` + lockfile):** [CP2 step 7: iframe-safe Forge detection, `fallbackReason`, Mélange / VSUP / Sketchy]
-- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [CP2 steps 6, 8, 9: adapter tests on probe fixtures, bench `--check`, README judge setup + live before/after screenshots]
+- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [CP3 steps 1–2: scope + `rovo:mcp` lock (recommend drop), clean `frontend` build, `forge deploy -e production`; user enables the sharing link]
+- **Worker 2 (`frontend/` only, incl. its `package.json` + lockfile):** [CP3: no planned work; P0 fixes only if steps 4–5 find panel defects]
+- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [CP3 steps 4–7: fresh-site install + `docs/probes/cp3-fresh-install.json` (Worker 1 path, Worker 3 drives), README fixes, `01/02/03/04` captures, `docs/DEMO-SCRIPT.md`, `/tmp/fresh-check` quickstart]
 
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
 None.
