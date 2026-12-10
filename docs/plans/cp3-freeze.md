@@ -40,6 +40,37 @@ After this, only `P0:` commits land.
    - Exit gate:
      - a HANDOFF `Recent Decisions` line records both decisions;
      - `forge lint` exits 0.
+1b. **Pre-deploy code fixes (Worker 1 `src/`, Worker 2 `frontend/`, Worker 3 `tests/`).**
+   - Source: Antigravity's post-merge review of `main` @ `c18e662`, with each item checked against the code by Claude on 2026-12-10. These land **before** step 2, so production ships them and judges never have to re-consent.
+   - Each fix gets one smoke test where it adds logic.
+   - **P0 (fix first):**
+     - `src/engine/index.ts` `versionChanged`: gate it on `request.approvals.length > 0`. Today zero approvals give `approvedVersion 0`, so `stale = true` and Rovo/the brief print "approved on v0". This matches the CP1 ruling "zero approvals ⇒ `unverified`". In the panel, show "No approvals recorded" when `approvedVersion === 0`.
+     - `src/summary.ts` `Missing Capabilities`: also list `missingMinus` as `D-:<tag>`. Today an issue blocked only by `sec:*` says BLOCKED with no reason.
+     - `src/engine/index.ts` witness/DIFC contradiction: a violated clause's escalation tag is satisfied only by an approver `D+:` (`heldPlus`), never by an issue `int:` label. Compute `missingPlus` for `escalationTags` against `heldPlus` only. Keep `destination.integrity` on the frozen SPEC formula. Today `int:<escalation>` on the issue sets `difcProof.ok` and hides the eligible groups while the witness stays unendorsed. Record this as a HANDOFF decision line (it narrows SPEC §3's `I_dst'` reading for escalation tags).
+     - `src/adapter/hydrate.ts` `/remotelink`: catch its failure alone and default to `[]`. Still rethrow `NeedsAuthenticationError`. Today one remotelink error aborts the whole hydrate, before `seen.labels` is set, so the `seed:<ID>` fallback and any description link are lost.
+   - **P1:**
+     - `hydrate.ts` comments: when `fields.comment.total > comments.length`, fetch `/rest/api/3/issue/{key}/comment?maxResults=100` inside the same 10s deadline. The probe fixture shows only `total 1 / maxResults 1`, so the real page size is unproven. The guard is cheap whatever it is.
+     - `frontend/src/App.tsx`:
+       - disable Refresh while `!panelData`;
+       - add a `reqSeqRef` so a slower, older `verifyIssue` / `selectScenario` result never overwrites a newer one.
+     - `frontend/src/components/ScentedCounterfactual.tsx`: fall back to a linear `[min − pad, max + pad]` track when `actual` or any threshold is `<= 0`. The log track cannot reach `0` today, and a judge's policy may use one.
+     - `tests/smoke/handlers.test.ts`: mock `./adapter/hydrate` and cover four cases:
+       - the fallback order `seed:<ID>` → key → `FIN-408`;
+       - a missing key;
+       - `NeedsAuthenticationError` rethrown by `verifyIssue`;
+       - Recorded Run returned by `verifyApprovalAction`.
+   - **P2 (only if time allows):**
+     - `copyBrief`: set "Copied" only on success and clear the timer.
+     - `encodeURIComponent(w.anchor)` in `MelangeFold.tsx` and `summary.ts`.
+   - **Not taken:**
+     - review #10: `tsc` type-checks imported files outside `include`, so `../../src/summary` is already covered;
+     - #14 remotelink app-type preference;
+     - #15/#16 cleanups.
+   - **Open for the user:** review #3b. Under the frozen SPEC formula, an issue `int:<baseline>` label satisfies `destination.integrity`, so on a non-violating issue any "Approved" comment yields VERIFIED. Recommended: keep it for CP3, since live FIN-1/2/3 and README Judge Setup may rely on it, and add one README limitation line. Change it only if the user decides before step 2.
+   - Exit gate:
+     - `bash scripts/verify.sh` exit 0 with the new tests;
+     - `forge lint` 0 issues;
+     - `forge deploy -e development`, after which live FIN-1/2/3 verdicts are unchanged.
 2. **Production deploy + sharing link (Worker 1 + [user]).**
    - Start from a clean `main` at `rc-2` or later.
    - Run `npm --prefix frontend run build` first so a stale `frontend/dist` cannot ship, then `forge deploy -e production`.
