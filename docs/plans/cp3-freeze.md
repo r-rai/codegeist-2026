@@ -168,7 +168,7 @@ After this, only `P0:` commits land.
     - `FIN-2`: **Live Atlassian** · **BLOCKED** · **Honeychecker TRIPPED** (`retiredClauseIds: ["B-2.1-r3"]`, `missingPlus: ["care-policy-exception"]`).
     - `FIN-3`: **Live Atlassian** · **VERIFIED** · **Early Cutoff** (`v1 -> v2`, digest unchanged).
     - Note: browser webview compositor rendered a dark box over the left edge of the cross-origin Forge iframe in screenshots, so full report values were confirmed from `useInvokeExtensionRelayMutation` GraphQL 200 responses alongside visible right-side panel verdicts (`BLOCKED` / `VERIFIED`).
-- **Production version + sharing link recorded:** Pending CP3 steps 1–2 (stopped after step 1b for Claude review).
+- **Production version + sharing link recorded:** Deployed `signetgate` `[2.0.0]` to `production` (`frontend` build `1.52s`, `forge lint` `No issues found.`, `Runs on Atlassian` eligible; console distribution URL: `https://developer.atlassian.com/console/myapps/467e7c9e-4b6f-4e10-b904-ad3d2612038e/manage/distribution`). Sharing link pending user action in Developer Console → Distribution.
 - **Fresh-site findings (consent seen? Rovo present? setup minutes):** Pending CP3 step 4.
 - **Items done / deferred:**
   - Done (step 1b): all 4 P0s (`versionChanged` guard + `"No approvals recorded"` UI, `D-:` in `summary.ts`, escalation DIFC `heldPlus`-only, `/remotelink` catch), all 4 P1s (comment pagination `total > comments.length`, `Refresh` guard + `reqSeqRef`, linear slider fallback `<= 0`, `tests/smoke/handlers.test.ts`), both P2s (`copyBrief` success-only + timer cleanup, `encodeURIComponent(w.anchor)`), and `#3b` README note.
