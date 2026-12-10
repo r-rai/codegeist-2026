@@ -1,6 +1,6 @@
 # Work Order: CP2 Live Adapter + Rovo Live + Perceptual Lenses + Bench
 
-- **Status:** `active` (complete and reviewed on `claude/cp2-live-adapter`, CI green; stays `active` until Antigravity merges to `main`, then `done`)
+- **Status:** `done` (merged to `main` from `claude/cp2-live-adapter` @`25b52bc`)
 - **Checkpoint:** CP2 (due Dec 15, 2026, 21:00 IST; tag `rc-2`)
 - **Owner:** Antigravity executes via `/swarm` with 3 workers. Claude `reviewer` runs on the report-back, then `judge-auditor` runs.
 - **Plan File:** `docs/plans/cp2-live-adapter.md`
