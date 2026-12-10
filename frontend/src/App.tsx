@@ -516,13 +516,13 @@ export default function App() {
                 <dl className="sg-kv">
                   <dt>Policy Versions</dt>
                   <dd>
-                    {report.stalenessProof.approvedVersion === 0
+                    {scenario.approvals.length === 0
                       ? `No approvals recorded (Current v${report.stalenessProof.currentVersion})`
                       : `Approved v${report.stalenessProof.approvedVersion} → Current v${report.stalenessProof.currentVersion}`}
                   </dd>
                   <dt>Staleness Status</dt>
                   <dd>
-                    {report.stalenessProof.approvedVersion === 0
+                    {scenario.approvals.length === 0
                       ? 'No approvals recorded'
                       : report.stalenessProof.earlyCutoff
                         ? 'Early Cutoff (typo/prose edit — semantic digest identical)'

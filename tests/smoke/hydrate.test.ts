@@ -143,7 +143,7 @@ describe('hydrate (fake Forge client)', () => {
         const u = String((r as { value?: string }).value ?? r);
         seenUrls.push(u);
         if (u.includes('remotelink')) return ok(remotelinks);
-        if (u.includes('/comment?maxResults=100')) {
+        if (u.includes('/comment?')) {
           return ok({
             comments: [
               {
@@ -160,9 +160,33 @@ describe('hydrate (fake Forge client)', () => {
         String((r as { value?: string }).value ?? r).includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(page77),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
     const h = await hydrate('SUP-1', c);
-    expect(seenUrls.some((u) => u.includes('/comment?maxResults=100'))).toBe(true);
+    expect(seenUrls.some((u) => u.includes('/comment?orderBy=-created&maxResults=100'))).toBe(true);
     expect('request' in h && h.request.approvals).toHaveLength(1);
     expect('request' in h && h.request.approvals[0].approver).toBe('Imani Okafor');
+
+    // a failed comment fetch keeps the embedded comments and stays live
+    const embedded = {
+      ...pagedIssue,
+      fields: { ...pagedIssue.fields, comment: { total: 60, comments: [
+        {
+          author: { accountId: 'acc-2', displayName: 'Kofi Mensah' },
+          created: '2026-12-05T11:00:00Z',
+          body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+        },
+      ] } },
+    };
+    const failComments = {
+      requestJira: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('remotelink')) return ok(remotelinks);
+        if (u.includes('/comment?')) return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+        return ok(embedded);
+      },
+      requestConfluence: c.requestConfluence,
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const h2 = await hydrate('SUP-1', failComments);
+    expect('fallbackReason' in h2 && h2.fallbackReason).toBeFalsy();
+    expect('request' in h2 && h2.request.approvals.map((a) => a.approver)).toEqual(['Kofi Mensah']);
   });
 });
 

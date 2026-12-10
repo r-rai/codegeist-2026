@@ -52,8 +52,12 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
     needsAllComments
       ? getJson<{ comments?: JiraComment[] }>(
           'Jira comments',
-          client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?maxResults=100`),
-        )
+          // newest first: if an issue has >100 comments, the oldest ones are dropped, not the latest approvals
+          client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`),
+        ).catch((e) => {
+          if (e instanceof NeedsAuthenticationError) throw e;
+          return undefined; // keep the embedded comments rather than lose the whole live check
+        })
       : Promise.resolve(undefined),
   ]);
   const older = versionList.results
