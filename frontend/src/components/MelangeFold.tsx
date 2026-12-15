@@ -7,7 +7,6 @@ interface MelangeFoldProps {
   shadowedClauseIds: string[];
   policyTitle: string;
   payload: Record<string, Scalar>;
-  issueKey: string;
   policyPageUrl?: string;
   onOpenAnchor?: (url: string) => void;
 }
@@ -40,10 +39,13 @@ function describeMismatchDelta(witness: ClauseWitness): string {
   return `≠ ${formatScalar(witness.expected)}`;
 }
 
+function formatEscalationLabel(tag: string): string {
+  return `Needs ${tag.replace(/-/g, ' ')}`;
+}
+
 /**
- * Pure React/CSS/SVG Mélange Space-Folding Lens (Elmqvist et al., CHI 2008).
- * Folds intervening Confluence & Jira context into a pleated paper crease so
- * violated policy clauses sit directly beside their matching payload fields.
+ * Pleated side-by-side policy vs. ticket comparison (Elmqvist et al., CHI 2008 Mélange).
+ * Presents business-readable clause vs. ticket deltas without exposing paper jargon in primary chrome.
  */
 export function MelangeFold({
   witnesses,
@@ -51,7 +53,6 @@ export function MelangeFold({
   shadowedClauseIds,
   policyTitle,
   payload,
-  issueKey,
   policyPageUrl,
   onOpenAnchor,
 }: MelangeFoldProps) {
@@ -60,29 +61,28 @@ export function MelangeFold({
   const passed = clauses.filter((c) => !violated.has(c.id));
 
   return (
-    <section className="sg-card sg-melange-card" aria-label="NetPlumber Clause Witnesses">
+    <section className="sg-card sg-melange-card" aria-label="Policy vs. ticket check">
       <div className="sg-melange-header">
         <div>
-          <h3>Policy clause checks <span className="sg-mech">NetPlumber witnesses</span></h3>
-          <p className="sg-melange-caption">
-            Mélange fold: Confluence clause plane ({policyTitle}) ↔ Jira payload ({issueKey})
-          </p>
+          <h3>Policy vs. ticket check</h3>
+          <p className="sg-melange-caption">{policyTitle}</p>
         </div>
         {witnesses.length > 0 && (
           <span className="sg-melange-count">
-            {witnesses.length} {witnesses.length === 1 ? 'witness' : 'witnesses'}
+            {witnesses.length} {witnesses.length === 1 ? 'mismatch' : 'mismatches'}
           </span>
         )}
       </div>
 
       {witnesses.length === 0 ? (
-        <p className="sg-muted">No active policy clauses violated.</p>
+        <p className="sg-muted">All checked policy clauses match the current Jira ticket.</p>
       ) : (
         <ul className="sg-melange-list">
           {witnesses.map((w) => {
             const clause = clauseById.get(w.clauseId);
             const isMissing = w.actual === null;
             const delta = describeMismatchDelta(w);
+            const anchor = w.anchor.trim();
 
             return (
               <li key={w.clauseId} className="sg-melange-li">
@@ -95,26 +95,27 @@ export function MelangeFold({
                   <div className="sg-melange-face sg-melange-policy">
                     <div className="sg-melange-face-top">
                       <strong>{w.clauseId}</strong>
-                      {policyPageUrl && onOpenAnchor ? (
-                        <a
-                          className="sg-anchor"
-                          href={`${policyPageUrl}#${encodeURIComponent(w.anchor)}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            onOpenAnchor(`${policyPageUrl}#${encodeURIComponent(w.anchor)}`);
-                          }}
-                        >
-                          #{w.anchor}
-                        </a>
-                      ) : (
-                        <span className="sg-anchor">#{w.anchor}</span>
-                      )}
-                      {clause?.escalation && (
+                      {anchor.length > 0 &&
+                        (policyPageUrl && onOpenAnchor ? (
+                          <a
+                            className="sg-anchor"
+                            href={`${policyPageUrl}#${encodeURIComponent(anchor)}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              onOpenAnchor(`${policyPageUrl}#${encodeURIComponent(anchor)}`);
+                            }}
+                          >
+                            #{anchor}
+                          </a>
+                        ) : (
+                          <span className="sg-anchor">#{anchor}</span>
+                        ))}
+                      {clause?.escalation && !w.endorsed && (
                         <span
                           className="sg-escalation-tag"
-                          title={`Escalation capability: D+:${clause.escalation}`}
+                          title={`Capability D+:${clause.escalation}`}
                         >
-                          D+:{clause.escalation}
+                          {formatEscalationLabel(clause.escalation)}
                         </span>
                       )}
                       <span
@@ -122,11 +123,11 @@ export function MelangeFold({
                           w.endorsed ? 'is-endorsed' : 'is-unendorsed'
                         }`}
                       >
-                        {w.endorsed ? 'Endorsed' : 'Unendorsed'}
+                        {w.endorsed ? 'Override signed' : 'Unendorsed'}
                       </span>
                     </div>
                     <div className="sg-melange-expr">
-                      <span className="sg-plane-label">Confluence clause</span>
+                      <span className="sg-plane-label">Policy rule</span>
                       <code>
                         {w.field} {w.op} {formatScalar(w.expected)}
                       </code>
@@ -150,7 +151,7 @@ export function MelangeFold({
 
                   <div className="sg-melange-face sg-melange-payload">
                     <div className="sg-melange-face-top">
-                      <span className="sg-plane-label">Jira field</span>
+                      <span className="sg-plane-label">Jira value</span>
                       <code className="sg-field-name">{w.field}</code>
                     </div>
                     <div className="sg-melange-expr">
@@ -180,7 +181,7 @@ export function MelangeFold({
 
       {shadowedClauseIds.length > 0 && (
         <div className="sg-shadowed-box">
-          <span className="sg-shadowed-label">Shadowed clauses:</span>{' '}
+          <span className="sg-shadowed-label">Tighter rule supersedes:</span>{' '}
           {shadowedClauseIds.map((id) => {
             const c = clauseById.get(id);
             return (

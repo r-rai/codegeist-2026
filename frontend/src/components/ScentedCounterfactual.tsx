@@ -8,12 +8,10 @@ import {
 } from '@signet/engine';
 
 /**
- * Scented Widgets (Willett, Heer & Agrawala, InfoVis 2007): a read-only counterfactual slider over one
- * numeric payload field. A micro-histogram embedded in the track shows how many clauses each value
- * would violate and which verdict it would get, so the flip point is visible before anyone drags.
- * Every value is a real in-browser verify() run; nothing is written to Jira.
+ * Interactive What-if simulator (Scented Widgets: Willett, Heer & Agrawala, InfoVis 2007).
+ * Every bar and preview runs the real deterministic verify() kernel in-browser; nothing is written to Jira.
  */
-const BINS = 96;
+const BINS = 72;
 const ORDERING = new Set(['<', '<=', '>', '>=']);
 
 interface Props {
@@ -42,16 +40,28 @@ async function run(request: ApprovalRequest, policy: PolicyDoc, field: string, v
 
 export function ScentedCounterfactual({ request, policy, report }: Props) {
   const clauses = currentClauses(policy);
-  // Numeric fields gated by an ordering clause; prefer a field that is currently violated.
-  const fields = [
-    ...new Set(
-      clauses
-        .filter((c) => ORDERING.has(c.op) && typeof c.value === 'number' && typeof request.payload[c.field] === 'number')
-        .map((c) => c.field),
-    ),
-  ];
-  const violatedFields = new Set(report.policyDiffProof.witnesses.map((w) => w.field));
-  const field = fields.find((f) => violatedFields.has(f)) ?? fields[0];
+  const fields = useMemo(
+    () => [
+      ...new Set(
+        clauses
+          .filter((c) => ORDERING.has(c.op) && typeof c.value === 'number' && typeof request.payload[c.field] === 'number')
+          .map((c) => c.field),
+      ),
+    ],
+    [clauses, request.payload],
+  );
+  const violatedFields = useMemo(
+    () => new Set(report.policyDiffProof.witnesses.map((w) => w.field)),
+    [report.policyDiffProof.witnesses],
+  );
+  const defaultField = fields.find((f) => violatedFields.has(f)) ?? fields[0];
+  const [selectedField, setSelectedField] = useState<string | undefined>(defaultField);
+
+  useEffect(() => {
+    setSelectedField(defaultField);
+  }, [defaultField, request.key]);
+
+  const field = selectedField && fields.includes(selectedField) ? selectedField : defaultField;
   const actual = field ? (request.payload[field] as number) : 0;
   const thresholds = useMemo(
     () => clauses.filter((c) => c.field === field && typeof c.value === 'number'),
@@ -87,7 +97,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [preview, setPreview] = useState<Sample | null>(null);
 
-  useEffect(() => setValue(actual), [actual, request.key]);
+  useEffect(() => setValue(actual), [actual, field, request.key]);
 
   useEffect(() => {
     if (!field) return;
@@ -112,27 +122,46 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   if (!field) return null;
   const maxViolated = Math.max(1, ...samples.map((s) => s.violated.length));
   const changed = preview && preview.verdict !== report.verdict;
+  const firstThreshold = thresholds[0]?.value as number | undefined;
 
   return (
-    <section className="sg-card sg-scented" aria-label="Counterfactual Policy Explorer">
+    <section className="sg-card sg-scented" aria-label="What-if simulator">
       <div className="sg-scented-head">
-        <h3>Counterfactual Policy Explorer</h3>
-        <span className="sg-pill sg-pill-readonly">Counterfactual Preview — Read-Only</span>
+        <div>
+          <h3>What-if simulator</h3>
+          <p className="sg-scented-sub">
+            Drag <code>{field}</code> to preview where the release verdict flips
+          </p>
+        </div>
+        <span className="sg-readonly-note">Read-only preview</span>
       </div>
-      <p className="sg-muted">
-        Drag <code>{field}</code> to see where the verdict flips. Each bar is a real <code>verify()</code> run: height =
-        clauses violated, colour = verdict.
-      </p>
+
+      {fields.length > 1 && (
+        <div className="sg-field-tabs" role="tablist" aria-label="Simulate numeric field">
+          {fields.map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={f === field}
+              className={`sg-field-tab ${f === field ? 'is-active' : ''}`}
+              onClick={() => setSelectedField(f)}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="sg-scent-track">
-        <svg viewBox="0 0 1000 64" preserveAspectRatio="none" className="sg-scent-svg" aria-hidden="true">
+        <svg viewBox="0 0 1000 56" preserveAspectRatio="none" className="sg-scent-svg" aria-hidden="true">
           {samples.map((s, i) => {
-            const h = 10 + (s.violated.length / maxViolated) * 44;
+            const h = 8 + (s.violated.length / maxViolated) * 40;
             return (
               <rect
                 key={i}
                 x={(i * 1000) / BINS + 1}
-                y={60 - h}
+                y={52 - h}
                 width={1000 / BINS - 2}
                 height={h}
                 className={`sg-scent-bar sg-scent-${s.verdict}`}
@@ -140,9 +169,16 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
             );
           })}
           {thresholds.map((c) => (
-            <line key={c.id} x1={toPos(c.value as number) * 1000} x2={toPos(c.value as number) * 1000} y1="0" y2="64" className="sg-scent-threshold" />
+            <line
+              key={c.id}
+              x1={toPos(c.value as number) * 1000}
+              x2={toPos(c.value as number) * 1000}
+              y1="0"
+              y2="56"
+              className="sg-scent-threshold"
+            />
           ))}
-          <line x1={toPos(actual) * 1000} x2={toPos(actual) * 1000} y1="0" y2="64" className="sg-scent-actual" />
+          <line x1={toPos(actual) * 1000} x2={toPos(actual) * 1000} y1="0" y2="56" className="sg-scent-actual" />
         </svg>
         <input
           type="range"
@@ -151,11 +187,12 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           step={1}
           value={Math.round(toPos(value) * 1000)}
           onChange={(e) => setValue(fromPos(Number(e.target.value) / 1000))}
-          aria-label={`Counterfactual ${field}`}
+          aria-label={`What-if ${field}`}
           aria-valuetext={`${fmt(value)} — ${preview?.verdict ?? ''}`}
           className="sg-scent-range"
         />
       </div>
+
       <ul className="sg-scent-legend">
         {thresholds.map((c) => (
           <li key={c.id}>
@@ -163,12 +200,12 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           </li>
         ))}
         <li>
-          <span className="sg-scent-key sg-scent-key-actual" /> actual {fmt(actual)}
+          <span className="sg-scent-key sg-scent-key-actual" /> current {fmt(actual)}
         </li>
       </ul>
 
       <div className="sg-scent-readout" aria-live="polite">
-        <span>
+        <span className="sg-scent-value">
           {field} = <strong>{fmt(value)}</strong>
         </span>
         {preview && (
@@ -179,12 +216,29 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
         )}
         {preview && (
           <span className="sg-muted">
-            {preview.violated.length > 0 ? `still violated: ${preview.violated.join(', ')}` : 'no clause violated'}
+            {preview.violated.length > 0 ? `violated: ${preview.violated.join(', ')}` : 'all clauses pass'}
           </span>
         )}
-        <button type="button" className="sg-btn sg-btn-refresh" onClick={() => setValue(actual)} disabled={value === actual}>
-          Reset to Actual
-        </button>
+        <div className="sg-scent-actions">
+          {firstThreshold !== undefined && (
+            <button
+              type="button"
+              className="sg-btn sg-btn-secondary"
+              onClick={() => setValue(firstThreshold)}
+              disabled={value === firstThreshold}
+            >
+              Test limit ({fmt(firstThreshold)})
+            </button>
+          )}
+          <button
+            type="button"
+            className="sg-btn sg-btn-secondary"
+            onClick={() => setValue(actual)}
+            disabled={value === actual}
+          >
+            Reset
+          </button>
+        </div>
       </div>
     </section>
   );

@@ -64,8 +64,33 @@ export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
 
 const cell = (r: Row, i: number) => nodeText(r[i]).trim();
 
+const RESERVED_PAYLOAD_KEYS = new Set([
+  'cites',
+  'http',
+  'https',
+  'mailto',
+  'sec',
+  'int',
+  'seed',
+  'note',
+  'notes',
+  'summary',
+  'policy',
+  'link',
+  'url',
+]);
+const PLAIN_KV_RE = /^\s*(?:[-*•]\s*)?([a-zA-Z][a-zA-Z0-9_]{1,40})\s*[:=]\s*(.+?)\s*$/;
+
 export function parsePayload(description: AdfNode): Record<string, Scalar> {
   const payload: Record<string, Scalar> = {};
+  // Forgiving <60s onboarding path: allow plain `field: value` / `field = value` lines before table overrides.
+  for (const line of nodeText(description).split(/\r?\n/)) {
+    const match = line.match(PLAIN_KV_RE);
+    if (!match) continue;
+    const [, key, rawVal] = match;
+    if (RESERVED_PAYLOAD_KEYS.has(key.toLowerCase()) || rawVal.startsWith('//')) continue;
+    payload[key] = normalize(rawVal);
+  }
   for (const r of findTable(description, 'Field') ?? []) {
     if (cell(r, 0)) payload[cell(r, 0)] = normalize(cell(r, 1));
   }
@@ -223,7 +248,10 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
       return { fallbackReason: e instanceof Error ? e.message : String(e) };
     }
     if (clauses === null && p === current) {
-      return { fallbackReason: 'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table' };
+      return {
+        fallbackReason:
+          'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table (Escalation & Section optional)',
+      };
     }
     versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: clauses ?? [] });
   }

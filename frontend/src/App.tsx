@@ -15,14 +15,14 @@ import rawSeed from '../../seed/demo-data.json';
 import { MelangeFold } from './components/MelangeFold';
 import { SketchyFrame } from './components/SketchyFrame';
 import { ScentedCounterfactual } from './components/ScentedCounterfactual';
+import { QuickSetupCard } from './components/QuickSetupCard';
+import { copyTextSafely } from './lib/clipboard';
 import { formatEscalationBrief } from '../../src/summary';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
 const seed = rawSeed as unknown as SeedFile;
 
-// Stage 1 covers the Jira/Confluence fetch; the kernel stages finish together in well under 1 ms.
-const STAGES = ['Hydrate', 'Digest', 'Clauses', 'DIFC & Honeychecker', 'Verdict'] as const;
 const FORGE_CONTEXT_TIMEOUT_MS = 10_000;
 const FALLBACK_SCENARIO_ID = 'FIN-408';
 
@@ -47,19 +47,19 @@ export interface PanelPayload {
 const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {
   verified: {
     label: 'VERIFIED',
-    headline: 'All active policy clauses and DIFC capabilities satisfied.',
+    headline: 'Safe to release — all policy rules and sign-offs hold.',
   },
   stale: {
     label: 'STALE',
-    headline: 'Policy semantics changed after approval — re-verification required.',
+    headline: 'Policy rules changed after sign-off — re-approval required.',
   },
   blocked: {
     label: 'BLOCKED',
-    headline: 'Release gated — policy violation, missing capability, or retired clause detected.',
+    headline: 'Hold release — this ticket breaks an active policy rule or lacks required sign-off.',
   },
   unverified: {
     label: 'UNVERIFIED',
-    headline: 'No governing policy version linked or zero approvals recorded.',
+    headline: 'Waiting on approval — no governing policy link or recorded sign-off yet.',
   },
 };
 
@@ -74,7 +74,6 @@ function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
   return s;
 }
 
-/** Turn a resolver rejection into the panel's fallbackReason; a consent failure gets the same actionable text as the Rovo action. */
 function fallbackReasonOf(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return /authenticat|consent|allow access/i.test(msg)
@@ -144,7 +143,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>(seed.scenarios[0].id);
   const [liveIssueKey, setLiveIssueKey] = useState<string | undefined>(undefined);
   const [panelData, setPanelData] = useState<PanelPayload | null>(null);
-  const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
+  const [loadingLive, setLoadingLive] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
@@ -168,11 +167,9 @@ export default function App() {
 
     async function init() {
       const seq = ++reqSeqRef.current;
+      setLoadingLive(true);
       if (isEmbeddedIframe()) {
-        // Inside Jira iframe: stay in Forge mode and surface stage 1 immediately (<300ms).
         setMode('forge');
-        setActiveStageIdx(0);
-
         let detectedKey: string | undefined;
         try {
           const bridge = await import('@forge/bridge');
@@ -189,7 +186,6 @@ export default function App() {
           })) as PanelPayload;
           if (!cancelled && seq === reqSeqRef.current) {
             setPanelData(res);
-            setActiveStageIdx(STAGES.length - 1);
           }
         } catch (err) {
           if (cancelled || seq !== reqSeqRef.current) return;
@@ -201,18 +197,18 @@ export default function App() {
           });
           if (!cancelled && seq === reqSeqRef.current) {
             setPanelData(fallbackPayload);
-            setActiveStageIdx(STAGES.length - 1);
           }
+        } finally {
+          if (!cancelled && seq === reqSeqRef.current) setLoadingLive(false);
         }
         return;
       }
 
       setMode('demo');
-      setActiveStageIdx(0);
       const demoPayload = await buildSeedPayload(activeSeedScenario);
       if (!cancelled && seq === reqSeqRef.current) {
         setPanelData(demoPayload);
-        setActiveStageIdx(STAGES.length - 1);
+        setLoadingLive(false);
       }
     }
 
@@ -226,7 +222,6 @@ export default function App() {
     if (mode !== 'forge') return;
     const seq = ++reqSeqRef.current;
     setRefreshing(true);
-    setActiveStageIdx(0);
     setErrorMsg(null);
 
     let targetKey = liveIssueKey ?? panelData?.requestedKey;
@@ -247,7 +242,6 @@ export default function App() {
       })) as PanelPayload;
       if (seq !== reqSeqRef.current) return;
       setPanelData(res);
-      setActiveStageIdx(STAGES.length - 1);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       const reason = fallbackReasonOf(err);
@@ -258,7 +252,6 @@ export default function App() {
       });
       if (seq !== reqSeqRef.current) return;
       setPanelData(fallbackPayload);
-      setActiveStageIdx(STAGES.length - 1);
     } finally {
       if (seq === reqSeqRef.current) setRefreshing(false);
     }
@@ -268,9 +261,7 @@ export default function App() {
     if (mode === 'forge' && !panelData?.report.fallbackUsed) return;
     const seq = ++reqSeqRef.current;
     setSelectedId(scenario.id);
-    setActiveStageIdx(0);
 
-    // In the Jira panel the switcher only appears on a Recorded Run: keep why this issue has no live verdict.
     const payload = await buildSeedPayload(
       scenario,
       mode === 'forge'
@@ -279,25 +270,14 @@ export default function App() {
     );
     if (seq !== reqSeqRef.current) return;
     setPanelData(payload);
-    setActiveStageIdx(STAGES.length - 1);
   }
 
   function openPolicy(url: string) {
-    // Custom UI iframes must navigate through the bridge; Demo Mode uses a normal new tab.
     if (bridgeRef.current) void bridgeRef.current.router.open(url);
     else window.open(url, '_blank', 'noopener');
   }
 
-  function markCopied() {
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    setCopied(true);
-    copyTimerRef.current = setTimeout(() => {
-      setCopied(false);
-      copyTimerRef.current = null;
-    }, 1800);
-  }
-
-  function copyBrief() {
+  async function copyBrief() {
     if (!panelData) return;
     const text = formatEscalationBrief(
       {
@@ -309,22 +289,14 @@ export default function App() {
       },
       panelData.report,
     );
-    // execCommand runs synchronously inside the click gesture, so it works in the Jira iframe
-    // without clipboard-write permission; the async Clipboard API is only a backup.
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    if (ok) {
-      markCopied();
-    } else {
-      void navigator.clipboard?.writeText(text).then(markCopied, () => undefined);
-    }
+    const ok = await copyTextSafely(text);
+    if (!ok) return;
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    setCopied(true);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1800);
   }
 
   const report = panelData?.report;
@@ -332,78 +304,79 @@ export default function App() {
   const verdict: Verdict = report?.verdict ?? 'unverified';
   const verdictMeta = VERDICT_META[verdict];
   const isSketchyVerdict = verdict === 'stale' || verdict === 'unverified';
-  const isSketchyStaleness =
-    Boolean(report?.stalenessProof.stale) || verdict === 'unverified';
+  const isSketchyStaleness = Boolean(report?.stalenessProof.stale) || verdict === 'unverified';
   const showSwitcher = mode === 'demo' || (mode === 'forge' && Boolean(report?.fallbackUsed));
   const showRequestedKey = Boolean(
     report && panelData?.requestedKey && panelData.requestedKey !== report.key,
   );
+  const currentDigest = report?.stalenessProof.currentDigest ?? '';
+  const approvedDigest = report?.stalenessProof.approvedDigest ?? '';
 
   return (
     <div className="sg-shell">
       <header className="sg-topbar">
         <div className="sg-brand">
-          <span className="sg-mark" aria-hidden="true" />
+          <svg className="sg-mark-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 2L4 5.5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11v-6L12 2zm0 5a3 3 0 0 1 1.5 5.6V16h-3v-3.4A3 3 0 0 1 12 7z"
+              fill="currentColor"
+            />
+          </svg>
           <div>
             <h1>SignetGate</h1>
-            <p className="sg-subtitle">
-              Checks Jira approvals against the live Confluence policy before release
-            </p>
+            {mode !== 'forge' && (
+              <p className="sg-subtitle">Live Confluence policy gate for Jira approvals</p>
+            )}
           </div>
         </div>
-        <div className="sg-badges">
-          <span className="sg-pill sg-pill-env">
-            {mode === 'forge' ? 'Atlassian Forge Panel' : 'Local Demo Mode'}
-          </span>
+        <div className="sg-header-actions">
           {report && (
             <span
-              className={`sg-pill ${
-                report.fallbackUsed ? 'sg-pill-recorded' : 'sg-pill-live'
-              }`}
+              className={`sg-status-badge ${report.fallbackUsed ? 'is-recorded' : 'is-live'}`}
+              title={
+                showRequestedKey
+                  ? `Requested ${panelData?.requestedKey} → ${report.key}${panelData?.fallbackReason ? ` · ${panelData.fallbackReason}` : ''}`
+                  : panelData?.fallbackReason
+              }
             >
-              {report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}
-            </span>
-          )}
-          {report?.fallbackUsed && (panelData?.fallbackReason || showRequestedKey) && (
-            <span
-              className="sg-fallback-reason"
-              title={panelData?.fallbackReason ?? undefined}
-            >
-              {showRequestedKey && `Requested ${panelData?.requestedKey} → ${report.key}`}
-              {showRequestedKey && panelData?.fallbackReason ? ' · ' : ''}
-              {panelData?.fallbackReason}
-            </span>
-          )}
-          {report && (
-            <span className="sg-pill sg-pill-latency" title="Kernel execution time (excludes Jira/Confluence fetch)">
-              kernel {report.latencyMs.toFixed(2)} ms
+              {report.fallbackUsed
+                ? 'Recorded Run'
+                : `Live · Policy v${report.stalenessProof.currentVersion}`}
             </span>
           )}
           {mode === 'forge' && (
             <button
               type="button"
-              className="sg-btn sg-btn-refresh"
+              className="sg-btn sg-btn-secondary sg-btn-compact"
               onClick={() => void refreshLiveIssue()}
               disabled={refreshing || !panelData}
             >
-              {refreshing ? 'Refreshing...' : 'Refresh'}
+              {refreshing ? 'Checking…' : 'Refresh'}
             </button>
           )}
         </div>
       </header>
 
-      {mode === 'forge' && report?.fallbackUsed && (
-        <div className="sg-callout" role="note">
-          <strong>{panelData?.requestedKey ?? 'This issue'} has no live verdict yet.</strong> Below are the
-          Recorded Run reference scenarios; pick one to explore. To verify this issue live, add a{' '}
-          <code>Field | Value</code> table and a link to a Confluence page with a{' '}
-          <code>Clause | Field | Operator | Value | Escalation | Section</code> table (see the README's Judge
-          Setup), then click Refresh.
+      {(loadingLive || refreshing) && (
+        <div className="sg-loading-bar" role="status" aria-live="polite">
+          <span className="sg-loading-dot" aria-hidden="true" />
+          <span>Checking Jira issue against linked Confluence policy…</span>
         </div>
       )}
 
+      {mode === 'forge' && report?.fallbackUsed && (
+        <QuickSetupCard
+          requestedKey={panelData?.requestedKey}
+          fallbackReason={panelData?.fallbackReason}
+          defaultOpen
+        />
+      )}
+
       {showSwitcher && (
-        <nav className="sg-switcher" aria-label={mode === 'demo' ? 'Demo scenarios' : 'Recorded Run reference scenarios'}>
+        <nav
+          className="sg-switcher"
+          aria-label={mode === 'demo' ? 'Demo scenarios' : 'Recorded Run reference scenarios'}
+        >
           {seed.scenarios.map((s) => (
             <button
               key={s.id}
@@ -419,21 +392,9 @@ export default function App() {
         </nav>
       )}
 
-      <section className="sg-stages" aria-label="Verification pipeline stages">
-        {STAGES.map((stage, idx) => (
-          <div
-            key={stage}
-            className={`sg-stage ${idx <= activeStageIdx ? 'is-done' : ''}`}
-          >
-            <span className="sg-stage-index">{idx + 1}</span>
-            <span>{stage}</span>
-          </div>
-        ))}
-      </section>
-
       {errorMsg && (
         <div className="sg-alert" role="alert">
-          Resolver notice: {errorMsg}
+          Notice: {errorMsg}
         </div>
       )}
 
@@ -455,150 +416,202 @@ export default function App() {
                 </div>
                 <div className="sg-before-after">
                   <div className="sg-ba-box">
-                    <span className="sg-ba-label">Before (Human Approvals)</span>
+                    <span className="sg-ba-label">Before</span>
                     <strong>{scenario.approvals.length} Approved</strong>
                   </div>
                   <span className="sg-ba-arrow" aria-hidden="true">
                     →
                   </span>
                   <div className="sg-ba-box">
-                    <span className="sg-ba-label">After (SignetGate)</span>
+                    <span className="sg-ba-label">SignetGate</span>
                     <strong>{verdictMeta.label}</strong>
                   </div>
                 </div>
               </div>
+
               <p className="sg-verdict-copy">{verdictMeta.headline}</p>
               <p className="sg-narrative">{scenario.narrative}</p>
+
+              {verdict === 'blocked' && report.difcProof.eligibleGroups.length > 0 && (
+                <div className="sg-action-callout is-blocked">
+                  <strong>Who can approve:</strong> {report.difcProof.eligibleGroups.join(', ')}
+                </div>
+              )}
+
+              {report.honeyReport.tripped && (
+                <div className="sg-action-callout is-blocked">
+                  <strong>Retired policy rule cited:</strong>{' '}
+                  {report.honeyReport.retiredClauseIds.join(', ')} (superseded in policy v
+                  {report.stalenessProof.currentVersion})
+                </div>
+              )}
+
+              {report.stalenessProof.stale && (
+                <div className="sg-action-callout is-stale">
+                  <strong>Policy rules changed after sign-off:</strong> approved on v
+                  {report.stalenessProof.approvedVersion} → current v
+                  {report.stalenessProof.currentVersion}
+                </div>
+              )}
+
+              {report.stalenessProof.earlyCutoff && (
+                <div className="sg-action-callout is-verified">
+                  <strong>Policy v{report.stalenessProof.approvedVersion} → v{report.stalenessProof.currentVersion} text edit only:</strong>{' '}
+                  rules unchanged, approval stays valid
+                </div>
+              )}
+
               {scenario.approvals.length > 0 && (
                 <ul className="sg-approvals" aria-label="Recorded approvals">
                   {scenario.approvals.map((a, i) => (
                     <li key={`${a.approver}-${i}`} className="sg-approval-chip">
                       <span aria-hidden="true">✓</span> {a.approver} ·{' '}
-                      {a.policyVersion > 0 ? `approved on v${a.policyVersion}` : 'approved before the loaded policy history'} ·{' '}
-                      {a.capabilities.length > 0 ? `holds ${a.capabilities.join(', ')}` : 'holds no capabilities'}
+                      {a.policyVersion > 0
+                        ? `Policy v${a.policyVersion}`
+                        : 'Approved before policy history'}
                     </li>
                   ))}
                 </ul>
               )}
+
               {(verdict === 'blocked' || verdict === 'stale') && (
-                <button type="button" className="sg-btn sg-btn-brief" onClick={copyBrief}>
-                  {copied ? 'Copied' : 'Copy Escalation Brief'}
+                <button
+                  type="button"
+                  className="sg-btn sg-btn-primary sg-btn-brief"
+                  onClick={() => void copyBrief()}
+                >
+                  {copied ? 'Copied to clipboard' : 'Copy escalation brief'}
                 </button>
               )}
             </SketchyFrame>
           </section>
 
-          <div className="sg-grid">
+          <div className="sg-workspace-grid">
             <MelangeFold
               witnesses={report.policyDiffProof.witnesses}
               clauses={scenario.clauses}
               shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
               policyTitle={scenario.policyTitle}
               payload={scenario.payload}
-              issueKey={report.key}
               policyPageUrl={panelData?.policyPageUrl}
               onOpenAnchor={openPolicy}
             />
 
-            <section className="sg-card">
-              <h3>Approver authority &amp; retired clauses <span className="sg-mech">Flume DIFC + Honeychecker</span></h3>
-              <dl className="sg-kv">
-                <dt>DIFC Flow Status</dt>
-                <dd>{report.difcProof.ok ? 'Valid' : 'Missing Endorsement'}</dd>
-                <dt>Missing D+ Capabilities</dt>
-                <dd>
-                  {report.difcProof.missingPlus.length > 0
-                    ? report.difcProof.missingPlus.map((c) => `D+:${c}`).join(', ')
-                    : 'None'}
-                </dd>
-                <dt>Missing D- Capabilities</dt>
-                <dd>
-                  {report.difcProof.missingMinus.length > 0
-                    ? report.difcProof.missingMinus.map((c) => `D-:${c}`).join(', ')
-                    : 'None'}
-                </dd>
-                <dt>Eligible Approver Groups</dt>
-                <dd>
-                  {report.difcProof.eligibleGroups.length > 0
-                    ? report.difcProof.eligibleGroups.join(', ')
-                    : report.difcProof.ok
-                      ? 'None required'
-                      : 'No holders listed in the policy Capability table'}
-                </dd>
-                <dt>Honeychecker Alarm</dt>
-                <dd>
-                  {report.honeyReport.tripped
-                    ? `TRIPPED — retired clause(s): ${report.honeyReport.retiredClauseIds.join(', ')}`
-                    : 'Clear (no retired clauses cited)'}
-                </dd>
-              </dl>
-            </section>
+            {panelData?.input && (
+              <ScentedCounterfactual
+                request={panelData.input.request}
+                policy={panelData.input.policy}
+                report={report}
+              />
+            )}
+          </div>
 
-            <section aria-label="Adapton Staleness and Early-Cutoff">
+          <details className="sg-proof-drawer">
+            <summary className="sg-proof-summary">
+              <span>
+                Technical proof · Policy v{report.stalenessProof.currentVersion} · SHA-256{' '}
+                <code>{currentDigest.slice(0, 10) || 'n/a'}</code>
+              </span>
+              <span className="sg-proof-latency">{report.latencyMs.toFixed(2)} ms</span>
+            </summary>
+
+            <div className="sg-proof-grid">
+              <section className="sg-card">
+                <h3>Request payload</h3>
+                <dl className="sg-kv sg-kv-payload">
+                  {Object.entries(scenario.payload).map(([k, v]) => (
+                    <div key={k} className="sg-kv-payload-item">
+                      <dt>{k}</dt>
+                      <dd>
+                        <code>{String(v)}</code>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+
+              <section className="sg-card">
+                <h3>Authority &amp; retired-rule check</h3>
+                <dl className="sg-kv">
+                  <dt>Endorsement status</dt>
+                  <dd>{report.difcProof.ok ? 'Valid' : 'Missing override'}</dd>
+                  <dt>Missing D+ capabilities</dt>
+                  <dd>
+                    {report.difcProof.missingPlus.length > 0
+                      ? report.difcProof.missingPlus.map((c) => `D+:${c}`).join(', ')
+                      : 'None'}
+                  </dd>
+                  <dt>Missing D- capabilities</dt>
+                  <dd>
+                    {report.difcProof.missingMinus.length > 0
+                      ? report.difcProof.missingMinus.map((c) => `D-:${c}`).join(', ')
+                      : 'None'}
+                  </dd>
+                  <dt>Eligible approvers</dt>
+                  <dd>
+                    {report.difcProof.eligibleGroups.length > 0
+                      ? report.difcProof.eligibleGroups.join(', ')
+                      : report.difcProof.ok
+                        ? 'None required'
+                        : 'No holders listed in policy Capability table'}
+                  </dd>
+                  <dt>Retired clause check</dt>
+                  <dd>
+                    {report.honeyReport.tripped
+                      ? `Tripped — ${report.honeyReport.retiredClauseIds.join(', ')}`
+                      : 'Clear'}
+                  </dd>
+                </dl>
+              </section>
+
               <SketchyFrame
                 enabled={isSketchyStaleness}
                 seedKey={`${report.key}:staleness`}
                 tone={verdict === 'unverified' ? 'unverified' : 'stale'}
                 className="sg-card"
               >
-                <h3>Was the policy edited since approval? <span className="sg-mech">Adapton early cutoff</span></h3>
-                <p className="sg-policy-title">{scenario.policyTitle}</p>
+                <h3>Policy version &amp; SHA-256 digest</h3>
                 <dl className="sg-kv">
-                  <dt>Policy Versions</dt>
+                  <dt>Versions</dt>
                   <dd>
                     {scenario.approvals.length === 0
                       ? `No approvals recorded (Current v${report.stalenessProof.currentVersion})`
                       : `Approved v${report.stalenessProof.approvedVersion} → Current v${report.stalenessProof.currentVersion}`}
                   </dd>
-                  <dt>Staleness Status</dt>
+                  <dt>Semantic state</dt>
                   <dd>
                     {scenario.approvals.length === 0
                       ? 'No approvals recorded'
                       : report.stalenessProof.earlyCutoff
-                        ? 'Early Cutoff (typo/prose edit — semantic digest identical)'
+                        ? 'Early cutoff (prose edit only)'
                         : report.stalenessProof.stale
-                          ? 'STALE (semantic clause digest changed)'
+                          ? 'Stale (clauses changed)'
                           : 'Current'}
                   </dd>
-                  <dt>Approved Digest</dt>
+                  <dt>Approved digest</dt>
                   <dd>
-                    <code>{report.stalenessProof.approvedDigest.slice(0, 16) || 'n/a'}</code>
+                    <code>{approvedDigest.slice(0, 16) || 'n/a'}</code>
                   </dd>
-                  <dt>Current Digest</dt>
+                  <dt>Current digest</dt>
                   <dd>
-                    <code>{report.stalenessProof.currentDigest.slice(0, 16) || 'n/a'}</code>
+                    <code>{currentDigest.slice(0, 16) || 'n/a'}</code>
                   </dd>
                 </dl>
                 {panelData?.versionsTruncated && (
-                  <p className="sg-subnote">
-                    Policy version history truncated to latest 20 revisions.
-                  </p>
+                  <p className="sg-subnote">Policy history truncated to latest 20 revisions.</p>
                 )}
               </SketchyFrame>
-            </section>
+            </div>
 
-            <section className="sg-card sg-payload-card">
-              <h3>Request Payload</h3>
-              <dl className="sg-kv sg-kv-payload">
-                {Object.entries(scenario.payload).map(([k, v]) => (
-                  <div key={k} className="sg-kv-payload-item">
-                    <dt>{k}</dt>
-                    <dd>
-                      <code>{String(v)}</code>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          </div>
+            <p className="sg-provenance-line">
+              Deterministic zero-LLM kernel: Adapton · NetPlumber · Flume DIFC · Honeywords
+            </p>
+          </details>
 
-          {panelData?.input && (
-            <ScentedCounterfactual request={panelData.input.request} policy={panelData.input.policy} report={report} />
-          )}
-
+          {mode === 'demo' && <QuickSetupCard defaultOpen={false} />}
         </main>
       ) : (
-        <div className="sg-loading">Running deterministic verification...</div>
+        <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
       )}
     </div>
   );

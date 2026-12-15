@@ -130,4 +130,99 @@ describe('live adapter (ADF fixtures from docs/probes/cp2-adf)', () => {
     const out = assemble(issue, [bare]);
     expect('fallbackReason' in out && out.fallbackReason).toMatch(/no "Clause \| Field/);
   });
+
+  it('parses plain key: value and bullet lines in Jira description, ignoring Cites/URLs and letting Field table win', () => {
+    const desc: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'amount_usd: $9,500,000' },
+            { type: 'hardBreak' },
+            { type: 'text', text: '- payment_type = dividend' },
+            { type: 'hardBreak' },
+            { type: 'text', text: 'currency: USD' },
+            { type: 'hardBreak' },
+            { type: 'text', text: 'Cites: T-4.2' },
+            { type: 'hardBreak' },
+            { type: 'text', text: 'https://x.atlassian.net/wiki/spaces/SGP/pages/4096001' },
+            { type: 'hardBreak' },
+            { type: 'text', text: 'Policy: https://x.atlassian.net/wiki/spaces/SGP/pages/4096001' },
+          ],
+        },
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Field' }] }] },
+                { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Value' }] }] },
+              ],
+            },
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'payment_type' }] }] },
+                { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'interest' }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const kvIssue: JiraIssue = { ...issue, fields: { ...issue.fields, description: desc } };
+    const out = assemble(kvIssue, [v1, current]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    expect(out.request.payload).toEqual({
+      amount_usd: 9_500_000,
+      payment_type: 'interest',
+      currency: 'USD',
+    });
+    expect(out.request.citedClauseIds).toEqual(['T-4.2']);
+  });
+
+  it('parses a minimal 4-column Confluence Clause | Field | Operator | Value table without Escalation or Section', () => {
+    const fourColDoc: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: ['Clause', 'Field', 'Operator', 'Value'].map((h) => ({
+                type: 'tableHeader',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: h }] }],
+              })),
+            },
+            {
+              type: 'tableRow',
+              content: ['T-4.2', 'amount_usd', '<=', '$7,800,000'].map((val) => ({
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: val }] }],
+              })),
+            },
+          ],
+        },
+      ],
+    };
+    const minimalPage: ConfluencePage = {
+      ...current,
+      body: { atlas_doc_format: { value: JSON.stringify(fourColDoc) } },
+    };
+    const out = assemble(issue, [minimalPage]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    expect(out.policy.versions[0].clauses).toEqual([
+      {
+        id: 'T-4.2',
+        field: 'amount_usd',
+        op: '<=',
+        value: 7_800_000,
+        anchor: '',
+        text: '',
+      },
+    ]);
+  });
 });
