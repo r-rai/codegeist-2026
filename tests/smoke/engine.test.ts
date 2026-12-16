@@ -160,14 +160,68 @@ describe('Bonus 4 escalation brief', () => {
       { title: fin.request.title, policyTitle: fin.policy.title, policyPageUrl: 'https://wiki.test/p' },
       report,
     );
-    expect(brief).toContain(report.stalenessProof.currentDigest);
-    expect(brief).toContain('T-4.2: https://wiki.test/p#:~:text=T%2D4.2');
-    expect(brief).toContain('Next step: request endorsement from treasury-principal-committee.');
+    expect(brief).toContain(report.stalenessProof.currentDigest.slice(0, 12));
+    expect(brief).toContain('Rule broken (T-4.2): amount_usd is $894,000,000 vs policy <= $7,800,000 (https://wiki.test/p#:~:text=T%2D4.2)');
+    expect(brief).toContain('Next step: request override sign-off from Treasury Principal Committee.');
     expect(brief).toContain('Source: Live Atlassian');
+    expect(brief).not.toContain('endorsed=false');
+    expect(brief).not.toContain('D+:');
   });
 
   it('clause links target the clause id as a text fragment, escaping - , & and spaces', () => {
     expect(clauseLink('https://wiki.test/p', 'B-2.1-r3')).toBe('https://wiki.test/p#:~:text=B%2D2.1%2Dr3');
     expect(clauseLink('https://wiki.test/p', 'A,1 & 2')).toBe('https://wiki.test/p#:~:text=A%2C1%20%26%202');
+  });
+});
+
+describe('Top-1% security & verification hardening', () => {
+  it('computePolicyDigest invalidates early-cutoff when clause escalation tag changes', async () => {
+    const fin = getScenario('FIN-408');
+    const v1 = fin.policy.versions[0];
+    const v2 = {
+      ...v1,
+      version: v1.version + 1,
+      clauses: v1.clauses.map((c) => (c.id === 'T-4.2' ? { ...c, escalation: 'other-committee' } : c)),
+    };
+    const req = {
+      ...fin.request,
+      payload: { ...fin.request.payload, amount_usd: 5_000_000 },
+    };
+    const report = await verify(req, { ...fin.policy, versions: [v1, v2] });
+    expect(report.stalenessProof.earlyCutoff).toBe(false);
+    expect(report.stalenessProof.stale).toBe(true);
+    expect(report.verdict).toBe('stale');
+  });
+
+  it('does not mark a hard cap or differently-escalated looser rule as shadowed', async () => {
+    const fin = getScenario('FIN-408');
+    const clauses = [
+      { id: 'C-1', field: 'amount_usd', op: '<=' as const, value: 25_000, anchor: '', text: '', escalation: 'tier1-lead' },
+      { id: 'C-2', field: 'amount_usd', op: '<=' as const, value: 50_000, anchor: '', text: '' },
+    ];
+    const policy = { ...fin.policy, versions: [{ version: 1, publishedAt: '2026-12-01T00:00:00Z', clauses }] };
+    const report = await verify(
+      { ...fin.request, payload: { amount_usd: 60_000 } },
+      policy,
+    );
+    expect(report.policyDiffProof.shadowedClauseIds).toEqual([]);
+  });
+
+  it('allows valid D+ override between retired and tighter clause when retired clause is not cited', async () => {
+    const sup = getScenario('SUP-219');
+    const overrideReq = {
+      ...sup.request,
+      payload: { refund_window_days: 45, retroactive: 'no', refund_amount_usd: 1240 },
+      citedClauseIds: ['B-2.1'],
+      approvals: [
+        {
+          ...sup.request.approvals[0],
+          capabilities: ['D+:care-refund-standard', 'D+:care-policy-exception'],
+        },
+      ],
+    };
+    const report = await verify(overrideReq, sup.policy);
+    expect(report.honeyReport.tripped).toBe(false);
+    expect(report.verdict).toBe('verified');
   });
 });

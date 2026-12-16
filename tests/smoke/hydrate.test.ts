@@ -169,7 +169,7 @@ describe('hydrate (fake Forge client)', () => {
     expect('request' in h && h.request.approvals).toHaveLength(1);
     expect('request' in h && h.request.approvals[0].approver).toBe('Imani Okafor');
 
-    // a failed comment fetch keeps the embedded comments and stays live
+    // a failed comment fetch fails closed so newer revocations cannot be silently missed
     const embedded = {
       ...pagedIssue,
       fields: { ...pagedIssue.fields, comment: { total: 60, comments: [
@@ -190,8 +190,63 @@ describe('hydrate (fake Forge client)', () => {
       requestConfluence: c.requestConfluence,
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
     const h2 = await hydrate('SUP-1', failComments);
-    expect('fallbackReason' in h2 && h2.fallbackReason).toBeFalsy();
-    expect('request' in h2 && h2.request.approvals.map((a) => a.approver)).toEqual(['Kofi Mensah']);
+    expect('fallbackReason' in h2 && h2.fallbackReason).toBe('Jira comments returned HTTP 500');
+  });
+
+  it('requests descending Confluence versions, skips non-policy first link, and survives single old-version 404', async () => {
+    const pageWithoutTable = {
+      id: '55',
+      title: 'Runbook',
+      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
+      body: { atlas_doc_format: { value: JSON.stringify({ type: 'doc', content: [] }) } },
+    };
+    const policyPage = {
+      id: '77',
+      title: 'Policy',
+      version: { number: 21, createdAt: '2026-12-02T00:00:00Z' },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: 'doc',
+            content: [
+              {
+                type: 'table',
+                content: [
+                  { type: 'tableRow', content: ['Clause', 'Field', 'Operator', 'Value'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
+                  { type: 'tableRow', content: ['B-1', 'refund_window_days', '<=', '30'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
+                ],
+              },
+            ],
+          }),
+        },
+      },
+      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+    };
+    const twoLinks = [
+      { application: { type: 'com.atlassian.confluence' }, object: { url: 'https://site.test/wiki/spaces/SGP/pages/55/Runbook' } },
+      { application: { type: 'com.atlassian.confluence' }, object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } },
+    ];
+    const seenConfUrls: string[] = [];
+    const c = {
+      requestJira: (r: unknown) => (String((r as { value?: string }).value ?? r).includes('remotelink') ? ok(twoLinks) : ok(issue)),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        seenConfUrls.push(u);
+        if (u.includes('/pages/55')) {
+          return u.includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(pageWithoutTable);
+        }
+        if (u.includes('/versions')) {
+          return ok({ results: [{ number: 21 }, { number: 20 }] });
+        }
+        if (u.includes('version=20')) {
+          return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+        }
+        return ok(policyPage);
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const h = await hydrate('SUP-1', c);
+    expect(seenConfUrls.some((u) => u.includes('sort=-modified-date'))).toBe(true);
+    expect('request' in h && h.policy.pageId).toBe('77');
   });
 });
 

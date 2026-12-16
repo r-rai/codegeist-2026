@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  findShadowedClauseIds,
   verify,
   type ApprovalRequest,
+  type PolicyClause,
   type PolicyDoc,
   type VerificationReport,
   type Verdict,
@@ -26,7 +28,10 @@ interface Sample {
   violated: string[];
 }
 
-const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+const fmt = (n: number, field?: string) => {
+  const s = n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  return field && /_usd$/i.test(field) ? `$${s}` : s;
+};
 
 const VERDICT_LABEL: Record<Verdict, string> = {
   verified: 'Verified',
@@ -40,6 +45,28 @@ function currentClauses(policy: PolicyDoc) {
   return v.length > 0 ? v[v.length - 1].clauses : [];
 }
 
+/** Pick the tightest non-shadowed numeric ordering threshold (nudged inside strict `<` / `>`). */
+function pickBindingTestLimit(thresholds: PolicyClause[], shadowedIds: Set<string>): number | undefined {
+  const active = thresholds.filter((c) => ORDERING.has(c.op) && typeof c.value === 'number');
+  const nonShadowed = active.filter((c) => !shadowedIds.has(c.id));
+  const pool = nonShadowed.length > 0 ? nonShadowed : active;
+  if (pool.length === 0) return undefined;
+
+  const uppers = pool.filter((c) => c.op === '<=' || c.op === '<');
+  const lowers = pool.filter((c) => c.op === '>=' || c.op === '>');
+  const pick = (c: PolicyClause) => {
+    const v = c.value as number;
+    const step = Number.isInteger(v) && Math.abs(v) >= 10 ? 1 : Math.max(0.01, Number((Math.abs(v) * 0.01).toFixed(4)));
+    if (c.op === '<') return v - step;
+    if (c.op === '>') return v + step;
+    return v;
+  };
+  if (uppers.length > 0) {
+    return uppers.map(pick).reduce((a, b) => Math.min(a, b));
+  }
+  return lowers.map(pick).reduce((a, b) => Math.max(a, b));
+}
+
 async function run(request: ApprovalRequest, policy: PolicyDoc, field: string, value: number, fallbackUsed: boolean) {
   const r = await verify({ ...request, payload: { ...request.payload, [field]: value } }, policy, { fallbackUsed });
   return { value, verdict: r.verdict, violated: r.policyDiffProof.witnesses.map((w) => w.clauseId) };
@@ -47,6 +74,7 @@ async function run(request: ApprovalRequest, policy: PolicyDoc, field: string, v
 
 export function ScentedCounterfactual({ request, policy, report }: Props) {
   const clauses = currentClauses(policy);
+  const shadowedSet = useMemo(() => new Set(findShadowedClauseIds(clauses)), [clauses]);
   const fields = useMemo(
     () => [
       ...new Set(
@@ -71,8 +99,12 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   const field = selectedField && fields.includes(selectedField) ? selectedField : defaultField;
   const actual = field ? (request.payload[field] as number) : 0;
   const thresholds = useMemo(
-    () => clauses.filter((c) => c.field === field && typeof c.value === 'number'),
+    () => clauses.filter((c) => c.field === field && ORDERING.has(c.op) && typeof c.value === 'number'),
     [clauses, field],
+  );
+  const hasDecimal = useMemo(
+    () => !Number.isInteger(actual) || thresholds.some((c) => typeof c.value === 'number' && !Number.isInteger(c.value)),
+    [actual, thresholds],
   );
 
   // Log scale for positive values; fall back to linear [min - pad, max + pad] when any value <= 0.
@@ -87,6 +119,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     }
     return { lo: Math.min(...vals) / 4, hi: Math.max(...vals) * 2, linear: false };
   }, [actual, thresholds]);
+
   const toPos = (v: number) => {
     const raw = linear
       ? (v - lo) / Math.max(hi - lo, 1e-9)
@@ -97,7 +130,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     const v = linear
       ? lo + p * (hi - lo)
       : Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
-    return Number.isInteger(actual) && (linear || v >= 1) ? Math.round(v) : Number(v.toPrecision(4));
+    return !hasDecimal && (linear || v >= 1) ? Math.round(v) : Number(v.toPrecision(4));
   };
 
   const [value, setValue] = useState(actual);
@@ -115,7 +148,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     return () => {
       live = false;
     };
-  }, [request, policy, field, lo, hi, linear, report.fallbackUsed]);
+  }, [request, policy, field, lo, hi, linear, hasDecimal, report.fallbackUsed]);
 
   useEffect(() => {
     if (!field) return;
@@ -129,10 +162,10 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   if (!field) return null;
   const maxViolated = Math.max(1, ...samples.map((s) => s.violated.length));
   const changed = preview && preview.verdict !== report.verdict;
-  const firstThreshold = thresholds[0]?.value as number | undefined;
+  const bindingLimit = pickBindingTestLimit(thresholds, shadowedSet);
 
-  return (
-    <section className="sg-card sg-scented" aria-label="What-if simulator">
+  const inner = (
+    <>
       <div className="sg-scented-head">
         <div>
           <h3>What-if simulator</h3>
@@ -195,7 +228,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           value={Math.round(toPos(value) * 1000)}
           onChange={(e) => setValue(fromPos(Number(e.target.value) / 1000))}
           aria-label={`What-if ${field}`}
-          aria-valuetext={`${fmt(value)} — ${preview?.verdict ?? ''}`}
+          aria-valuetext={`${fmt(value, field)} — ${preview?.verdict ?? ''}`}
           className="sg-scent-range"
         />
       </div>
@@ -203,17 +236,17 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       <ul className="sg-scent-legend">
         {thresholds.map((c) => (
           <li key={c.id}>
-            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op} {fmt(c.value as number)}
+            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op} {fmt(c.value as number, field)}
           </li>
         ))}
         <li>
-          <span className="sg-scent-key sg-scent-key-actual" /> current {fmt(actual)}
+          <span className="sg-scent-key sg-scent-key-actual" /> current {fmt(actual, field)}
         </li>
       </ul>
 
       <div className="sg-scent-readout" aria-live="polite">
         <span className="sg-scent-value">
-          {field} = <strong>{fmt(value)}</strong>
+          {field} = <strong>{fmt(value, field)}</strong>
         </span>
         {preview && (
           <span className={`sg-scent-verdict sg-scent-${preview.verdict}`}>
@@ -226,18 +259,22 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
         )}
         {preview && (
           <span className="sg-muted">
-            {preview.violated.length > 0 ? `Violated: ${preview.violated.join(', ')}` : 'All clauses pass'}
+            {preview.violated.length > 0
+              ? `Violated: ${preview.violated.join(', ')}`
+              : preview.verdict === 'blocked'
+                ? 'Numeric rules pass — blocked by retired rule or missing override'
+                : 'All clauses pass'}
           </span>
         )}
         <div className="sg-scent-actions">
-          {firstThreshold !== undefined && (
+          {bindingLimit !== undefined && (
             <button
               type="button"
               className="sg-btn sg-btn-secondary"
-              onClick={() => setValue(firstThreshold)}
-              disabled={value === firstThreshold}
+              onClick={() => setValue(bindingLimit)}
+              disabled={value === bindingLimit}
             >
-              Test limit ({fmt(firstThreshold)})
+              Test limit ({fmt(bindingLimit, field)})
             </button>
           )}
           <button
@@ -250,6 +287,24 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           </button>
         </div>
       </div>
+    </>
+  );
+
+  if (report.verdict === 'verified') {
+    return (
+      <details className="sg-card sg-scented sg-scented-details">
+        <summary className="sg-scented-summary">
+          <span>What-if simulator</span>
+          <span className="sg-readonly-note">Verified — optional preview</span>
+        </summary>
+        <div className="sg-scented-collapsed-body">{inner}</div>
+      </details>
+    );
+  }
+
+  return (
+    <section className="sg-card sg-scented" aria-label="What-if simulator">
+      {inner}
     </section>
   );
 }

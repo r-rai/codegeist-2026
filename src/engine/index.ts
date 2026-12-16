@@ -11,10 +11,16 @@ import type {
 
 export * from './contracts';
 
-/** Compute deterministic Adapton digest over sorted [id, field, op, value] clause tuples. */
+/** Compute deterministic Adapton digest over sorted [id, field, op, value, escalation] clause tuples. */
 export async function computePolicyDigest(version: PolicyVersion): Promise<string> {
   const tuples = version.clauses
-    .map((c): [string, string, string, Scalar] => [c.id, c.field, c.op, c.value])
+    .map((c): [string, string, string, Scalar, string | null] => [
+      c.id,
+      c.field,
+      c.op,
+      c.value,
+      c.escalation ?? null,
+    ])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const bytes = new TextEncoder().encode(JSON.stringify(tuples));
   const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', bytes);
@@ -59,8 +65,12 @@ function evaluateClause(
   }
 }
 
-function isClauseShadowedBy(tighter: PolicyClause, looser: PolicyClause): boolean {
+export function isClauseShadowedBy(tighter: PolicyClause, looser: PolicyClause): boolean {
   if (tighter.id === looser.id || tighter.field !== looser.field) {
+    return false;
+  }
+  // A lower-authority or escalated rule cannot shadow a hard cap or differently-escalated rule.
+  if (tighter.escalation && tighter.escalation !== looser.escalation) {
     return false;
   }
   if (typeof tighter.value === 'number' && typeof looser.value === 'number') {
@@ -106,6 +116,16 @@ function pushUnique(target: string[], item: string): void {
   if (!target.includes(item)) {
     target.push(item);
   }
+}
+
+export function findShadowedClauseIds(clauses: PolicyClause[]): string[] {
+  const shadowed: string[] = [];
+  for (const candidate of clauses) {
+    if (clauses.some((other) => isClauseShadowedBy(other, candidate))) {
+      pushUnique(shadowed, candidate.id);
+    }
+  }
+  return shadowed;
 }
 
 /**
@@ -185,12 +205,7 @@ export async function verify(
     }
   }
 
-  const shadowedClauseIds: string[] = [];
-  for (const candidate of currentVer.clauses) {
-    if (currentVer.clauses.some((other) => isClauseShadowedBy(other, candidate))) {
-      pushUnique(shadowedClauseIds, candidate.id);
-    }
-  }
+  const shadowedClauseIds = findShadowedClauseIds(currentVer.clauses);
   const policyDiffOk = witnesses.length === 0;
 
   // 3. Flume DIFC check: S_src \ D-(approvers) <= S_dst and I_dst' \ D+(approvers) = {}.
@@ -234,12 +249,12 @@ export async function verify(
     }
   }
   const citedSet = new Set(request.citedClauseIds);
-  const violatedFields = new Set(witnesses.map((w) => w.field));
+  const unendorsedViolatedFields = new Set(witnesses.filter((w) => !w.endorsed).map((w) => w.field));
   const retiredClauseIds: string[] = [];
   for (const retired of retiredById.values()) {
     const cited = citedSet.has(retired.id);
     const matchesOldOnViolatedField =
-      violatedFields.has(retired.field) && evaluateClause(retired, request.payload).ok;
+      unendorsedViolatedFields.has(retired.field) && evaluateClause(retired, request.payload).ok;
     if (cited || matchesOldOnViolatedField) {
       pushUnique(retiredClauseIds, retired.id);
     }

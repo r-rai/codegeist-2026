@@ -26,8 +26,9 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
     ta.remove();
   }
   if (ok) return true;
-  try {
-    if (html && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+
+  if (html && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+    try {
       await navigator.clipboard.write([
         new ClipboardItem({
           'text/plain': new Blob([text], { type: 'text/plain' }),
@@ -35,13 +36,17 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
         }),
       ]);
       return true;
+    } catch {
+      // Fall through to plain-text writeText if ClipboardItem is blocked by browser/iframe policy.
     }
-    if (navigator.clipboard?.writeText) {
+  }
+  if (navigator.clipboard?.writeText) {
+    try {
       await navigator.clipboard.writeText(text);
       return true;
+    } catch {
+      return false;
     }
-  } catch {
-    return false;
   }
   return false;
 }

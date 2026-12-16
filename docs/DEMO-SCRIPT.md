@@ -1,16 +1,15 @@
 # SignetGate — 120s Story Demo Script (+ 35s Judge Quick-Install)
 
-> **Total Runtime:** `2:35` (`120s` core story + `35s` judge install walkthrough — well under Codegeist's `5:00` limit)
-> **Spoken Word Budget:** `204` words in the 120s core (`~102 WPM`) + `46` words in the install walkthrough
-> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms`**, **`$0` LLM** (leave `5/5` bench matrix in `README.md`)
-> **Framing & Audio:** `1.75×` zoomed capture focused on the Jira right-hand SignetGate sidebar and Confluence policy table (never unreadable full-screen desktop tables); recorded with clear spoken voiceover and uploaded/burned-in English captions. No third-party trademarks or copyrighted music.
+> **Total Runtime:** `2:35` (`120s` core story + `35s` judge walkthrough — well under Codegeist's `5:00` limit)
+> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms` kernel**, **`$0` LLM spend** (full `5/5` + `57/57` metrics in `README.md`)
+> **Framing & Audio:** `1.75×` zoomed capture on the Confluence policy table, Jira Details `Policy Gate` lozenge, SignetGate sidebar, and Rovo Chat; clear spoken voiceover with English captions. No third-party trademarks or copyrighted music.
 
 ---
 
 ## Pre-Recording 60-Second Reset
 1. Log into the demo Jira + Confluence site using **fictional-named accounts only** (never personal account names).
-2. Confirm **`FIN-1`** (`amount_usd: $12,000,000`, `Approved` comment present) links to **Meridian Treasury — Wire Release SOP** with `T-4.2` temporarily set to **`$15,000,000`** so opening `FIN-1` initially shows **VERIFIED**.
-3. Confirm **`FIN-2`** cites retired clause `B-2.1-r3` (**BLOCKED**, retired policy rule), **`FIN-3`** links to a typo-fixed v2 HR policy (**VERIFIED**, text edit only), and **`FIN-4`** has no linked Confluence page (**Recorded Run**).
+2. Confirm **`FIN-1`** (`amount_usd: $12,000,000`, `Approved` comment present) links to **Meridian Treasury — Wire Release SOP** with `T-4.2` temporarily set to **`$15,000,000`** so opening `FIN-1` starts **Verified**.
+3. Confirm **`FIN-2`** cites retired clause `B-2.1-r3` (**Blocked**, retired policy rule), **`FIN-3`** links to a typo-fixed v2 HR policy (**Verified**, text edit only), and **`FIN-4`** has no linked Confluence page (**Recorded Run** + 20s setup launchpad).
 
 ---
 
@@ -18,23 +17,23 @@
 
 | Time | Zoomed Visual & Screen Action | Spoken Voiceover | Words |
 | :--- | :--- | :--- | :---: |
-| **`0:00–0:14`**<br>**The $12M Hook** | **Zoom `1.75×` on Jira issue `FIN-1` + SignetGate sidebar.** `FIN-1` shows green `Approved` sign-off (`Verified`). Cut/split to Confluence **Meridian Treasury SOP** editing `T-4.2` from `$15,000,000` down to **`$7,800,000`** and hitting **Publish**. | "A twelve-million-dollar interest wire in Jira already has green 'Approved' sign-off twenty minutes after Treasury tightened the Confluence ceiling to seven point eight million. Normally, nobody re-checks that comment before the money moves." | 34 |
-| **`0:14–0:44`**<br>**Live Flip & Simulator** | **Return to `FIN-1` sidebar (`1.75×` zoom).** Click **Refresh**. Verdict flips **`1 Approved → Blocked`**. Point cursor over **`Policy vs. ticket check`** (`T-4.2`: `amount_usd <= 7,800,000` vs `12,000,000`, `+4,200,000 over`) and **`Who can approve: Treasury Principal Committee`**. Click **`Test limit (7,800,000)`** in the **What-if simulator** (preview shows `Blocked → Stale`: the amount now fits, but the sign-off predates the policy edit, so re-approval is still required), then **Reset** and click **Copy escalation brief**. | "Watch SignetGate catch it live inside Jira. One refresh flips the issue from approved to blocked, places the Confluence rule directly beside the ticket amount, and names the committee that can sign the override. Our built-in What-if simulator lets leads preview the safe limit before escalating." | 48 |
-| **`0:44–1:14`**<br>**Retired Rules & No Alert Fatigue** | **Switch to `FIN-2` (`1.75×` zoom on sidebar).** Show **`Blocked`** + **`Retired policy rule cited: B-2.1-r3`**. **Switch to `FIN-3`.** Show **`Verified`** + **`text edit only: rules unchanged, approval stays valid`**. | "Approvals fail in subtler ways too. On `FIN-2`, someone cited a retired refund rule—SignetGate catches the trap immediately. On `FIN-3`, HR fixed a typo in the Confluence policy, and SignetGate recognizes the rules didn't change, keeping the approval valid without alert fatigue." | 47 |
-| **`1:14–1:42`**<br>**Rovo Multi-Issue Triage & Proof** | **Zoom `1.6×` on Rovo Chat.** Ask **`SignetGate Auditor`**: *"Triage FIN-1, FIN-2, and FIN-3 for release and draft escalations."* Show verbatim 3-issue verdict table. Cut `8s` to clean architecture graphic (1 deterministic kernel shared by Jira Panel + Rovo Action), then click open **`Technical proof`** drawer in sidebar (`<1 ms`, SHA-256 digests). | "Ask Atlassian Rovo to triage all three issues, and `SignetGate Auditor` calls the same deterministic verification engine—no LLM guesswork, no external network calls, under one millisecond, and zero model cost." | 31 |
-| **`1:42–2:00`**<br>**Honest Fallback & Close** | **Open unlinked `FIN-4` (`1.75×` zoom).** Show visible **`Recorded Run`** badge + **`Live setup template`** buttons (`Copy Confluence policy table`, `Copy Jira fields`). Close cleanly on `FIN-1` `Blocked` card. | "If a ticket has no linked policy yet, SignetGate never fakes a live check—it switches to a clearly badged Recorded Run and gives you one-click templates to test live in under a minute. SignetGate: ship Jira approvals with policy proof." | 40 |
+| **`0:00–0:18`**<br>**The $12M Hook & Two-Way Gate** | **Start on `FIN-1` (`Approved` comment + green `Verified` lozenge).** Quick cut to Confluence **Meridian Treasury SOP**: edit `T-4.2` from `$15,000,000` down to **`$7,800,000`**, click **Publish**, and click **`SignetGate Policy`** right in the Confluence byline—showing **`FIN-1: Blocked`** in Linked Jira Blast Radius! | "Jira still shows green 'Approved' sign-off on this twelve-million-dollar wire—even though Treasury just cut the Confluence ceiling to seven point eight million. Right inside Confluence, SignetGate immediately flags the Jira ticket this edit just broke." | 37 |
+| **`0:18–0:46`**<br>**Live Flip, Simulator & Audit Stamp** | **Switch to `FIN-1` (`1.75×` zoom on Jira Details lozenge + panel).** Show red **`Blocked`** lozenge in Jira Details, click **Refresh** in SignetGate panel. Highlight **`T-4.2`** (`<= $7,800,000` vs `$12,000,000`, `+$4,200,000 over`) and **`Who can approve: Treasury Principal Committee`**. Click **`Test limit ($7,800,000)`** (`Blocked → Stale`), then **Reset** and click **`Copy escalation brief`**. | "Back in Jira, the Policy Gate badge turns Blocked. SignetGate places the Confluence rule directly beside the ticket amount, names the exact committee needed to override it, and lets leads test safe thresholds—at seven point eight million the math passes, yet stays Stale because old sign-offs must re-approve." | 48 |
+| **`0:46–1:12`**<br>**Retired Rules & No Alert Fatigue** | **Switch to `FIN-2` (`1.75×` zoom).** Show **`Blocked`** + **`Retired policy rule cited: B-2.1-r3`**. **Switch to `FIN-3`.** Show **`Verified`** + **`text edit only: rules unchanged, approval stays valid`**. | "Two other ways audits break: on FIN-2, someone cited a retired refund rule, and SignetGate blocks it automatically. On FIN-3, HR fixed two typos in Confluence—SignetGate sees the rules didn't change and keeps the approval green with zero false alarms." | 42 |
+| **`1:12–1:42`**<br>**4-Action Rovo Governance** | **Zoom `1.6×` on Rovo Chat (`SignetGate Auditor`).** Ask: *"Audit project FIN, check the max safe wire on FIN-1, and post an audit stamp on FIN-1."* Show `audit-policy-impact` + `simulate-what-if` (`$7.8M`) tables, then click Rovo's native **Confirm** button on `post-audit-stamp`—cut `3s` to the live SHA-256 **SignetGate Audit Stamp** comment appearing in Jira! | "Ask Atlassian Rovo to audit the whole FIN queue, compute the max safe wire, and stamp the ticket. SignetGate Auditor invokes our zero-egress deterministic verifier—under one millisecond kernel latency, zero data leaving Forge, and zero model hallucinations—before posting a human-confirmed audit stamp in Jira." | 48 |
+| **`1:42–2:00`**<br>**Zero-Egress Close on Live Proof** | **Show `Technical proof` drawer open on `FIN-1`** (`SHA-256` digests, `<1 ms` kernel check, zero external network egress) and close cleanly on the red **`Blocked`** lozenge + Jira Audit Stamp comment. | "Every verdict carries cryptographic policy proof, runs completely inside Atlassian Forge with zero external servers, and keeps $0 product LLM cost. SignetGate: never release money or data on an outdated Jira approval." | 33 |
 
 ---
 
-## Optional 35-Second Judge Quick-Install Walkthrough (`2:00–2:35`)
+## Judge Quick-Install Walkthrough (`2:00–2:35`)
 
 | Time | Visual & Screen Action | Spoken Voiceover | Words |
 | :--- | :--- | :--- | :---: |
-| **`2:00–2:35`**<br>**<60s Fresh-Site Install** | Show the **Forge installation link**, install into a clean Jira + Confluence site, click **`Allow access`** once, open SignetGate on a blank Jira issue, click **`Copy Confluence policy table`** + **`Copy Jira fields`**, paste both, comment `Approved`, and click **Refresh** to see **Live** verification. | "Want to test SignetGate on your own site? Click our Forge installation link, allow read access once, and use the panel's built-in sixty-second setup buttons to paste a sample Confluence policy and plain key-value Jira fields. Comment 'Approved', hit Refresh, and watch it verify live." | 46 |
+| **`2:00–2:35`**<br>**20s Fresh-Site Setup** | Show the **Forge installation link**, install into a clean Jira + Confluence site, click **`Allow access`** once, open SignetGate on an unlinked issue **`FIN-4`** (showing the **`Recorded Run`** badge + **20s live setup**), click **`Create & link live policy (20s)`**, comment `Approved`, and click **Refresh** to see live **Blocked** (`+$4.2M` overage). | "Want to test SignetGate on a blank site in twenty seconds? Install from our Forge link, allow access once, and click Create and link live policy on any ticket. Comment 'Approved', hit Refresh, and watch SignetGate block the four-point-two-million-dollar overage live." | 44 |
 
 ---
 
 ## Wording & Compliance Guardrails
-- Never say `"jump to clause"` (Confluence links open the policy page without scrolling to headings).
-- Make no MCP server claim (the Rovo integration is `rovo:agent` + `rovo:action`).
+- Always qualify `<1 ms` as **kernel latency** (live Atlassian REST hydration adds ~0.5–1s inside the 10s budget).
+- Make no MCP server claim (the Rovo integration is `rovo:agent` + `rovo:skill` + 4 `action`s).
 - Keep the **`Recorded Run`** badge clearly in frame whenever showing `FIN-4` or local Demo Mode footage.

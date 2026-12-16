@@ -1084,3 +1084,176 @@ a.sg-anchor:focus-visible,
   text-align: center;
   color: var(--muted);
 }
+
+.sg-verdict-meta-line {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.sg-verdict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sg-warn-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--vsup-stale-fg);
+}
+
+.sg-policy-search {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sg-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.sg-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sg-policy-hits {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sg-policy-hit-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sg-policy-hit-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.sg-manual-copy {
+  margin-top: 12px;
+}
+
+.sg-manual-copy summary {
+  cursor: pointer;
+}
+
+.sg-samples-drawer {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.sg-scented-details {
+  padding: 12px 16px;
+}
+
+.sg-scented-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+}
+
+.sg-scented-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sg-scented-collapsed-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* Confluence Byline Inspector */
+.sg-blast-list,
+.sg-clause-mini-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sg-blast-row {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.sg-blast-row.is-blocked {
+  border-left: 3px solid var(--vsup-blocked-border);
+}
+
+.sg-blast-row.is-stale {
+  border-left: 3px solid var(--vsup-stale-border);
+}
+
+.sg-blast-row.is-verified {
+  border-left: 3px solid var(--vsup-verified-border);
+}
+
+.sg-blast-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sg-blast-title {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.sg-blast-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sg-clause-mini-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}

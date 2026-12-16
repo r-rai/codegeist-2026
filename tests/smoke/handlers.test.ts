@@ -3,10 +3,19 @@ import { NeedsAuthenticationError } from '@forge/api';
 
 vi.mock('../../src/adapter/hydrate', () => ({
   hydrate: vi.fn(),
+  hydratePolicyPage: vi.fn(),
+  HYDRATE_DEADLINE_MS: 10_000,
 }));
 
 import { hydrate } from '../../src/adapter/hydrate';
-import { handler, verifyApprovalAction } from '../../src/index';
+import {
+  auditPolicyImpactAction,
+  contextStatusHandler,
+  handler,
+  postAuditStampAction,
+  simulateWhatIfAction,
+  verifyApprovalAction,
+} from '../../src/index';
 
 const mockedHydrate = vi.mocked(hydrate);
 
@@ -79,5 +88,32 @@ describe('Forge resolver and Rovo action handlers', () => {
     expect(res.requestedKey).toBe('FIN-1');
     expect(res.fallbackReason).toContain('Allow access');
     expect(res.summary).toContain('Recorded Run');
+  });
+
+  it('simulateWhatIfAction computes safe boundary and reports transition deterministically', async () => {
+    const res = await simulateWhatIfAction({});
+    expect(res.field).toBe('amount_usd');
+    expect(res.simulatedValue).toBe(7_800_000);
+    expect(res.simulatedVerdict).toBe('verified');
+  });
+
+  it('postAuditStampAction refuses to post when on Recorded Run fallback', async () => {
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no Confluence policy page linked', labels: [] });
+    const res = await postAuditStampAction({ issueKey: 'FIN-4' });
+    expect(res.ok).toBe(false);
+    expect(res.summary).toContain('Cannot post an audit stamp on Recorded Run');
+  });
+
+  it('contextStatusHandler returns Setup on fallback and Allow access on NeedsAuthenticationError', async () => {
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no policy', labels: [] });
+    const setupRes = await contextStatusHandler({ extension: { issue: { key: 'PROJ-1' } } });
+    expect(setupRes.status.value.label).toBe('Setup');
+
+    mockedHydrate.mockRejectedValueOnce(new NeedsAuthenticationError('Auth required', 'jira'));
+    const authRes = await contextStatusHandler({ extension: { issue: { key: 'PROJ-1' } } });
+    expect(authRes.status.value.label).toBe('Allow access');
+
+    const auditEmpty = await auditPolicyImpactAction({});
+    expect(auditEmpty.summary).toContain('Please provide');
   });
 });

@@ -4,8 +4,11 @@ import { resolve } from 'node:path';
 import {
   assemble,
   findPageId,
+  findPageIds,
   normalize,
   pageIdFromUrl,
+  parseCites,
+  parseLabelSet,
   type AdfNode,
   parseJiraTime,
   type ConfluencePage,
@@ -318,5 +321,74 @@ describe('approval trust model + forgiving clause tables', () => {
     expect(out.policy.versions[0].clauses[0]).toEqual({
       id: 'T-4.2', field: 'amount_usd', op: '<=', value: 7_800_000, anchor: '4-2-interest-wire-ceiling', text: '',
     });
+  });
+
+  it('blocks approval spoofing via negations, multiline revocations, and blockquotes', () => {
+    for (const text of [
+      'Approved: NO — hold this wire',
+      'Approved - DO NOT SHIP',
+      'Approved\nNot approved',
+      'Approved — conditional on CFO signoff',
+    ]) {
+      expect(assembleWith([comment(text)]).request.approvals, text).toEqual([]);
+    }
+    const quotedApproval = {
+      ...comment(''),
+      body: {
+        type: 'doc',
+        content: [
+          { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Rejected — limit exceeded' }] },
+        ],
+      },
+    };
+    expect(assembleWith([quotedApproval]).request.approvals).toEqual([]);
+  });
+
+  it('hydrates customfield_* via issue.names, promotes plain secrecy labels, and preserves description precedence', () => {
+    const customIssue: JiraIssue = {
+      ...issue,
+      names: { customfield_10042: 'Wire Limit' },
+      fields: {
+        ...issue.fields,
+        labels: ['treasury-confidential', 'not-sec:bad'],
+        customfield_10042: '$5,500,000',
+      },
+    };
+    const out = assemble(customIssue, [v1, current]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    expect(out.request.payload.wire_limit).toBe(5_500_000);
+    expect(out.request.payload.amount_usd).toBe(12_000_000);
+    expect(out.request.labels.secrecy).toEqual([]);
+
+    const capDoc = JSON.parse(current.body?.atlas_doc_format?.value as string);
+    const capTable = capDoc.content.find((n: AdfNode) => n.type === 'table' && JSON.stringify(n).includes('Capability'));
+    capTable.content.push({
+      type: 'tableRow',
+      content: [
+        { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'D-:treasury-confidential' }] }] },
+        { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Treasury Ops' }] }] },
+      ],
+    });
+    const outWithDMinus = assemble(customIssue, [v1, { ...current, body: { atlas_doc_format: { value: JSON.stringify(capDoc) } } }]);
+    if (!('request' in outWithDMinus)) throw new Error(outWithDMinus.fallbackReason);
+    expect(outWithDMinus.request.labels.secrecy).toEqual(['treasury-confidential']);
+  });
+
+  it('handles normalize edge cases, parseCites punctuation, parseLabelSet boundary, and non-Confluence remotelinks', () => {
+    expect(normalize('0x10')).toBe('0x10');
+    expect(normalize('12,000\u200b usd')).toBe(12_000);
+    expect(parseCites({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cites: B-2.1-r3.; T-4.2.' }] }] })).toEqual([
+      'B-2.1-r3',
+      'T-4.2',
+    ]);
+    expect(parseLabelSet(['not-sec:leak', 'sec:ok-tag'])).toEqual({ secrecy: ['ok-tag'], integrity: [] });
+    const links = [
+      { application: { type: 'com.example.github' }, object: { url: 'https://github.com/org/repo/pages/999' } },
+      { application: { type: 'com.atlassian.confluence' }, object: { url: 'https://site.atlassian.net/wiki/spaces/SGP/pages/4096001/SOP' } },
+    ];
+    expect(findPageIds(links, { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Backup: https://site.atlassian.net/wiki/x/AYA_' }] }] })).toEqual([
+      '4096001',
+    ]);
   });
 });

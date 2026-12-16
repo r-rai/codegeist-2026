@@ -1,63 +1,65 @@
 # SignetGate
 
-SignetGate is a Jira issue panel plus a Rovo agent for business teams. Before a release goes out, it checks the issue's human approvals against the Confluence policy that governs the issue. The check is deterministic: no LLM is involved, every verdict comes with proof, and the same input always gives the same answer.
+SignetGate is a two-way policy gate for Jira and Confluence, backed by a deterministic Rovo auditor. Before a financial wire, customer refund, or HR exception moves forward, it verifies Jira approvals and payloads against the governing Confluence policy and its full revision history. Everything runs inside Atlassian Forge with zero external egress (**Runs on Atlassian** eligible) and **$0.00 product LLM spend**.
 
-**Judged surface:** the Forge app installed on your Jira + Confluence site (the issue panel **SignetGate**, the Rovo agent **SignetGate Auditor**, and the `verify-approval` action). **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `localhost:5173`. It replays 5 seeded scenarios and every one is labelled **Recorded Run**.
+**Judged surfaces:**
+- **Jira Details Lozenge (`jira:issueContext`)**: Always-visible `Verified` / `Blocked` / `Stale` / `Unverified` status badge right in the issue sidebar.
+- **Jira Issue Panel (`jira:issuePanel`)**: Side-by-side policy vs. ticket comparison, native Jira custom field hydration, interactive **What-if simulator**, executive **Copy escalation brief**, and one-click **Post audit receipt**.
+- **Confluence Policy Byline (`confluence:contentBylineItem`)**: Live Jira blast-radius inspector, shadowed-rule linter, and semantic vs. typo diff right under the Confluence page title.
+- **Rovo Agent + Skill (`SignetGate Auditor`)**: 4 deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp` with native Rovo Confirm) plus reusable `rovo:skill`.
 
-**Before → After (live, `FIN-1`):** someone edits clause `T-4.2` on the Confluence page from `$15,000,000` to `$7,800,000`. After a refresh, the same approved issue flips from **VERIFIED** to **BLOCKED**. The panel names the exact clause, the expected value and the actual value.
+**Offline Demo Mode:** `npm --prefix frontend run dev`, then open `http://localhost:5173` (replays 5 seeded scenarios, clearly badged **Recorded Run**).
 
-| Before (policy v3) | After (policy v4) | Sidebar redesign (Recorded Run, `FIN-408`) |
+| Sidebar verdict (`360×844`, Recorded Run `FIN-408`) | Desktop workspace (`1440×900`, Recorded Run `FIN-408`) | Rovo Auditor (`Live Atlassian`, `FIN-1`) |
 | :---: | :---: | :---: |
-| ![FIN-1 verified against policy v3](docs/assets/cp2-live-before.png) | ![FIN-1 blocked after T-4.2 lowered in v4](docs/assets/cp2-live-after.png) | ![Sidebar-first Jira panel redesign](docs/assets/redesign-sidebar-360x844.png) |
+| ![SignetGate 360px Jira sidebar](docs/assets/redesign-sidebar-360x844.png) | ![SignetGate 1440px workspace](docs/assets/redesign-desktop-1440x900.png) | ![Rovo SignetGate Auditor live check](docs/assets/cp2-rovo-live.png) |
+
+## 20-Second Judge Quickstart (No Admin Setup)
+Install SignetGate into Jira and Confluence from the Forge installation link (read/write Jira & Confluence scopes + Forge KVS storage; zero external network egress).
+
+1. **Allow access once:** Open any Jira issue, open **••• / Apps → SignetGate**, and accept the **Allow access** consent prompt if prompted.
+2. **One-click live setup:** On an unlinked issue, SignetGate opens the **20s live setup** launchpad. Click **Create & link live policy (20s)** (or search & link any existing Confluence page). SignetGate creates a Confluence SOP page, attaches it to your Jira issue, seeds sample fields if the ticket is blank, and runs live verification immediately.
+3. **Flip a rule live:** Post the comment `Approved`, refresh SignetGate to see **Blocked** (`$12,000,000` vs `$7,800,000` ceiling, with **Treasury Principal Committee** escalation), click the clause link to open Confluence (`SignetGate Policy` in the page byline shows linked Jira impact), raise `T-4.2` to `$15,000,000`, publish, and refresh Jira to watch the ticket flip to **Verified**.
+4. **Ask Rovo:** Open **Ask Rovo → SignetGate Auditor** and try:
+   - *"Can FIN-1 be released?"*
+   - *"What is the max safe value on FIN-1 without an override?"*
+   - *"Audit all open issues in project FIN for policy violations"*
+   - *"Post a SignetGate audit stamp on FIN-1"* (triggers native Rovo **Confirm** dialog before writing to Jira).
 
 ## The Problem
-Approvals in Jira are just comments and ticks. When the governing policy changes, an approval can quietly go out of date: the policy may have been edited after sign-off, a cited clause may have been retired, or the amount may exceed a ceiling nobody re-checked. Nothing in the normal workflow catches this before the money moves.
+Approvals in Jira are static comments. When Finance tightens a wire cap in Confluence, Support retires a legacy refund rule, or HR fixes a typo in a PTO policy, old Jira `Approved` comments sit untouched. Teams either ship out-of-policy releases or drown in false alarms whenever prose changes.
 
-## What It Does
-1. **Hydrates live context.** Reads the Jira issue (`Field | Value` tables or `field: value` lines, `Cites:` lines, `sec:`/`int:` labels, and each person's latest `Approved` / `Revoked` comment) plus the linked Confluence page and version history in Forge user context (`api.asUser()`).
-2. **Runs a deterministic kernel.** `verify(request, policy)` in [`src/engine/index.ts`](src/engine/index.ts) checks clause witnesses, capability (DIFC) endorsement, retired-clause honeychecks, and semantic staleness.
-3. **Shows plain-language proof + simulator.** The sidebar-first panel leads with the verdict, side-by-side policy vs. ticket deltas, who can approve, a read-only **What-if simulator**, a copyable escalation brief, and a collapsible **Technical proof** drawer (SHA-256 digests and latency). Rovo quotes the same report verbatim.
-4. **Fails honestly + 60-second onboarding.** If live data is unavailable within 10s (or no policy is linked yet), the panel shows the seeded scenario named by `seed:<ID>` badged **Recorded Run** alongside one-click **Copy Confluence policy table** and **Copy Jira fields** buttons. Seed data is never presented as live.
+## What SignetGate Does
+1. **Hydrates Jira + Confluence live under `api.asUser()`:** Reads native Jira custom fields (`customfield_*`), clause-referenced Jira metadata, `Field | Value` tables or `key: value` lines, `Cites:` tokens, secrecy labels, each person's latest `Approved` / `Revoked` comment (ignoring quoted blockquotes and negated approvals), and the linked Confluence policy's version history within a single `10s` deadline.
+2. **Verifies deterministically with zero LLM guesswork:** Computes semantic SHA-256 policy digests (typo edits stay **Verified** without alert fatigue; rule or override-authority edits flag **Stale**), checks numeric & string rules with concrete deltas, catches retired-clause citations, and enforces separation of duties (a ticket reporter cannot self-endorse an override).
+3. **Closes the governance loop across both products:** Surfaces live **Blocked** / **Verified** badges in Jira Details, shows Jira blast radius directly inside Confluence's page byline, and lets leads copy an executive escalation memo or post a SHA-256 **Audit Stamp** comment via Jira or Rovo.
+4. **Fails honestly:** If a ticket has no linked policy, lacks permission, or times out after `10s`, SignetGate never fakes a live result—it labels the fallback **Recorded Run** with the exact reason.
 
 ## How It Works
 ```mermaid
 flowchart LR
-  JIRA["Jira issue (ADF)"] --> H["src/adapter/hydrate.ts<br/>asUser, one 10s deadline"]
-  CONF["Confluence page + versions (ADF)"] --> H
-  H --> P["src/adapter/parse.ts<br/>pure ADF → contract"]
-  P --> K["src/engine verify()<br/>Adapton · NetPlumber · Flume · Honeychecker"]
-  K --> PANEL["Issue panel (frontend/)"]
-  K --> ROVO["Rovo action<br/>src/summary.ts"]
-  H -. timeout / no table .-> SEED[("seed/demo-data.json<br/>Recorded Run + reason")]
+  JIRA["Jira issue + custom fields + comments"] --> H["src/adapter/hydrate.ts<br/>asUser, 10s deadline"]
+  CONF["Confluence policy + versions"] --> H
+  H --> P["src/adapter/parse.ts<br/>ADF & spoofing guards"]
+  P --> K["src/engine/index.ts<br/>Deterministic verify()"]
+  K --> PANEL["Jira Lozenge + Panel<br/>(frontend/)"]
+  K --> BYLINE["Confluence Policy Byline<br/>Blast radius + linter"]
+  K --> ROVO["Rovo Auditor + Skill<br/>4 deterministic actions"]
+  H -. unlinked / timeout .-> SEED[("seed/demo-data.json<br/>Recorded Run + reason")]
   SEED --> K
 ```
-
-### Research inspirations (toy-scale)
-Each row borrows one idea from a paper at toy scale. None of them reimplements the paper's system.
-
-| # | Inspired by | Mechanism in SignetGate | Code |
-| :--- | :--- | :--- | :--- |
-| 1 | Flume DIFC (Krohn et al., SOSP 2007) | Secrecy/integrity labels and `D+:`/`D-:` capabilities. Returns the missing capabilities and the people or groups who can grant them | `src/engine/index.ts` |
-| 2 | NetPlumber (Kazemian et al., NSDI 2013) | Clause evaluation with counterexample witnesses and shadowed-clause detection | `src/engine/index.ts` |
-| 3 | Honeywords (Juels & Rivest, CCS 2013) | Retired clauses act as honey-constraints; citing one trips the alarm | `src/engine/index.ts` |
-| 4 | Adapton (Hammer et al., PLDI 2014) | SHA-256 digest over the semantic clause tuples; a prose-only edit is an early cutoff, not stale | `src/engine/index.ts` |
-| 5 | Mélange (Elmqvist et al., CHI 2008) | Pleated fold puts each Confluence clause beside its Jira payload field | `frontend/src/components/MelangeFold.tsx` |
-| 6 | VSUP (Correll et al., CHI 2018) + Sketchy Rendering (Wood et al., InfoVis 2012) | 4-state OKLCH verdict palette; seeded Mulberry32 graphite strokes on stale and unendorsed items | `frontend/src/lib/sketchy.ts`, `frontend/src/components/SketchyFrame.tsx` |
-| 7 | Scented Widgets (Willett, Heer & Agrawala, InfoVis 2007) | Read-only counterfactual slider. Its track carries a micro-histogram of real `verify()` runs (height = clauses violated, colour = verdict) | `frontend/src/components/ScentedCounterfactual.tsx` |
 
 ## Verified Metrics
 | Metric | Value | Artifact Path | Regenerator Command |
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Kernel latency p50 / p95 (Node, seed scenarios) | 0.125 ms / 0.215 ms (recorded 2026-12-09; excludes the Jira/Confluence fetch) | `docs/assets/bench.json` | `npm run bench -- --check` (re-measures and prints fresh numbers) |
-| Live adapter parses real Jira/Confluence ADF, plain `key: value` lines, header-mapped clause tables and approval rules (latest decision per approver, no self-endorsed overrides) | 17/17 adapter tests | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
+| Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 57/57 across 6 test files (20/20 adapter tests) | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
 
-## Judge Setup (copy-paste, no admin steps)
-Install the app from the sharing link into Jira and Confluence. It requests read-only scopes: `read:jira-work`, `read:confluence-content.all`, `read:page:confluence`. The first time you open the panel, Forge may ask you to **Allow access**, because reads run as you.
+<details>
+<summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
 
-Then create the three policy pages and three issues below—or, on any unconfigured Jira issue, expand **Live setup template** inside SignetGate and click **Copy Confluence policy table** + **Copy Jira fields** (`field: value` lines work without building a Jira table, and `Escalation` / `Section` columns are optional in Confluence). In a **Holders** cell, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, just names who to escalate to. So @mention yourself where the table says `@approver`, and leave the override rows as plain text. Even if you @mention yourself in an override row, your `Approved` comment on an issue you reported never endorses a violation: a requester cannot sign off their own policy override. For each issue, open **•••/Apps → SignetGate** once to add the panel. On an issue with no linked policy yet, the panel shows the five Recorded Run reference scenarios and says what to add.
-
-**Note:** Issue labels only describe the request; they never grant anything. The `Release target` integrity tag and every escalation tag need an approver @mentioned in that capability's Holders row. Each person's latest `Approved` (or `Revoked` / `Rejected`) comment is their decision, so a STALE verdict clears once every approver's latest `Approved` is on the current policy version (or they post `Revoked`).
+In a **Capability | Holders** table, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, names who to escalate to without granting override authority—and a ticket reporter's `Approved` comment never endorses their own override. Each author's latest `Approved` / `Revoked` comment is their single decision.
 
 ### Policy page 1 — "Meridian Treasury — Wire Release SOP"
 | Clause | Field | Operator | Value | Escalation | Section |
@@ -78,22 +80,19 @@ Then create the three policy pages and three issues below—or, on any unconfigu
 
 ### Policy page 2 — "Northstar Air Customer Care — Bereavement Fare Policy"
 **Publish v1** with:
-
 | Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | B-2.1-r3 | refund_window_days | <= | 90 | — | 2-1-refund-window |
 | B-2.3 | refund_amount_usd | <= | $2,500 | — | 2-3-refund-cap |
 
-**Then edit to v2** so the clause table reads:
-
+**Then edit to v2** with:
 | Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | B-2.1 | refund_window_days | <= | 30 | care-policy-exception | 2-1-refund-window |
 | B-2.2 | retroactive | == | no | care-policy-exception | 2-2-retroactive-claims |
 | B-2.3 | refund_amount_usd | <= | $2,500 | — | 2-3-refund-cap |
 
-Both versions carry these two tables:
-
+Both versions include:
 | Capability | Holders |
 | :--- | :--- |
 | D+:care-refund-standard | @approver |
@@ -105,7 +104,7 @@ Both versions carry these two tables:
 | Integrity | int:care-refund-standard |
 
 ### Policy page 3 — "Halvorsen Group — Paid Time Off Policy"
-**Publish v1.** Above the tables, add an intro sentence with two typos: "…carried in to the next calender year."
+**Publish v1** with an intro sentence containing two typos (`"...carried in to the next calender year."`), then **publish v2** after Issue 3 is approved by fixing only those two typos (`"into"`, `"calendar"`).
 
 | Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -121,62 +120,65 @@ Both versions carry these two tables:
 | Secrecy | sec:employee-record |
 | Integrity | int:hr-pto-approval |
 
-**Publish v2** only after issue 3 is approved. In v2, fix just the typos ("into", "calendar").
+### Sample Jira Issues
+Link each policy page via **Link work item → Confluence page** (or paste the Confluence URL into the description), add the labels, paste the `key: value` block, and post `Approved`.
 
-### Issues (any Jira project)
-Each issue's description holds a `Field | Value` table and then a `Cites:` line. Link the policy page with Jira's **Link work item → Confluence page** picker. You can also paste the page URL into the description: a `/pages/<id>/…`, `/pages/edit-v2/<id>` or `/wiki/x/…` short link all work. Add the labels, then post the comment `Approved` (notes may follow after `.`, `,`, `—` or a new line; `Approved?` and `Approved for …` do not count).
+**Issue 1 — `Release Q4 interest payment wire — Ostrander Term Loan B`** (Link Policy 1 · Labels: `sec:treasury-confidential` `int:treasury-interest-release` `seed:FIN-408`)
+```text
+amount_usd: $12,000,000
+payment_type: interest
+currency: USD
+counterparty: Ostrander Term Loan B lender syndicate
+value_date: 2026-12-14
+Cites: T-4.2
+```
+Expected: **Verified** -> edit `T-4.2` to `$7,800,000` and refresh -> flips to **Blocked**.
 
-| Issue | Policy page | Cites | Labels | Expected verdict |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 · Release Q4 interest payment wire — Ostrander Term Loan B | 1 | `Cites: T-4.2` | `sec:treasury-confidential` `int:treasury-interest-release` `seed:FIN-408` | **VERIFIED**. Edit T-4.2 to `$7,800,000`, refresh, and it becomes **BLOCKED** |
-| 2 · Retroactive bereavement fare refund — booking NS7K2Q | 2 (v2) | `Cites: B-2.1-r3` | `sec:customer-pii` `int:care-refund-standard` `seed:SUP-219` | **BLOCKED**, Honeychecker tripped on `B-2.1-r3` |
-| 3 · Carry over 5 PTO days into 2027 | 3 | `Cites: P-3.4` | `sec:employee-record` `int:hr-pto-approval` `seed:HR-088` | **VERIFIED** with Adapton **Early Cutoff** (approved v1 → current v2) |
+**Issue 2 — `Retroactive bereavement fare refund — booking NS7K2Q`** (Link Policy 2 v2 · Labels: `sec:customer-pii` `int:care-refund-standard` `seed:SUP-219`)
+```text
+refund_window_days: 90
+retroactive: yes
+refund_amount_usd: $1,240
+Cites: B-2.1-r3
+```
+Expected: **Blocked** (retired rule `B-2.1-r3` cited).
 
-Issue 1 description:
+**Issue 3 — `Carry over 5 PTO days into 2027`** (Link Policy 3 v1, approve, then publish Policy 3 v2 · Labels: `sec:employee-record` `int:hr-pto-approval` `seed:HR-088`)
+```text
+carryover_days: 5
+tenure_years: 3
+Cites: P-3.4
+```
+Expected: **Verified** (typo-safe semantic digest unchanged).
 
-| Field | Value |
-| :--- | :--- |
-| amount_usd | $12,000,000 |
-| payment_type | interest |
-| currency | USD |
-| counterparty | Ostrander Term Loan B lender syndicate |
-| value_date | 2026-12-14 |
-
-Issue 2 description:
-
-| Field | Value |
-| :--- | :--- |
-| refund_window_days | 90 |
-| retroactive | yes |
-| refund_amount_usd | $1,240 |
-
-Issue 3 description:
-
-| Field | Value |
-| :--- | :--- |
-| carryover_days | 5 |
-| tenure_years | 3 |
-
-Then ask Rovo: *"@SignetGate Auditor Can this issue be released?"*
+</details>
 
 ## Run It Locally
-The repository is private during the build window, so the clone below needs read access until it is made public at submission.
+The repository is private during the build window until submission.
 ```bash
 git clone https://github.com/r-rai/codegeist-2026.git && cd codegeist-2026
 bash scripts/quickstart.sh          # npm ci, smoke tests, frontend build
-npm --prefix frontend run dev       # Demo Mode on localhost:5173 (Recorded Run only)
-npm run bench -- --check            # re-verifies 5/5 seed verdicts
+npm --prefix frontend run dev       # Local Demo Mode on localhost:5173 (Recorded Run)
+npm run bench -- --check            # Re-verifies 5/5 seed verdicts
 ```
-Deploy your own copy with `forge deploy -e development && forge install` (Jira and Confluence).
+Deploy your own copy with `forge deploy -e development && forge install` (both Jira and Confluence).
+
+## Architecture & Academic Foundations
+SignetGate's deterministic kernel and perceptual UI draw directly on peer-reviewed systems and HCI research:
+- **Flume DIFC** (Krohn et al., SOSP 2007): Secrecy/integrity label sets and `D+:`/`D-:` approver capabilities with separation-of-duties enforcement (`src/engine/index.ts`).
+- **NetPlumber** (Kazemian et al., NSDI 2013): Clause evaluation emitting concrete counterexample witnesses and shadowed-rule detection (`src/engine/index.ts`).
+- **Honeywords** (Juels & Rivest, CCS 2013): Retired policy clauses act as trap constraints that detect tickets citing superseded rules (`src/engine/index.ts`).
+- **Adapton** (Hammer et al., PLDI 2014): SHA-256 semantic digest over active `(id, field, op, value, escalation)` tuples so prose-only edits trigger early-cutoff (`src/engine/index.ts`).
+- **Mélange** (Elmqvist et al., CHI 2008), **VSUP** (Correll et al., CHI 2018), **Sketchy Rendering** (Wood et al., InfoVis 2012), and **Scented Widgets** (Willett et al., InfoVis 2007): Pleated side-by-side comparison, 4-state OKLCH palette, deterministic Mulberry32 strokes on unendorsed/stale cards, and a real-kernel counterfactual histogram slider (`frontend/src/components/`).
 
 ## AI Tools, Models, Sponsor APIs & Libraries Used
 | Name | Category | Role |
 | :--- | :--- | :--- |
-| None at runtime | Runtime AI model | The verifier is deterministic; product LLM spend is $0. Rovo's own Atlassian-hosted model only phrases the agent's reply around the action's verbatim summary |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`), Rovo agent/action | Sponsor platform | Issue panel, live Jira/Confluence reads, Rovo agent and action |
-| React + Vite | Open-source library | Issue panel UI and Demo Mode |
-| Vitest, vite-node | Open-source library | Smoke tests and bench regenerator |
+| None at runtime | Runtime AI model | The verifier is 100% deterministic; product LLM spend is $0. Rovo's Atlassian-hosted LLM invokes our deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp`) and formats their outputs |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads/writes, zero external egress (**Runs on Atlassian** eligible) |
+| React + Vite | Open-source library | Jira + Confluence Custom UI and local Demo Mode |
+| Vitest, vite-node | Open-source library | Smoke tests and benchmark regenerator |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |
-| Claude Code (Claude Opus & Sonnet) | AI coding agent | Planning, adapter/kernel work, review |
+| Claude Code (Claude Opus & Sonnet) | AI coding agent | Architecture planning, live adapter/kernel work, review |
 
-**Process & Manual Disclosures:** Built during the hackathon window on an agent harness (`scripts/`, hooks, templates) that was committed at kickoff and contains no product code. Hand edits to captured evidence are logged in [`docs/MANUAL-FIXES.md`](docs/MANUAL-FIXES.md). All organisations and people in the seed data and the policy templates are fictional.
+**Process & Manual Disclosures:** Built during the hackathon window on an agent harness (`scripts/`, hooks, templates) committed at kickoff with no product code. Hand edits to captured evidence are logged in [`docs/MANUAL-FIXES.md`](docs/MANUAL-FIXES.md). All organizations and people in seed data and templates are fictional.

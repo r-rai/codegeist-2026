@@ -1,46 +1,45 @@
 # SignetGate — Devpost Submission Copy
 
-**Forge Installation Link:** *[Insert Production Developer Console Sharing Link before final submit]*
-**Demo Video (YouTube):** *[Insert Public YouTube URL < 5:00 before final submit]*
+**Forge Installation Link:** Pending final Developer Console sharing URL (inserted before final Devpost submit)
+**Demo Video (YouTube):** Pending final public YouTube URL under 5:00 (inserted before final Devpost submit)
 **Category:** Apps for Business Teams · **Bonus Prize:** Best Agents (Rovo)
 
 ---
 
 ## Inspiration
-A $12 million interest wire in Jira looks green with an `Approved` comment twenty minutes after Treasury lowered the Confluence policy cap to $7.8 million. Approvals in Jira are static text, so nobody notices when the governing policy shifts underneath them. **SignetGate** verifies Jira approvals live against their linked Confluence policy page and revision history inside the Jira sidebar and Atlassian Rovo before money or data moves.
+A $12 million interest wire in Jira still carries a green `Approved` comment even though Treasury tightened the Confluence ceiling to $7.8 million twenty minutes ago. Jira approvals are static text, so teams routinely release wires, refunds, and exceptions after the governing policy has already changed underneath them. **SignetGate** enforces live, deterministic verification across both Jira and Confluence—and inside Atlassian Rovo—before money or sensitive data moves.
 
 ---
 
 ## What It Does
-- **Before:** Approvals are static Jira comments. Teams rubber-stamp releases even after Confluence limits tighten, cited rules are retired, or required override leads never signed.
-- **After:** SignetGate checks the Jira ticket against the live Confluence policy in under 1 millisecond, displays side-by-side policy deltas, lets leads preview safe thresholds, and drafts an escalation brief naming who can approve.
+SignetGate eliminates three silent approval failures for Finance, Support, Legal, and HR teams:
+1. **Silent Policy Tightening:** Whenever a Confluence threshold changes, SignetGate flags affected Jira tickets (`Policy Gate` lozenge in Jira Details + `Blocked` / `Stale` side-by-side comparison) and routes overrides to the authorized committee.
+2. **Obsolete-Rule Citations:** Clauses removed from earlier Confluence versions act as automatic traps, blocking requests that still cite superseded policy rules.
+3. **Zero False Alarms on Typos:** Semantic SHA-256 hashing over active policy rules keeps existing approvals **Verified** when authors only fix prose or typos.
+
+And on the Confluence side, **`SignetGate Policy`** sits right in the page byline—warning policy authors about shadowed rules, missing approver groups, and the **live Jira blast radius** before bad changes go unnoticed.
 
 ---
 
 ## How We Built It
-SignetGate runs a pure, zero-dependency TypeScript verification kernel inside Atlassian Forge (`nodejs22.x`) using `api.asUser()` with no external network egress (`permissions.external.fetch` omitted). It hydrates Jira issue fields (supporting both `Field | Value` tables and `key: value` lines), remote or description Confluence links, and Confluence page version history within a `10s` deadline. Across our benchmark suite, it reproduces `5/5` scenarios at `0.125 ms` p50 / `0.215 ms` p95 kernel latency (`docs/assets/bench.json`) with `$0` product LLM spend.
+SignetGate runs a pure, zero-dependency TypeScript verification kernel inside Atlassian Forge (`nodejs22.x`) using `api.asUser()` and Forge KVS (`@forge/kvs`) with **zero external network egress** (`permissions.external.fetch` omitted — **Runs on Atlassian** eligible).
 
-The UI is built **sidebar-first** for Jira's narrow issue panel (`~360px` up to `1440x900` desktop) using Atlassian's neutral palette and high-contrast semantic verdict cards. Primary cards lead with plain-language verdicts, side-by-side rule deltas, a read-only **What-if simulator**, and a collapsible **Technical proof** drawer for SHA-256 policy digests.
-
----
-
-## What Makes It Different
-SignetGate treats Confluence policy revisions as verifiable contracts rather than text blobs for an LLM to guess at:
-- **Semantic Policy Digests:** Hashes only active rule tuples `(id, field, op, value)` so Confluence typo fixes stay valid instead of triggering false-stale alerts.
-- **Retired-Rule Traps:** Clauses removed from earlier Confluence versions become trap constraints that flag tickets citing obsolete policies.
-- **Authority & Capability Endorsement:** Distinguishes plain-text escalation committees from `@mention` sign-offs so only authorized approvers endorse rule overrides.
-
-Finance, HR, and Support teams already live in Jira and Confluence, so SignetGate catches policy-breaking wires and unauthorized refunds before release without external databases or third-party SaaS dependencies.
+- **Native + Forgiving Hydration:** Reads Jira custom fields (`customfield_*` mapped via `names`), clause-referenced Jira fields, `Field | Value` tables or `key: value` lines, `Cites:` tokens, plain secrecy labels, and each author's latest `Approved` / `Revoked` comment (with blockquote and negation spoofing guards) against full Confluence page version history within a shared `10s` deadline.
+- **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `0.125 ms` p50 / `0.215 ms` p95 deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `57/57` smoke and contract checks.
+- **Closed-Loop Governance:** Leads can preview safe limits in the **What-if simulator**, copy an executive escalation memo, or post a SHA-256 **Audit Stamp** directly as a Jira comment.
 
 ---
 
 ## Best Agents Bonus (Rovo)
-The same deterministic kernel powers both the Jira issue panel and the **`SignetGate Auditor` Rovo agent** (`rovo:agent` + `rovo:action` `verify-approval`). Users can ask Rovo to triage multiple Jira issues at once and draft escalation briefs grounded verbatim in the kernel's policy proof.
+**`SignetGate Auditor`** (`rovo:agent` + reusable `rovo:skill` `signet-policy-audit`) turns Rovo into a deterministic compliance co-pilot backed by **4 composable actions**:
+1. **`verify-approval` (`GET`)**: Live-checks any Jira/JSM issue against its linked Confluence policy and names missing overrides or retired rules.
+2. **`simulate-what-if` (`GET`)**: Deterministically computes the exact max safe numeric boundary (or tests a proposed value) so Rovo never hallucinates policy math.
+3. **`audit-policy-impact` (`GET`)**: Triages an entire Jira project queue (`"Audit project FIN"`) or inspects a Confluence policy's semantic diff and live Jira blast radius.
+4. **`post-audit-stamp` (`CREATE`)**: Re-verifies live and, after the user clicks Rovo's native **Confirm** button, stamps a structured SHA-256 audit decision directly onto the Jira ticket.
 
 ---
 
-## Judge 60-Second Setup Instructions
-1. Install SignetGate into Jira and Confluence using the Forge installation link above and, the first time you open the SignetGate panel, accept the **Allow access** prompt if Jira shows one.
-2. On an unconfigured issue, SignetGate opens in **Recorded Run** mode with a **Live setup template** card: click **Copy Confluence policy table** to paste a sample policy into Confluence, then click **Copy Jira fields** to paste `key: value` fields and your Confluence page URL into the Jira issue.
-3. Post the comment `Approved` and click **Refresh** in SignetGate to see live Atlassian verification immediately.
-4. For Rovo triage, open **Ask Rovo → SignetGate Auditor** and ask: *"Can this issue be released?"*
+## Judge 20-Second Setup Instructions (Zero Admin Config)
+1. Install SignetGate into Jira and Confluence using the Forge installation link above and accept the **Allow access** prompt on first panel load.
+2. Open any Jira issue (**••• / Apps → SignetGate**). Unlinked issues open the **20s live setup** card: click **Create & link live policy (20s)** (or search & link an existing Confluence page).
+3. Comment `Approved` on the ticket and click **Refresh** to see live **Blocked** verification (`+$4.2M` overage), inspect **SignetGate Policy** in the linked Confluence page byline, or ask **Rovo → SignetGate Auditor**: *"What is the max safe value on this issue without an override?"*

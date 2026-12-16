@@ -1,5 +1,5 @@
-// Pure text rendering of a VerificationReport for the Rovo action (tested in tests/smoke/engine.test.ts).
-import type { VerificationReport } from './engine/contracts';
+// Pure text & ADF rendering of a VerificationReport for Rovo actions, clipboard brief, and Jira audit stamps.
+import type { Scalar, VerificationReport } from './engine/contracts';
 
 /** Fallback reason when the viewer cannot read the linked policy page (Confluence 403/404). */
 export const NO_PAGE_ACCESS = "you can't open the linked Confluence policy page";
@@ -9,6 +9,25 @@ export interface SummaryContext {
   policyTitle: string;
   requestedKey?: string;
   fallbackReason?: string;
+}
+
+const UPPER_ACRONYMS = new Set(['cfo', 'dpo', 'hr', 'eu', 'pto', 'sop', 'pii']);
+
+export function formatGroupDisplay(name: string): string {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(name)) return name;
+  return name
+    .split('-')
+    .map((word) => (UPPER_ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
+    .join(' ');
+}
+
+function fmtValue(field: string, value: Scalar | null): string {
+  if (value === null) return 'missing';
+  if (typeof value === 'number') {
+    const formatted = value.toLocaleString('en-US');
+    return /_usd$/i.test(field) ? `$${formatted}` : formatted;
+  }
+  return value;
 }
 
 export function formatActionSummary(ctx: SummaryContext, report: VerificationReport): string {
@@ -40,15 +59,17 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     lines.push(`Missing Capabilities: ${missingCaps.join(', ')}`);
   }
   if (report.difcProof.eligibleGroups.length > 0) {
-    lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.join(', ')}`);
+    lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
   }
   if (report.honeyReport.tripped) {
     lines.push(`Honeychecker Retired Clauses Cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
   }
   if (report.stalenessProof.stale) {
-    lines.push(
-      `Stale Policy: approved on v${report.stalenessProof.approvedVersion}, current is v${report.stalenessProof.currentVersion}`,
-    );
+    const fromVer =
+      report.stalenessProof.approvedVersion > 0
+        ? `approved on v${report.stalenessProof.approvedVersion}`
+        : 'approved before loaded policy history';
+    lines.push(`Stale Policy: ${fromVer}, current is v${report.stalenessProof.currentVersion}`);
   } else if (report.stalenessProof.earlyCutoff) {
     lines.push(
       `Adapton Early-Cutoff: v${report.stalenessProof.approvedVersion} -> v${report.stalenessProof.currentVersion} digest unchanged`,
@@ -67,27 +88,113 @@ export function clauseLink(policyPageUrl: string, clauseId: string): string {
 }
 
 /**
- * Bonus 4: copy-paste Escalation & Audit Proof Brief (panel "Copy Escalation Brief", read-only).
- * The action summary plus the Adapton digests and clause jump links.
+ * Executive-ready escalation memo for Slack, email, or Jira comments (no internal compiler jargon).
  */
 export function formatEscalationBrief(
   ctx: SummaryContext & { policyPageUrl?: string },
   report: VerificationReport,
 ): string {
   const s = report.stalenessProof;
+  const sourceLabel = report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian';
   const lines = [
-    `SignetGate Escalation & Audit Proof Brief — ${report.key}`,
-    formatActionSummary(ctx, report),
-    `Adapton digests (SHA-256): approved v${s.approvedVersion} ${s.approvedDigest || 'n/a'} | current v${s.currentVersion} ${s.currentDigest || 'n/a'}`,
-    `Honeychecker: ${report.honeyReport.tripped ? `TRIPPED (${report.honeyReport.retiredClauseIds.join(', ')})` : 'clear'}`,
+    `SignetGate Escalation — ${report.key}: ${ctx.title} (${report.verdict.toUpperCase()})`,
+    `Policy: ${ctx.policyTitle} (v${s.currentVersion}) · Source: ${sourceLabel}`,
   ];
-  if (ctx.policyPageUrl) {
+  if (report.policyDiffProof.witnesses.length > 0) {
     for (const w of report.policyDiffProof.witnesses) {
-      lines.push(`${w.clauseId}: ${clauseLink(ctx.policyPageUrl, w.clauseId)}`);
+      const link = ctx.policyPageUrl ? ` (${clauseLink(ctx.policyPageUrl, w.clauseId)})` : '';
+      lines.push(
+        `- Rule broken (${w.clauseId}): ${w.field} is ${fmtValue(w.field, w.actual)} vs policy ${w.op} ${fmtValue(w.field, w.expected)}${link}`,
+      );
     }
   }
-  if (report.difcProof.eligibleGroups.length > 0) {
-    lines.push(`Next step: request endorsement from ${report.difcProof.eligibleGroups.join(', ')}.`);
+  if (report.honeyReport.tripped) {
+    lines.push(`- Retired policy rule cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
   }
+  if (s.stale) {
+    const signedLabel = s.approvedVersion > 0 ? `Policy v${s.approvedVersion}` : 'an earlier policy version';
+    lines.push(`- Why sign-off is stale: approved on ${signedLabel}; policy rules changed in v${s.currentVersion}.`);
+  }
+  if (report.difcProof.eligibleGroups.length > 0) {
+    lines.push(
+      `Next step: request override sign-off from ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}.`,
+    );
+  }
+  lines.push(
+    `Audit proof: SHA-256 v${s.approvedVersion}:${s.approvedDigest.slice(0, 12) || 'n/a'} -> v${s.currentVersion}:${s.currentDigest.slice(0, 12) || 'n/a'}`,
+  );
   return lines.join('\n');
+}
+
+/** Structured Jira ADF comment body for deterministic Rovo / panel audit stamps. */
+export function formatAuditStampAdf(
+  ctx: SummaryContext & { policyPageUrl?: string },
+  report: VerificationReport,
+  note?: string,
+) {
+  const s = report.stalenessProof;
+  const bullets: string[] = [];
+  for (const w of report.policyDiffProof.witnesses) {
+    bullets.push(
+      `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (policy requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'needs override'})`,
+    );
+  }
+  if (report.honeyReport.tripped) {
+    bullets.push(`Retired rule cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
+  }
+  if (s.stale) {
+    bullets.push(
+      s.approvedVersion > 0
+        ? `Stale sign-off: approved on Policy v${s.approvedVersion}, current Policy v${s.currentVersion}`
+        : `Stale sign-off: approved before loaded policy history, current Policy v${s.currentVersion}`,
+    );
+  } else if (s.earlyCutoff) {
+    bullets.push(`Typo-safe re-check: Policy v${s.approvedVersion} -> v${s.currentVersion} prose edit only (rules unchanged)`);
+  }
+  if (report.difcProof.eligibleGroups.length > 0) {
+    bullets.push(`Override sign-off required from: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
+  }
+  if (note && note.trim()) {
+    bullets.push(`Note: ${note.trim()}`);
+  }
+
+  const content: Record<string, unknown>[] = [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: `SignetGate Audit Stamp — ${report.verdict.toUpperCase()}`, marks: [{ type: 'strong' }] },
+        { type: 'text', text: ` · ${ctx.policyTitle} (v${s.currentVersion})` },
+      ],
+    },
+  ];
+  if (bullets.length > 0) {
+    content.push({
+      type: 'bulletList',
+      content: bullets.map((b) => ({
+        type: 'listItem',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: b }] }],
+      })),
+    });
+  }
+  const proofNodes: Record<string, unknown>[] = [
+    {
+      type: 'text',
+      text: `Deterministic SHA-256 digest: ${s.currentDigest.slice(0, 12) || 'n/a'} · $0 LLM`,
+    },
+  ];
+  if (ctx.policyPageUrl) {
+    proofNodes.push({ type: 'text', text: ' · ' });
+    proofNodes.push({
+      type: 'text',
+      text: 'View policy',
+      marks: [{ type: 'link', attrs: { href: ctx.policyPageUrl } }],
+    });
+  }
+  content.push({ type: 'paragraph', content: proofNodes });
+
+  return {
+    type: 'doc',
+    version: 1,
+    content,
+  };
 }

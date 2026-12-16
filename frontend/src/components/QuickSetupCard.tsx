@@ -19,19 +19,42 @@ payment_type: interest
 currency: USD
 Cites: T-4.2`;
 
+export interface PolicySearchHit {
+  id: string;
+  title: string;
+  url: string;
+}
+
 interface QuickSetupCardProps {
   requestedKey?: string;
   fallbackReason?: string;
   defaultOpen?: boolean;
+  isForgeMode?: boolean;
+  onCreateLivePolicy?: () => Promise<void>;
+  onSearchPolicies?: (query: string) => Promise<PolicySearchHit[]>;
+  onLinkExistingPolicy?: (hit: PolicySearchHit) => Promise<void>;
 }
 
 /**
- * <60s Fresh-Judge Onboarding helper: copies ready-to-paste Confluence policy tables
- * and plain key:value Jira issue fields so any judge testing on a blank site sees live
- * verification in under a minute.
+ * 20-second Fresh-Judge Onboarding Launchpad: supports 1-click live policy creation & linking,
+ * CQL search for existing policies, dedicated consent/access guidance, and copy-paste fallback.
  */
-export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = false }: QuickSetupCardProps) {
+export function QuickSetupCard({
+  requestedKey,
+  fallbackReason,
+  defaultOpen = false,
+  isForgeMode = false,
+  onCreateLivePolicy,
+  onSearchPolicies,
+  onLinkExistingPolicy,
+}: QuickSetupCardProps) {
   const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<PolicySearchHit[] | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -39,6 +62,9 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
       if (timerRef.current !== null) clearTimeout(timerRef.current);
     };
   }, []);
+
+  const isConsentError = Boolean(fallbackReason && /authenticat|consent|allow access/i.test(fallbackReason));
+  const isNoAccessError = Boolean(fallbackReason?.startsWith(NO_PAGE_ACCESS));
 
   async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
     const ok = await copyTextSafely(text, html);
@@ -51,46 +77,174 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
     }, 1800);
   }
 
+  async function handleCreate() {
+    if (!onCreateLivePolicy) return;
+    setCreating(true);
+    setActionError(null);
+    try {
+      await onCreateLivePolicy();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onSearchPolicies) return;
+    setSearching(true);
+    setActionError(null);
+    try {
+      const res = await onSearchPolicies(query);
+      setHits(res);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function handlePick(hit: PolicySearchHit) {
+    if (!onLinkExistingPolicy) return;
+    setLinkingId(hit.id);
+    setActionError(null);
+    try {
+      await onLinkExistingPolicy(hit);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLinkingId(null);
+    }
+  }
+
   return (
     <details className="sg-setup-card" open={defaultOpen}>
       <summary className="sg-setup-summary">
         <span>
-          {requestedKey
-            ? `Live check unavailable for ${requestedKey} — showing Recorded Run`
-            : 'Live setup template'}
+          {isConsentError
+            ? 'One-time Jira & Confluence permission needed'
+            : isNoAccessError
+              ? `Policy page restricted for ${requestedKey ?? 'this ticket'}`
+              : requestedKey
+                ? `Link a policy to verify ${requestedKey} live`
+                : 'Live setup template'}
         </span>
-        <span className="sg-setup-cta">Test live in &lt;60s</span>
+        <span className="sg-setup-cta">
+          {isConsentError ? 'Allow access' : isForgeMode ? '20s live setup' : 'Test live in <60s'}
+        </span>
       </summary>
       <div className="sg-setup-body">
-        {fallbackReason && (
-          <p className="sg-setup-reason">Reason: {fallbackReason}</p>
-        )}
-        <ol className="sg-setup-steps">
-          {fallbackReason?.startsWith(NO_PAGE_ACCESS) ? (
-            <li>Ask the page owner for view access, or link a policy page you can open, then click <strong>Refresh</strong>.</li>
-          ) : (
-            <>
+        {fallbackReason && <p className="sg-setup-reason">{fallbackReason}</p>}
+        {actionError && <p className="sg-setup-reason">{actionError}</p>}
+
+        {isConsentError ? (
+          <ol className="sg-setup-steps">
+            <li>Reload this Jira issue once and click <strong>Allow access</strong> on the Forge consent prompt.</li>
+            <li>Then click <strong>Refresh</strong> above to verify against your live Confluence policy.</li>
+          </ol>
+        ) : isNoAccessError ? (
+          <ol className="sg-setup-steps">
+            <li>Ask the Confluence page owner for view access, or link another policy you can open below, then click <strong>Refresh</strong>.</li>
+          </ol>
+        ) : isForgeMode && onCreateLivePolicy ? (
+          <>
+            <p className="sg-muted" style={{ marginBottom: 8 }}>
+              Creates a sample Confluence policy page, links it to {requestedKey ?? 'this issue'}, and runs live verification right away.
+            </p>
+            <div className="sg-setup-actions">
+              <button
+                type="button"
+                className="sg-btn sg-btn-primary"
+                onClick={() => void handleCreate()}
+                disabled={creating || linkingId !== null}
+              >
+                {creating ? 'Creating & linking policy…' : 'Create & link live policy (20s)'}
+              </button>
+            </div>
+
+            {onSearchPolicies && (
+              <form className="sg-policy-search" onSubmit={(e) => void handleSearch(e)}>
+                <input
+                  type="text"
+                  className="sg-input"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Or search existing Confluence policy…"
+                  aria-label="Search Confluence policy pages"
+                />
+                <button type="submit" className="sg-btn sg-btn-secondary sg-btn-compact" disabled={searching}>
+                  {searching ? 'Searching…' : 'Find'}
+                </button>
+              </form>
+            )}
+
+            {hits && (
+              <ul className="sg-policy-hits">
+                {hits.length === 0 ? (
+                  <li className="sg-muted">No matching Confluence pages found.</li>
+                ) : (
+                  hits.map((h) => (
+                    <li key={h.id}>
+                      <button
+                        type="button"
+                        className="sg-policy-hit-btn"
+                        disabled={linkingId !== null || creating}
+                        onClick={() => void handlePick(h)}
+                      >
+                        <span>{h.title}</span>
+                        <span className="sg-setup-cta">{linkingId === h.id ? 'Linking…' : 'Link'}</span>
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            )}
+
+            <details className="sg-manual-copy">
+              <summary className="sg-muted">Or copy manual templates</summary>
+              <div className="sg-setup-actions" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="sg-btn sg-btn-secondary"
+                  onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
+                >
+                  {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
+                </button>
+                <button
+                  type="button"
+                  className="sg-btn sg-btn-secondary"
+                  onClick={() => void handleCopy('fields', JIRA_FIELDS_TEMPLATE)}
+                >
+                  {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
+                </button>
+              </div>
+            </details>
+          </>
+        ) : (
+          <>
+            <ol className="sg-setup-steps">
               <li>Paste the sample table into any Confluence page and publish.</li>
               <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code>, and click <strong>Refresh</strong>.</li>
-            </>
-          )}
-        </ol>
-        <div className="sg-setup-actions">
-          <button
-            type="button"
-            className="sg-btn sg-btn-secondary"
-            onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
-          >
-            {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
-          </button>
-          <button
-            type="button"
-            className="sg-btn sg-btn-secondary"
-            onClick={() => void handleCopy('fields', JIRA_FIELDS_TEMPLATE)}
-          >
-            {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
-          </button>
-        </div>
+            </ol>
+            <div className="sg-setup-actions">
+              <button
+                type="button"
+                className="sg-btn sg-btn-secondary"
+                onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
+              >
+                {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
+              </button>
+              <button
+                type="button"
+                className="sg-btn sg-btn-secondary"
+                onClick={() => void handleCopy('fields', JIRA_FIELDS_TEMPLATE)}
+              >
+                {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </details>
   );
