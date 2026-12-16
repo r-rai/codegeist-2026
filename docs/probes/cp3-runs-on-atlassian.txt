@@ -1,0 +1,2 @@
+# forge eligibility -e production --non-interactive (2026-12-16, Claude)
+The version of your app [3.0.0] that's deployed to [production] is eligible for the Runs on Atlassian program.

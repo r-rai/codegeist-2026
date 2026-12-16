@@ -131,7 +131,7 @@ export function QuickSetupCard({
                 : 'Live setup template'}
         </span>
         <span className="sg-setup-cta">
-          {isConsentError ? 'Allow access' : isForgeMode ? '20s live setup' : 'Test live in <60s'}
+          {isConsentError ? 'Allow access' : isForgeMode ? 'Live setup' : 'Test live in <60s'}
         </span>
       </summary>
       <div className="sg-setup-body">
@@ -159,7 +159,7 @@ export function QuickSetupCard({
                 onClick={() => void handleCreate()}
                 disabled={creating || linkingId !== null}
               >
-                {creating ? 'Creating & linking policy…' : 'Create & link live policy (20s)'}
+                {creating ? 'Creating & linking policy…' : 'Create & link live policy'}
               </button>
             </div>
 

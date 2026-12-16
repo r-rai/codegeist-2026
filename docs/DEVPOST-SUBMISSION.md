@@ -22,7 +22,7 @@ And on the Confluence side, **`SignetGate Policy`** sits right in the page bylin
 ---
 
 ## How We Built It
-SignetGate runs a pure, zero-dependency TypeScript verification kernel inside Atlassian Forge (`nodejs22.x`) using `api.asUser()` and Forge KVS (`@forge/kvs`) with **zero external network egress** (`permissions.external.fetch` omitted — **Runs on Atlassian** eligible).
+SignetGate runs a pure, zero-dependency TypeScript verification kernel inside Atlassian Forge (`nodejs22.x`) using `api.asUser()` and Forge KVS (`@forge/kvs`) with **zero external network egress** (`permissions.external.fetch` omitted; `forge eligibility` reports production v3.0.0 eligible for **Runs on Atlassian**, see `docs/probes/cp3-runs-on-atlassian.txt`).
 
 - **Native + Forgiving Hydration:** Reads Jira custom fields (`customfield_*` mapped via `names`), clause-referenced Jira fields, `Field | Value` tables or `key: value` lines, `Cites:` tokens, plain secrecy labels, and each author's latest `Approved` / `Revoked` comment (with blockquote and negation spoofing guards) against full Confluence page version history within a shared `10s` deadline.
 - **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `0.125 ms` p50 / `0.215 ms` p95 deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `57/57` smoke and contract checks.
@@ -39,7 +39,27 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 
 ---
 
-## Judge 20-Second Setup Instructions (Zero Admin Config)
-1. Install SignetGate into Jira and Confluence using the Forge installation link above and accept the **Allow access** prompt on first panel load.
-2. Open any Jira issue (**••• / Apps → SignetGate**). Unlinked issues open the **20s live setup** card: click **Create & link live policy (20s)** (or search & link an existing Confluence page).
-3. Comment `Approved` on the ticket and click **Refresh** to see live **Blocked** verification (`+$4.2M` overage), inspect **SignetGate Policy** in the linked Confluence page byline, or ask **Rovo → SignetGate Auditor**: *"What is the max safe value on this issue without an override?"*
+## How It Meets the Technology Requirement
+- **Built on Forge** (`nodejs22.x`), with Custom UI resources and no external backend.
+- **Jira:** `jira:issuePanel`, a `jira:issueContext` status lozenge, and live `asUser()` reads of fields, comments and remote links.
+- **Confluence:** a `confluence:contentBylineItem`, page version history, and a create-and-link policy page.
+- **Rovo:** the `SignetGate Auditor` agent, the `signet-policy-audit` skill, and 4 actions backed by the deterministic kernel.
+
+---
+
+## Judge Setup Instructions (Zero Admin Config)
+1. Install SignetGate into Jira and Confluence using the Forge installation link above, then accept the **Allow access** prompt the first time the panel loads.
+2. Open any Jira issue (**••• / Apps → SignetGate**). An unlinked issue shows the setup card. Click **Create & link live policy**, or search for and link an existing Confluence page.
+3. Comment `Approved` and click **Refresh**. The result is **Blocked**, `$4.2M` over the ceiling.
+4. In the linked Confluence page, raise `T-4.2` to `$15,000,000` and publish. Jira now shows **Stale**: the old sign-off predates the rule change.
+5. Comment `Approved` again. The result is **Verified**. Ask **Rovo → SignetGate Auditor**: *"What is the max safe amount on this issue without an override?"*
+
+---
+
+## Challenges
+- Policy versions come from Confluence history, but Jira comments carry no policy version. SignetGate pins each approval to the page version that was live when the comment was posted.
+- A judge's site has none of our seeded issues, so the first-run path had to create its own policy page and sample data instead of assuming `FIN-1` exists.
+
+## What's Next
+- Jira workflow validator mode, so a **Blocked** verdict can stop the transition rather than only flag it.
+- Policy templates for refunds and access exceptions alongside the treasury SOP.

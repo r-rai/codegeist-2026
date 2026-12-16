@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test:smoke": "vitest run tests/smoke --exclude '.claude/**'",
-    "bench": "vite-node scripts/app/bench.ts --"
+    "bench": "vite-node scripts/app/bench.ts --",
+    "test:report": "vitest run tests/smoke --exclude '.claude/**' --reporter=json --outputFile=docs/assets/smoke-report.json && node -e \"const f='docs/assets/smoke-report.json',fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').split(process.cwd()+'/').join(''))\""
   },
   "dependencies": {
     "@forge/api": "^8.6.0",

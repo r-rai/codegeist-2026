@@ -63,7 +63,7 @@ modules:
       conversationStarters:
         - Can this issue be released?
         - What is the max safe value on this issue without an override?
-        - Audit all open issues in project FIN for policy violations
+        - Audit the open issues in this project for policy violations
         - Post a SignetGate audit stamp on this issue
       actions:
         - verify-approval

@@ -1,30 +1,37 @@
 # SignetGate
 
-SignetGate is a two-way policy gate for Jira and Confluence, backed by a deterministic Rovo auditor. Before a financial wire, customer refund, or HR exception moves forward, it verifies Jira approvals and payloads against the governing Confluence policy and its full revision history. Everything runs inside Atlassian Forge with zero external egress (**Runs on Atlassian** eligible) and **$0.00 product LLM spend**.
+**When Treasury lowers a wire cap in Confluence, every Jira approval that relied on the old cap goes red that minute. If someone only fixes a typo, nothing changes.**
 
-**Judged surfaces:**
-- **Jira Details Lozenge (`jira:issueContext`)**: Always-visible `Verified` / `Blocked` / `Stale` / `Unverified` status badge right in the issue sidebar.
-- **Jira Issue Panel (`jira:issuePanel`)**: Side-by-side policy vs. ticket comparison, native Jira custom field hydration, interactive **What-if simulator**, executive **Copy escalation brief**, and one-click **Post audit receipt**.
-- **Confluence Policy Byline (`confluence:contentBylineItem`)**: Live Jira blast-radius inspector, shadowed-rule linter, and semantic vs. typo diff right under the Confluence page title.
-- **Rovo Agent + Skill (`SignetGate Auditor`)**: 4 deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp` with native Rovo Confirm) plus reusable `rovo:skill`.
+SignetGate is for finance controllers, support leads, and HR ops teams who release money or data on a Jira `Approved` comment. It checks each approval against the governing Confluence policy and that policy's full revision history, deterministically, inside Atlassian Forge. There is no external egress ([Runs on Atlassian eligible](docs/probes/cp3-runs-on-atlassian.txt), `production` v3.0.0) and the product spends $0 on LLMs.
 
-**Offline Demo Mode:** `npm --prefix frontend run dev`, then open `http://localhost:5173` (replays 5 seeded scenarios, clearly badged **Recorded Run**).
+**Install:** use the Forge installation link on the Devpost page (Jira + Confluence) · **Video:** linked on the Devpost page · **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `http://localhost:5173` (5 seeded scenarios, badged **Recorded Run**).
+
+## Judge Quickstart (no admin setup, works on a fresh site)
+The app asks for read/write access to Jira and Confluence plus Forge storage. It makes no external network calls.
+
+1. **Allow access once:** open any Jira issue, then **••• / Apps → SignetGate**, and accept **Allow access** if prompted. The issue's Details sidebar shows a **Policy Gate: Setup** lozenge.
+2. **Create a live policy in one click:** on the unlinked issue, click **Create & link live policy** (or search for and link an existing Confluence page). SignetGate creates a Confluence SOP page with a rule table, links it to the issue, and adds a sample wire amount if the issue has none. Verification then runs live.
+3. **Watch an approval go stale:**
+   - Comment `Approved`, then click **Refresh**. The result is **Blocked**: `$12,000,000` against a `$7,800,000` ceiling, with **Treasury Principal Committee** named as the escalation.
+   - Open the clause link. In Confluence, **SignetGate Policy** in the page byline lists the Jira issues this page governs.
+   - Raise `T-4.2` to `$15,000,000` and publish, then refresh Jira. The result is now **Stale**: the numbers pass, but the sign-off predates the rule change.
+   - Comment `Approved` again. The result is **Verified**.
+   - Fix a typo in the page's prose and publish. The result stays **Verified**, because the rules didn't change.
+4. **Ask Rovo:** open **Ask Rovo → SignetGate Auditor** and try:
+   - *"Can this issue be released?"*, run from the issue you just linked
+   - *"What is the max safe amount on this issue without an override?"*
+   - *"Audit the open issues in this project for policy violations"*
+   - *"Post a SignetGate audit stamp on this issue"*. Rovo shows its native **Confirm** dialog before anything is written to Jira.
 
 | Sidebar verdict (`360×844`, Recorded Run `FIN-408`) | Desktop workspace (`1440×900`, Recorded Run `FIN-408`) | Rovo Auditor (`Live Atlassian`, `FIN-1`) |
 | :---: | :---: | :---: |
 | ![SignetGate 360px Jira sidebar](docs/assets/redesign-sidebar-360x844.png) | ![SignetGate 1440px workspace](docs/assets/redesign-desktop-1440x900.png) | ![Rovo SignetGate Auditor live check](docs/assets/cp2-rovo-live.png) |
 
-## 20-Second Judge Quickstart (No Admin Setup)
-Install SignetGate into Jira and Confluence from the Forge installation link (read/write Jira & Confluence scopes + Forge KVS storage; zero external network egress).
-
-1. **Allow access once:** Open any Jira issue, open **••• / Apps → SignetGate**, and accept the **Allow access** consent prompt if prompted.
-2. **One-click live setup:** On an unlinked issue, SignetGate opens the **20s live setup** launchpad. Click **Create & link live policy (20s)** (or search & link any existing Confluence page). SignetGate creates a Confluence SOP page, attaches it to your Jira issue, seeds sample fields if the ticket is blank, and runs live verification immediately.
-3. **Flip a rule live:** Post the comment `Approved`, refresh SignetGate to see **Blocked** (`$12,000,000` vs `$7,800,000` ceiling, with **Treasury Principal Committee** escalation), click the clause link to open Confluence (`SignetGate Policy` in the page byline shows linked Jira impact), raise `T-4.2` to `$15,000,000`, publish, and refresh Jira to watch the ticket flip to **Verified**.
-4. **Ask Rovo:** Open **Ask Rovo → SignetGate Auditor** and try:
-   - *"Can FIN-1 be released?"*
-   - *"What is the max safe value on FIN-1 without an override?"*
-   - *"Audit all open issues in project FIN for policy violations"*
-   - *"Post a SignetGate audit stamp on FIN-1"* (triggers native Rovo **Confirm** dialog before writing to Jira).
+**Where it shows up:**
+- **Jira Details lozenge (`jira:issueContext`):** a `Verified` / `Blocked` / `Stale` / `Unverified` badge that is always visible.
+- **Jira issue panel (`jira:issuePanel`):** the policy rule beside the ticket value, a What-if simulator, a copyable escalation brief, and **Post audit receipt**.
+- **Confluence policy byline (`confluence:contentBylineItem`):** the Jira issues this page governs, a shadowed-rule linter, and a rule-change vs. typo diff.
+- **Rovo agent + skill (`SignetGate Auditor`):** 4 deterministic actions: `verify-approval`, `simulate-what-if`, `audit-policy-impact`, and `post-audit-stamp`, which requires Rovo Confirm.
 
 ## The Problem
 Approvals in Jira are static comments. When Finance tightens a wire cap in Confluence, Support retires a legacy refund rule, or HR fixes a typo in a PTO policy, old Jira `Approved` comments sit untouched. Teams either ship out-of-policy releases or drown in false alarms whenever prose changes.
@@ -54,7 +61,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 57/57 across 6 test files (20/20 adapter tests) | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 57/57 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
@@ -169,13 +176,13 @@ SignetGate's deterministic kernel and perceptual UI draw directly on peer-review
 - **NetPlumber** (Kazemian et al., NSDI 2013): Clause evaluation emitting concrete counterexample witnesses and shadowed-rule detection (`src/engine/index.ts`).
 - **Honeywords** (Juels & Rivest, CCS 2013): Retired policy clauses act as trap constraints that detect tickets citing superseded rules (`src/engine/index.ts`).
 - **Adapton** (Hammer et al., PLDI 2014): SHA-256 semantic digest over active `(id, field, op, value, escalation)` tuples so prose-only edits trigger early-cutoff (`src/engine/index.ts`).
-- **Mélange** (Elmqvist et al., CHI 2008), **VSUP** (Correll et al., CHI 2018), **Sketchy Rendering** (Wood et al., InfoVis 2012), and **Scented Widgets** (Willett et al., InfoVis 2007): Pleated side-by-side comparison, 4-state OKLCH palette, deterministic Mulberry32 strokes on unendorsed/stale cards, and a real-kernel counterfactual histogram slider (`frontend/src/components/`).
+- **UI:** the panel borrows a few HCI ideas: side-by-side policy-vs-ticket folds (Mélange, CHI 2008), and a counterfactual slider that runs the real kernel (Scented Widgets, InfoVis 2007) (`frontend/src/components/`).
 
 ## AI Tools, Models, Sponsor APIs & Libraries Used
 | Name | Category | Role |
 | :--- | :--- | :--- |
 | None at runtime | Runtime AI model | The verifier is 100% deterministic; product LLM spend is $0. Rovo's Atlassian-hosted LLM invokes our deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp`) and formats their outputs |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads/writes, zero external egress (**Runs on Atlassian** eligible) |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads/writes, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
 | React + Vite | Open-source library | Jira + Confluence Custom UI and local Demo Mode |
 | Vitest, vite-node | Open-source library | Smoke tests and benchmark regenerator |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |
