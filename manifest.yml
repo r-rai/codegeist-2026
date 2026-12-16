@@ -11,6 +11,13 @@ app:
       - audit
       - compliance
 modules:
+  jira:entityProperty:
+    - key: signetgate-policy-index
+      entityType: issue
+      propertyKey: signetgate
+      values:
+        - path: pageId
+          type: string
   jira:issuePanel:
     - key: signet-panel
       resource: main
