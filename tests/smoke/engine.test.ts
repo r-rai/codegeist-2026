@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '../../src/engine/index';
 import type { SeedFile } from '../../src/engine/contracts';
-import { formatActionSummary, formatEscalationBrief } from '../../src/summary';
+import { clauseLink, formatActionSummary, formatEscalationBrief } from '../../src/summary';
 
 const seedPath = resolve(process.cwd(), 'seed/demo-data.json');
 const seed = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedFile;
@@ -161,19 +161,13 @@ describe('Bonus 4 escalation brief', () => {
       report,
     );
     expect(brief).toContain(report.stalenessProof.currentDigest);
-    expect(brief).toContain('T-4.2: https://wiki.test/p#4-2-interest-wire-ceiling');
+    expect(brief).toContain('T-4.2: https://wiki.test/p#:~:text=T%2D4.2');
     expect(brief).toContain('Next step: request endorsement from treasury-principal-committee.');
     expect(brief).toContain('Source: Live Atlassian');
   });
 
-  it('percent-encodes witness anchors containing spaces in escalation brief links', async () => {
-    const fin = getScenario('FIN-408');
-    const report = await verify(fin.request, fin.policy);
-    report.policyDiffProof.witnesses[0] = { ...report.policyDiffProof.witnesses[0], anchor: '4.2 Wire Ceiling' };
-    const brief = formatEscalationBrief(
-      { title: fin.request.title, policyTitle: fin.policy.title, policyPageUrl: 'https://wiki.test/p' },
-      report,
-    );
-    expect(brief).toContain('T-4.2: https://wiki.test/p#4.2%20Wire%20Ceiling');
+  it('clause links target the clause id as a text fragment, escaping - , & and spaces', () => {
+    expect(clauseLink('https://wiki.test/p', 'B-2.1-r3')).toBe('https://wiki.test/p#:~:text=B%2D2.1%2Dr3');
+    expect(clauseLink('https://wiki.test/p', 'A,1 & 2')).toBe('https://wiki.test/p#:~:text=A%2C1%20%26%202');
   });
 });

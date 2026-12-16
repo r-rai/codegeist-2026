@@ -55,6 +55,15 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
 }
 
 /**
+ * Link to a clause row on the policy page. Confluence gives table rows no ids and the Section
+ * column is not a heading anchor, so a text fragment scrolls to and highlights the clause id.
+ * `-` is escaped because text fragments use it as prefix/suffix syntax.
+ */
+export function clauseLink(policyPageUrl: string, clauseId: string): string {
+  return `${policyPageUrl}#:~:text=${encodeURIComponent(clauseId).replace(/-/g, '%2D')}`;
+}
+
+/**
  * Bonus 4: copy-paste Escalation & Audit Proof Brief (panel "Copy Escalation Brief", read-only).
  * The action summary plus the Adapton digests and clause jump links.
  */
@@ -71,7 +80,7 @@ export function formatEscalationBrief(
   ];
   if (ctx.policyPageUrl) {
     for (const w of report.policyDiffProof.witnesses) {
-      lines.push(`${w.clauseId}: ${ctx.policyPageUrl}#${encodeURIComponent(w.anchor)}`);
+      lines.push(`${w.clauseId}: ${clauseLink(ctx.policyPageUrl, w.clauseId)}`);
     }
   }
   if (report.difcProof.eligibleGroups.length > 0) {

@@ -1,5 +1,6 @@
 import type { ClauseWitness, PolicyClause, Scalar } from '@signet/engine';
 import { SketchyFrame } from './SketchyFrame';
+import { clauseLink } from '../../../src/summary';
 
 interface MelangeFoldProps {
   witnesses: ClauseWitness[];
@@ -99,10 +100,10 @@ export function MelangeFold({
                         (policyPageUrl && onOpenAnchor ? (
                           <a
                             className="sg-anchor"
-                            href={`${policyPageUrl}#${encodeURIComponent(anchor)}`}
+                            href={clauseLink(policyPageUrl, w.clauseId)}
                             onClick={(e) => {
                               e.preventDefault();
-                              onOpenAnchor(`${policyPageUrl}#${encodeURIComponent(anchor)}`);
+                              onOpenAnchor(clauseLink(policyPageUrl, w.clauseId));
                             }}
                           >
                             #{anchor}
