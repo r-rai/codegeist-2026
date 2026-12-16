@@ -6,7 +6,7 @@ SignetGate is a Jira issue panel plus a Rovo agent for business teams. Before a 
 
 **Before → After (live, `FIN-1`):** someone edits clause `T-4.2` on the Confluence page from `$15,000,000` to `$7,800,000`. After a refresh, the same approved issue flips from **VERIFIED** to **BLOCKED**. The panel names the exact clause, the expected value and the actual value.
 
-| Before (policy v3) | After (policy v4) | Redesigned Jira sidebar (`360px`) |
+| Before (policy v3) | After (policy v4) | Sidebar redesign (Recorded Run, `FIN-408`) |
 | :---: | :---: | :---: |
 | ![FIN-1 verified against policy v3](docs/assets/cp2-live-before.png) | ![FIN-1 blocked after T-4.2 lowered in v4](docs/assets/cp2-live-after.png) | ![Sidebar-first Jira panel redesign](docs/assets/redesign-sidebar-360x844.png) |
 
@@ -14,10 +14,10 @@ SignetGate is a Jira issue panel plus a Rovo agent for business teams. Before a 
 Approvals in Jira are just comments and ticks. When the governing policy changes, an approval can quietly go out of date: the policy may have been edited after sign-off, a cited clause may have been retired, or the amount may exceed a ceiling nobody re-checked. Nothing in the normal workflow catches this before the money moves.
 
 ## What It Does
-1. **Hydrates live context.** The panel reads the Jira issue: either a `Field | Value` table or plain `field: value` lines, `Cites:` line, `sec:`/`int:` labels, and comments starting with `Approved`. It then reads the linked Confluence page and its version history, all in Forge user context (`api.asUser()`).
-2. **Runs a deterministic kernel.** `verify(request, policy)` in [`src/engine/index.ts`](src/engine/index.ts) runs four checks: clause witnesses, capability (DIFC) endorsement, retired-clause honeychecks, and semantic staleness.
-3. **Shows plain-language proof + interactive simulation.** The sidebar-first panel leads with the verdict, side-by-side policy vs. ticket deltas, who can approve, an interactive **What-if simulator**, a copyable escalation brief, and a collapsible **Technical proof** drawer (SHA-256 digests and latency). Rovo quotes the same report verbatim.
-4. **Fails honestly + 60-second live onboarding.** If live data is unavailable within 10s (or no policy is linked yet), the panel shows the seeded scenario named by `seed:<ID>` badged **Recorded Run** alongside one-click **Copy Confluence policy table** and **Copy Jira fields** buttons. Seed data is never presented as live.
+1. **Hydrates live context.** Reads the Jira issue (`Field | Value` tables or `field: value` lines, `Cites:` lines, `sec:`/`int:` labels, and comments starting with `Approved`) plus the linked Confluence page and version history in Forge user context (`api.asUser()`).
+2. **Runs a deterministic kernel.** `verify(request, policy)` in [`src/engine/index.ts`](src/engine/index.ts) checks clause witnesses, capability (DIFC) endorsement, retired-clause honeychecks, and semantic staleness.
+3. **Shows plain-language proof + simulator.** The sidebar-first panel leads with the verdict, side-by-side policy vs. ticket deltas, who can approve, a read-only **What-if simulator**, a copyable escalation brief, and a collapsible **Technical proof** drawer (SHA-256 digests and latency). Rovo quotes the same report verbatim.
+4. **Fails honestly + 60-second onboarding.** If live data is unavailable within 10s (or no policy is linked yet), the panel shows the seeded scenario named by `seed:<ID>` badged **Recorded Run** alongside one-click **Copy Confluence policy table** and **Copy Jira fields** buttons. Seed data is never presented as live.
 
 ## How It Works
 ```mermaid
@@ -53,7 +53,7 @@ flowchart LR
 ## Judge Setup (copy-paste, no admin steps)
 Install the app from the sharing link into Jira and Confluence. It requests read-only scopes: `read:jira-work`, `read:confluence-content.all`, `read:page:confluence`. The first time you open the panel, Forge may ask you to **Allow access**, because reads run as you.
 
-Then create the three policy pages and three issues below—or, on any unconfigured Jira issue, expand **60-second live setup template** inside SignetGate and click **Copy Confluence policy table** + **Copy Jira fields** (`field: value` lines work without building a Jira table, and `Escalation` / `Section` columns are optional in Confluence). In a **Holders** cell, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, just names who to escalate to. So @mention yourself where the table says `@approver`, and leave the override rows as plain text: if you @mentioned yourself there, your own `Approved` comment would endorse the violation. For each issue, open **•••/Apps → SignetGate** once to add the panel. On an issue with no linked policy yet, the panel shows the five Recorded Run reference scenarios and says what to add.
+Then create the three policy pages and three issues below—or, on any unconfigured Jira issue, expand **Live setup template** inside SignetGate and click **Copy Confluence policy table** + **Copy Jira fields** (`field: value` lines work without building a Jira table, and `Escalation` / `Section` columns are optional in Confluence). In a **Holders** cell, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, just names who to escalate to. So @mention yourself where the table says `@approver`, and leave the override rows as plain text: if you @mentioned yourself there, your own `Approved` comment would endorse the violation. For each issue, open **•••/Apps → SignetGate** once to add the panel. On an issue with no linked policy yet, the panel shows the five Recorded Run reference scenarios and says what to add.
 
 **Note:** An `int:<tag>` label on the issue satisfies the policy's baseline integrity; only escalation clauses require an approver holding `D+:<tag>`.
 

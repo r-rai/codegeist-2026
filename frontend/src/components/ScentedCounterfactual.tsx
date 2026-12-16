@@ -28,6 +28,13 @@ interface Sample {
 
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 
+const VERDICT_LABEL: Record<Verdict, string> = {
+  verified: 'Verified',
+  blocked: 'Blocked',
+  stale: 'Stale',
+  unverified: 'Unverified',
+};
+
 function currentClauses(policy: PolicyDoc) {
   const v = [...policy.versions].sort((a, b) => a.version - b.version);
   return v.length > 0 ? v[v.length - 1].clauses : [];
@@ -210,13 +217,16 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
         </span>
         {preview && (
           <span className={`sg-scent-verdict sg-scent-${preview.verdict}`}>
-            {report.verdict.toUpperCase()} → {preview.verdict.toUpperCase()}
-            {changed ? ' (flips)' : ''}
+            {changed
+              ? `${VERDICT_LABEL[report.verdict]} → ${VERDICT_LABEL[preview.verdict]}`
+              : value !== actual
+                ? `Still ${VERDICT_LABEL[preview.verdict].toLowerCase()}`
+                : VERDICT_LABEL[preview.verdict]}
           </span>
         )}
         {preview && (
           <span className="sg-muted">
-            {preview.violated.length > 0 ? `violated: ${preview.violated.join(', ')}` : 'all clauses pass'}
+            {preview.violated.length > 0 ? `Violated: ${preview.violated.join(', ')}` : 'All clauses pass'}
           </span>
         )}
         <div className="sg-scent-actions">

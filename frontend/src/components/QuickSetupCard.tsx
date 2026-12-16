@@ -52,8 +52,8 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
       <summary className="sg-setup-summary">
         <span>
           {requestedKey
-            ? `No linked policy on ${requestedKey} yet — exploring Recorded Run sandbox.`
-            : '60-second live setup template'}
+            ? `Live check unavailable for ${requestedKey} — showing Recorded Run`
+            : 'Live setup template'}
         </span>
         <span className="sg-setup-cta">Test live in &lt;60s</span>
       </summary>

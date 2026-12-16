@@ -75,7 +75,7 @@ export function MelangeFold({
       </div>
 
       {witnesses.length === 0 ? (
-        <p className="sg-muted">All checked policy clauses match the current Jira ticket.</p>
+        <p className="sg-muted">All policy clauses match this ticket</p>
       ) : (
         <ul className="sg-melange-list">
           {witnesses.map((w) => {
@@ -110,14 +110,6 @@ export function MelangeFold({
                         ) : (
                           <span className="sg-anchor">#{anchor}</span>
                         ))}
-                      {clause?.escalation && !w.endorsed && (
-                        <span
-                          className="sg-escalation-tag"
-                          title={`Capability D+:${clause.escalation}`}
-                        >
-                          {formatEscalationLabel(clause.escalation)}
-                        </span>
-                      )}
                       <span
                         className={`sg-endorse ${
                           w.endorsed ? 'is-endorsed' : 'is-unendorsed'
@@ -132,6 +124,16 @@ export function MelangeFold({
                         {w.field} {w.op} {formatScalar(w.expected)}
                       </code>
                     </div>
+                    {clause?.escalation && !w.endorsed && (
+                      <div className="sg-escalation-row">
+                        <span
+                          className="sg-escalation-tag"
+                          title={`Capability D+:${clause.escalation}`}
+                        >
+                          {formatEscalationLabel(clause.escalation)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="sg-melange-crease" aria-label={`Mismatch delta: ${delta}`}>
@@ -172,8 +174,20 @@ export function MelangeFold({
         <ul className="sg-passed-list" aria-label="Satisfied clauses">
           {passed.map((c) => (
             <li key={c.id} className="sg-pass-chip">
-              <span aria-hidden="true">✓</span> {c.id} <code>{c.field} {c.op} {formatScalar(c.value)}</code> (actual:{' '}
-              {Object.hasOwn(payload, c.field) ? formatScalar(payload[c.field]) : 'missing'})
+              <svg className="sg-check-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M3.5 8.5l3 3 6-6.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>
+                {c.id} <code>{c.field} {c.op} {formatScalar(c.value)}</code> (actual:{' '}
+                {Object.hasOwn(payload, c.field) ? formatScalar(payload[c.field]) : 'missing'})
+              </span>
             </li>
           ))}
         </ul>

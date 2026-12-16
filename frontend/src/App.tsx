@@ -46,22 +46,36 @@ export interface PanelPayload {
 
 const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {
   verified: {
-    label: 'VERIFIED',
-    headline: 'Safe to release — all policy rules and sign-offs hold.',
+    label: 'Verified',
+    headline: 'All policy rules and approvals hold',
   },
   stale: {
-    label: 'STALE',
-    headline: 'Policy rules changed after sign-off — re-approval required.',
+    label: 'Stale',
+    headline: 'Policy rules changed after sign-off; re-approval required',
   },
   blocked: {
-    label: 'BLOCKED',
-    headline: 'Hold release — this ticket breaks an active policy rule or lacks required sign-off.',
+    label: 'Blocked',
+    headline: 'Hold release: breaks an active policy rule or lacks required override',
   },
   unverified: {
-    label: 'UNVERIFIED',
-    headline: 'Waiting on approval — no governing policy link or recorded sign-off yet.',
+    label: 'Unverified',
+    headline: 'No recorded approval on this ticket yet',
   },
 };
+
+const UPPER_ACRONYMS = new Set(['cfo', 'dpo', 'hr', 'eu', 'pto', 'sop', 'pii']);
+
+function formatGroupName(name: string): string {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(name)) return name;
+  return name
+    .split('-')
+    .map((word) => (UPPER_ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
+    .join(' ');
+}
+
+function formatPayloadValue(value: Scalar): string {
+  return typeof value === 'number' ? value.toLocaleString('en-US') : value;
+}
 
 function currentClausesFor(scenario: Scenario): PolicyClause[] {
   const sorted = [...scenario.policy.versions].sort((a, b) => a.version - b.version);
@@ -434,7 +448,7 @@ export default function App() {
 
               {verdict === 'blocked' && report.difcProof.eligibleGroups.length > 0 && (
                 <div className="sg-action-callout is-blocked">
-                  <strong>Who can approve:</strong> {report.difcProof.eligibleGroups.join(', ')}
+                  <strong>Who can approve:</strong> {report.difcProof.eligibleGroups.map(formatGroupName).join(', ')}
                 </div>
               )}
 
@@ -465,10 +479,22 @@ export default function App() {
                 <ul className="sg-approvals" aria-label="Recorded approvals">
                   {scenario.approvals.map((a, i) => (
                     <li key={`${a.approver}-${i}`} className="sg-approval-chip">
-                      <span aria-hidden="true">✓</span> {a.approver} ·{' '}
-                      {a.policyVersion > 0
-                        ? `Policy v${a.policyVersion}`
-                        : 'Approved before policy history'}
+                      <svg className="sg-check-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                          d="M3.5 8.5l3 3 6-6.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.75"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>
+                        {a.approver} ·{' '}
+                        {a.policyVersion > 0
+                          ? `Policy v${a.policyVersion}`
+                          : 'Approved before policy history'}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -523,7 +549,7 @@ export default function App() {
                     <div key={k} className="sg-kv-payload-item">
                       <dt>{k}</dt>
                       <dd>
-                        <code>{String(v)}</code>
+                        <code>{formatPayloadValue(v)}</code>
                       </dd>
                     </div>
                   ))}
@@ -550,7 +576,7 @@ export default function App() {
                   <dt>Eligible approvers</dt>
                   <dd>
                     {report.difcProof.eligibleGroups.length > 0
-                      ? report.difcProof.eligibleGroups.join(', ')
+                      ? report.difcProof.eligibleGroups.map(formatGroupName).join(', ')
                       : report.difcProof.ok
                         ? 'None required'
                         : 'No holders listed in policy Capability table'}
@@ -558,7 +584,7 @@ export default function App() {
                   <dt>Retired clause check</dt>
                   <dd>
                     {report.honeyReport.tripped
-                      ? `Tripped — ${report.honeyReport.retiredClauseIds.join(', ')}`
+                      ? `Tripped: ${report.honeyReport.retiredClauseIds.join(', ')}`
                       : 'Clear'}
                   </dd>
                 </dl>
@@ -598,7 +624,7 @@ export default function App() {
                   </dd>
                 </dl>
                 {panelData?.versionsTruncated && (
-                  <p className="sg-subnote">Policy history truncated to latest 20 revisions.</p>
+                  <p className="sg-subnote">Showing latest 20 policy revisions</p>
                 )}
               </SketchyFrame>
             </div>
