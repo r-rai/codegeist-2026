@@ -223,7 +223,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
 
     const dependentKeys = await findLinkedIssuesForPolicy(pageId, client, 8);
     const reports = await Promise.all(dependentKeys.map((k) => verifyLiveOrRecorded(k, true)));
-    const liveReports = reports.filter((r) => !r.report.fallbackUsed);
+    const liveReports = reports.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
 
     const lines = [
       `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,

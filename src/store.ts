@@ -34,6 +34,7 @@ export async function findLinkedIssuesForPolicy(
   client: Requester,
   limit = 8,
 ): Promise<string[]> {
+  if (!/^\d+$/.test(pageId)) return []; // pageId goes into JQL below
   const fromKvs = await getDependentIssues(pageId);
   let fromJql: string[] = [];
   try {

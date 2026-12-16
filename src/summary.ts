@@ -179,7 +179,7 @@ export function formatAuditStampAdf(
   const proofNodes: Record<string, unknown>[] = [
     {
       type: 'text',
-      text: `Deterministic SHA-256 digest: ${s.currentDigest.slice(0, 12) || 'n/a'} · $0 LLM`,
+      text: `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}; re-verify after policy edits · $0 LLM`,
     },
   ];
   if (ctx.policyPageUrl) {

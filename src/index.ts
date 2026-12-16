@@ -3,7 +3,7 @@ import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
 import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
-import { pageAdf, parseClauses, parsePayload, type ConfluencePage, type JiraIssue } from './adapter/parse';
+import { pageAdf, pageIdFromUrl, parseClauses, parsePayload, type ConfluencePage, type JiraIssue } from './adapter/parse';
 import { descriptionWithSampleFields, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
 import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
 import { postAuditComment, verifyLiveOrRecorded } from './service';
@@ -45,7 +45,7 @@ export async function contextStatusHandler(payload: unknown) {
     if (e instanceof NeedsAuthenticationError) {
       return { status: { type: 'lozenge', value: { label: 'Allow access', type: 'inprogress' } } };
     }
-    return { status: { type: 'lozenge', value: { label: 'Recorded', type: 'default' } } };
+    return { status: { type: 'lozenge', value: { label: 'Unavailable', type: 'default' } } };
   }
 }
 
@@ -182,8 +182,10 @@ export const handler = makeResolver({
     };
     const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
     const issueKey = (payload.issueKey?.trim() || ext.issue?.key?.trim() || '').toUpperCase();
-    if (!issueKey || !payload.pageId || !payload.pageUrl) {
-      throw new Error('Missing issueKey, pageId, or pageUrl');
+    // derive the id from the URL we actually link, so a mismatched client pageId can't poison the KVS index
+    const pageId = payload.pageUrl ? pageIdFromUrl(payload.pageUrl) : null;
+    if (!issueKey || !pageId || !payload.pageUrl) {
+      throw new Error('Missing issueKey, or pageUrl is not a Confluence page link');
     }
     const client = api.asUser();
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
@@ -192,14 +194,14 @@ export const handler = makeResolver({
       body: JSON.stringify({
         object: {
           url: payload.pageUrl,
-          title: payload.pageTitle ?? `Confluence Policy ${payload.pageId}`,
+          title: payload.pageTitle ?? `Confluence Policy ${pageId}`,
         },
       }),
     });
     if (!res.ok) {
       throw new Error(`Failed to link Confluence page (HTTP ${res.status})`);
     }
-    await recordPolicyLink(payload.pageId, issueKey);
+    await recordPolicyLink(pageId, issueKey);
     return verifyLiveOrRecorded(issueKey);
   },
 
@@ -233,7 +235,8 @@ export const handler = makeResolver({
     const keys = await findLinkedIssuesForPolicy(pageId, client, 8);
     const verifications = await Promise.all(keys.map((k) => verifyLiveOrRecorded(k, true)));
     const affectedIssues = verifications
-      .filter((r) => !r.report.fallbackUsed)
+      // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
+      .filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId)
       .map((r) => ({
         key: r.report.key,
         title: r.scenario.title,

@@ -126,7 +126,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
               onClick={() => void handleInsertTables()}
               disabled={inserting}
             >
-              {inserting ? 'Adding policy tables…' : 'Insert SignetGate Policy Tables'}
+              {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
             </button>
           </div>
         </section>

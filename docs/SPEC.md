@@ -124,6 +124,7 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
   - No `permissions.external.fetch`.
   - No licensing or Marketplace listing.
   - Scopes: `read:jira-work`, `read:confluence-content.all`, `read:page:confluence` (finalize with `forge lint`). No user or group scopes are needed (see Live Adapter capabilities).
+  - **CP3 amendment (v3.0.0 + `claude/final-push`, reviewer-checked 2026-12-16):** added `write:jira-work` (remote link, sample fields, audit stamp), `write:page:confluence` + `read:space:confluence` (create-and-link sample policy), `search:confluence` (CQL policy picker), `storage:app` (KVS pageId → issue-key index). Every write runs `asUser` after an explicit click or Rovo Confirm. Scope changes force a major version: made before the sharing link is distributed.
 - **Contract files (frozen; changes require a `docs/HANDOFF.md` note + `reviewer`):** `src/engine/contracts.ts` (verbatim below), `manifest.yml` module keys (`signet-panel`, `verify-approval`, `signet-auditor`), `seed/demo-data.json` (`SeedFile`).
   ```ts
   // src/engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
