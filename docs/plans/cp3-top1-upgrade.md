@@ -1,6 +1,6 @@
 # Work Order: CP3 Top-1% Winning Upgrade (Two-Way Governance + 4-Action Rovo + Hardening)
 
-- **Status:** `active`
+- **Status:** `done` (independent review + fixes: `docs/plans/cp3-final-push.md`)
 - **Checkpoint:** CP3 Pre-Freeze Upgrade (prior to sharing link distribution & `freeze` tag)
 - **Owner:** Antigravity executes Phases 1–5; user executes production sharing link, fictional-name site checks, fresh-site install, and final YouTube recording.
 - **Plan File:** `docs/plans/cp3-top1-upgrade.md`
