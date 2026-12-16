@@ -32,7 +32,12 @@ describe('hydrate (fake Forge client)', () => {
 
   it('keeps the seed label when a later fetch fails (SPEC §3 label -> key -> FIN-408)', async () => {
     const h = await hydrate('SUP-1', client(() => Promise.resolve({ ok: false, status: 403, json: async () => ({}) })));
-    expect(h).toMatchObject({ fallbackReason: 'Confluence page returned HTTP 403', labels: ['seed:SUP-219'] });
+    expect(h).toMatchObject({ fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)", labels: ['seed:SUP-219'] });
+  });
+
+  it('only Confluence 403/404 read as no page access; other failures keep the HTTP status', async () => {
+    const h = await hydrate('SUP-1', client(() => Promise.resolve({ ok: false, status: 500, json: async () => ({}) })));
+    expect(h).toMatchObject({ fallbackReason: 'Confluence page returned HTTP 500' });
   });
 
   it('falls back after the single 10s deadline', async () => {
@@ -93,7 +98,7 @@ describe('hydrate (fake Forge client)', () => {
       requestConfluence: () => Promise.resolve({ ok: false, status: 403, json: async () => ({}) }),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
     const hFail = await hydrate('SUP-1', failConfluenceClient);
-    expect(hFail).toMatchObject({ fallbackReason: 'Confluence page returned HTTP 403', labels: ['seed:SUP-219'] });
+    expect(hFail).toMatchObject({ fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)", labels: ['seed:SUP-219'] });
   });
 
   it('rethrows NeedsAuthenticationError from /remotelink', async () => {

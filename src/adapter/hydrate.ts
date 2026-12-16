@@ -1,6 +1,7 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { assemble, findPageId, type Assembled, type ConfluencePage, type JiraComment, type JiraIssue } from './parse';
+import { NO_PAGE_ACCESS } from '../summary';
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
@@ -10,6 +11,10 @@ export type Hydrated = Assembled & { versionsTruncated?: boolean; labels?: strin
 
 async function getJson<T>(label: string, p: Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>): Promise<T> {
   const res = await p;
+  // asUser: Confluence hides pages the viewer may not read behind 403/404
+  if (!res.ok && label.startsWith('Confluence') && (res.status === 403 || res.status === 404)) {
+    throw new Error(`${NO_PAGE_ACCESS} (restricted or deleted; HTTP ${res.status})`);
+  }
   if (!res.ok) throw new Error(`${label} returned HTTP ${res.status}`);
   return (await res.json()) as T;
 }

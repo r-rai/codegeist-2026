@@ -1,6 +1,9 @@
 // Pure text rendering of a VerificationReport for the Rovo action (tested in tests/smoke/engine.test.ts).
 import type { VerificationReport } from './engine/contracts';
 
+/** Fallback reason when the viewer cannot read the linked policy page (Confluence 403/404). */
+export const NO_PAGE_ACCESS = "you can't open the linked Confluence policy page";
+
 export interface SummaryContext {
   title: string;
   policyTitle: string;

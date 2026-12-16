@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
+import { NO_PAGE_ACCESS } from '../../../src/summary';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -65,8 +66,14 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
           <p className="sg-setup-reason">Reason: {fallbackReason}</p>
         )}
         <ol className="sg-setup-steps">
-          <li>Paste the sample table into any Confluence page and publish.</li>
-          <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code>, and click <strong>Refresh</strong>.</li>
+          {fallbackReason?.startsWith(NO_PAGE_ACCESS) ? (
+            <li>Ask the page owner for view access, or link a policy page you can open, then click <strong>Refresh</strong>.</li>
+          ) : (
+            <>
+              <li>Paste the sample table into any Confluence page and publish.</li>
+              <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code>, and click <strong>Refresh</strong>.</li>
+            </>
+          )}
         </ol>
         <div className="sg-setup-actions">
           <button
