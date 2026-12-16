@@ -9,7 +9,8 @@
 ## Pre-Recording 60-Second Reset
 1. Log into the demo Jira + Confluence site using **fictional-named accounts only** (never personal account names).
 2. Confirm **`FIN-1`** (`amount_usd: $12,000,000`, `Approved` comment present) links to **Meridian Treasury — Wire Release SOP** with `T-4.2` temporarily set to **`$15,000,000`**. **After publishing that edit, delete the old `Approved` comment and post a fresh `Approved`.** An approval older than the current rule version reads **Stale**, not Verified.
-3. Confirm **`FIN-2`** cites retired clause `B-2.1-r3` (**Blocked**, retired policy rule), **`FIN-3`** links to a typo-fixed v2 HR policy (**Verified**, text edit only), and **`FIN-4`** has no linked Confluence page (**Recorded Run** + setup card).
+3. Open FIN-1, FIN-2 and FIN-3 in Jira once. A live verify indexes each issue against its policy page, which is what puts it in the Confluence byline's blast radius.
+4. Confirm **`FIN-2`** cites retired clause `B-2.1-r3` (**Blocked**, retired policy rule), **`FIN-3`** links to a typo-fixed v2 HR policy (**Verified**, text edit only), and **`FIN-4`** has no linked Confluence page (**Recorded Run** + setup card).
 
 ---
 

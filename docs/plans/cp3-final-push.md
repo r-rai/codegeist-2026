@@ -19,3 +19,4 @@ If a session ends mid-order: `git log --oneline main..claude/final-push`, read t
 - Judge (`judge-auditor`, 39.5/50: Tech 8.5, Design 8, Impact 7.5, Innov 8.5, Pres 7). Fixed in `80686fd` + `89b4ec9`: README "flip to Verified" was really Stale; create-and-link overwrote descriptions; FIN-specific Rovo prompts; eligibility + 57/57 evidence; Devpost tech-requirement + challenges; demo reset re-approve step; "(20s)" labels.
 - **Open, user-owned:** install link + YouTube URL in `docs/DEVPOST-SUBMISSION.md:3-4` (no fabricated URLs); LICENSE (not required by rules).
 - Breaker (`reviewer`): BLOCK, 4 P0 + 9 P1 + 5 P2. Fixed in `e42c3a3` (fail-closed P0s) and `272b9bb` (P1s). Remaining low-priority items listed in `docs/HANDOFF.md` Recent Decisions.
+- Live on dev 4.3.0: FIN-1/2/3 unchanged, CQL picker works, byline blast radius was empty (pre-existing since v3.0.0). Fixed with an indexed issue property, then verified live.
