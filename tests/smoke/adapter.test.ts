@@ -1,4 +1,4 @@
-import { descriptionWithSampleFields } from '../../src/sample-policy';
+import { buildSamplePolicyDocAdf, descriptionWithSampleFields } from '../../src/sample-policy';
 import { parsePayload } from '../../src/adapter/parse';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -412,5 +412,44 @@ describe('create-and-link sample fields', () => {
 
   it('seeds a blank issue', () => {
     expect(parsePayload(descriptionWithSampleFields(null)!).amount_usd).toBe(12_000_000);
+  });
+});
+
+describe('README judge walkthrough on the real sample policy (solo judge = reporter + approver)', () => {
+  const judge = { accountId: 'acct-judge', displayName: 'Judge' };
+  const page = (version: number, at: string, edit: (json: string) => string = (j) => j) => ({
+    id: '901',
+    title: 'SignetGate Sample Policy',
+    version: { number: version, createdAt: at },
+    body: { atlas_doc_format: { value: edit(JSON.stringify(buildSamplePolicyDocAdf())) } },
+    _links: { webui: '/spaces/SGP/pages/901/Sample', base: 'https://site.test/wiki' },
+  });
+  const raise = (j: string) => j.replace('$7,800,000', '$15,000,000');
+  const v1 = page(1, '2026-12-16T10:00:00Z');
+  const v2 = page(2, '2026-12-16T10:10:00Z', raise);
+  const v3 = page(3, '2026-12-16T10:20:00Z', (j) => raise(j).replace('Edit T-4.2 below', 'Edit rule T-4.2 below'));
+  const issueWith = (approvedAt: string[]) => ({
+    key: 'KAN-1',
+    fields: {
+      summary: 'Quarterly interest wire',
+      labels: [],
+      reporter: judge,
+      description: descriptionWithSampleFields(null)!,
+      comment: {
+        comments: approvedAt.map((created, i) => ({ id: String(i), author: judge, created, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] } })),
+      },
+    },
+  });
+  const verdict = async (approvedAt: string[], pages: unknown[]) => {
+    const a = assemble(issueWith(approvedAt) as never, pages as never);
+    if (!('request' in a)) throw new Error(a.fallbackReason);
+    return (await verify(a.request, a.policy)).verdict;
+  };
+
+  it('Blocked -> Stale -> Verified -> prose edit stays Verified', async () => {
+    expect(await verdict(['2026-12-16T10:05:00Z'], [v1])).toBe('blocked');
+    expect(await verdict(['2026-12-16T10:05:00Z'], [v1, v2])).toBe('stale');
+    expect(await verdict(['2026-12-16T10:05:00Z', '2026-12-16T10:15:00Z'], [v1, v2])).toBe('verified');
+    expect(await verdict(['2026-12-16T10:05:00Z', '2026-12-16T10:15:00Z'], [v1, v2, v3])).toBe('verified');
   });
 });

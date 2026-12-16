@@ -2,7 +2,7 @@
 
 **When Treasury lowers a wire cap in Confluence, every Jira approval that relied on the old cap goes red that minute. If someone only fixes a typo, nothing changes.**
 
-SignetGate is for finance controllers, support leads, and HR ops teams who release money or data on a Jira `Approved` comment. It checks each approval against the governing Confluence policy and that policy's full revision history, deterministically, inside Atlassian Forge. There is no external egress ([Runs on Atlassian eligible](docs/probes/cp3-runs-on-atlassian.txt), `production` v3.0.0) and the product spends $0 on LLMs.
+SignetGate is for finance controllers, support leads, and HR ops teams who release money or data on a Jira `Approved` comment. It checks each approval against the governing Confluence policy and that policy's full revision history, deterministically, inside Atlassian Forge. There is no external egress ([Runs on Atlassian eligible](docs/probes/cp3-runs-on-atlassian.txt)) and the product spends $0 on LLMs.
 
 **Install:** use the Forge installation link on the Devpost page (Jira + Confluence) · **Video:** linked on the Devpost page · **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `http://localhost:5173` (5 seeded scenarios, badged **Recorded Run**).
 
@@ -61,7 +61,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 64/64 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 65/65 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
