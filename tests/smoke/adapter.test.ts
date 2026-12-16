@@ -1,3 +1,5 @@
+import { descriptionWithSampleFields } from '../../src/sample-policy';
+import { parsePayload } from '../../src/adapter/parse';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -390,5 +392,25 @@ describe('approval trust model + forgiving clause tables', () => {
     expect(findPageIds(links, { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Backup: https://site.atlassian.net/wiki/x/AYA_' }] }] })).toEqual([
       '4096001',
     ]);
+  });
+});
+
+describe('create-and-link sample fields', () => {
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+
+  it('appends sample fields after the user description instead of replacing it', () => {
+    const existing = { type: 'doc', content: [para('Quarterly interest payment to Northwind Lending.'), para('Steps: wire on Friday')] };
+    const out = descriptionWithSampleFields(existing as never)!;
+    expect(out.content?.[0]).toEqual(existing.content[0]);
+    expect(out.content?.[1]).toEqual(existing.content[1]);
+    expect(parsePayload(out).amount_usd).toBe(12_000_000);
+  });
+
+  it('leaves an issue that already has an amount untouched', () => {
+    expect(descriptionWithSampleFields({ type: 'doc', content: [para('amount_usd: $900,000')] } as never)).toBeNull();
+  });
+
+  it('seeds a blank issue', () => {
+    expect(parsePayload(descriptionWithSampleFields(null)!).amount_usd).toBe(12_000_000);
   });
 });

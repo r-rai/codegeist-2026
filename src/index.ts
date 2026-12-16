@@ -4,7 +4,7 @@ import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
 import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
 import { pageAdf, parseClauses, parsePayload, type ConfluencePage, type JiraIssue } from './adapter/parse';
-import { buildSampleJiraFieldsAdf, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
+import { descriptionWithSampleFields, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
 import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
 import { postAuditComment, verifyLiveOrRecorded } from './service';
 
@@ -127,21 +127,19 @@ export const handler = makeResolver({
       throw new Error(`Created policy page ${createdPage.id}, but linking to ${issueKey} returned HTTP ${rlRes.status}`);
     }
 
-    // Seed sample key: value payload lines ONLY if the issue currently has zero parsed payload fields.
+    // Append sample fields when the issue has no amount yet; the user's own description is kept.
     const issueRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}?fields=description`);
     if (issueRes.ok) {
       const issueData = (await issueRes.json()) as JiraIssue;
-      const existingPayload = parsePayload(issueData.fields.description ?? {});
-      if (Object.keys(existingPayload).length === 0) {
-        await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {
+      const description = descriptionWithSampleFields(issueData.fields.description, base ? pageUrl : undefined);
+      if (description) {
+        const putRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {
           method: 'PUT',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fields: {
-              description: buildSampleJiraFieldsAdf(base ? pageUrl : undefined),
-            },
-          }),
+          body: JSON.stringify({ fields: { description } }),
         });
+        // Non-fatal: the page is linked; verification will name the missing amount instead.
+        if (!putRes.ok) console.warn(`Sample fields on ${issueKey} returned HTTP ${putRes.status}`);
       }
     }
 

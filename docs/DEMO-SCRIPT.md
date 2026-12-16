@@ -1,7 +1,7 @@
 # SignetGate — 120s Story Demo Script (+ 35s Judge Quick-Install)
 
 > **Total Runtime:** `2:35` (`120s` core story + `35s` judge walkthrough — well under Codegeist's `5:00` limit)
-> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms` kernel**, **`$0` LLM spend** (full `5/5` + `57/57` metrics in `README.md`)
+> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms` kernel**, **`$0` LLM spend** (full `5/5` + `60/60` metrics in `README.md`)
 > **Framing & Audio:** `1.75×` zoomed capture on the Confluence policy table, Jira Details `Policy Gate` lozenge, SignetGate sidebar, and Rovo Chat; clear spoken voiceover with English captions. No third-party trademarks or copyrighted music.
 
 ---

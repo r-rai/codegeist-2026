@@ -1,5 +1,5 @@
 // Shared ADF builders for 20-second live Confluence policy & Jira issue setup (zero external dependencies).
-import type { AdfNode } from './adapter/parse';
+import { parsePayload, type AdfNode } from './adapter/parse';
 
 function cellNode(type: 'tableHeader' | 'tableCell', text: string): AdfNode {
   return {
@@ -78,4 +78,17 @@ export function buildSampleJiraFieldsAdf(policyUrl?: string): AdfNode {
     });
   }
   return { type: 'doc', content: paragraphs };
+}
+
+/**
+ * Description to PUT after create-and-link: the issue's own content with the sample fields appended,
+ * or null when it already has an amount (never overwrite what a user wrote).
+ */
+export function descriptionWithSampleFields(existing: AdfNode | null | undefined, policyUrl?: string): AdfNode | null {
+  if (parsePayload(existing ?? {}).amount_usd !== undefined) return null;
+  return {
+    type: 'doc',
+    version: 1,
+    content: [...(existing?.content ?? []), ...(buildSampleJiraFieldsAdf(policyUrl).content ?? [])],
+  } as AdfNode;
 }
