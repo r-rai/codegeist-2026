@@ -1,8 +1,15 @@
 /**
  * Copy text synchronously inside a user click gesture (works in Forge Custom UI iframes
- * without clipboard-write permissions) with an async Clipboard API backup.
+ * without clipboard-write permissions) with an async Clipboard API backup. When `html` is
+ * given it is copied alongside as text/html, so editors paste real tables.
  */
-export async function copyTextSafely(text: string): Promise<boolean> {
+export async function copyTextSafely(text: string, html?: string): Promise<boolean> {
+  const onCopy = (e: ClipboardEvent) => {
+    if (!html || !e.clipboardData) return;
+    e.clipboardData.setData('text/plain', text);
+    e.clipboardData.setData('text/html', html);
+    e.preventDefault();
+  };
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
@@ -10,10 +17,25 @@ export async function copyTextSafely(text: string): Promise<boolean> {
   ta.style.opacity = '0';
   document.body.appendChild(ta);
   ta.select();
-  const ok = document.execCommand('copy');
-  ta.remove();
+  document.addEventListener('copy', onCopy);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } finally {
+    document.removeEventListener('copy', onCopy);
+    ta.remove();
+  }
   if (ok) return true;
   try {
+    if (html && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+        }),
+      ]);
+      return true;
+    }
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
       return true;
@@ -22,4 +44,24 @@ export async function copyTextSafely(text: string): Promise<boolean> {
     return false;
   }
   return false;
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** GFM pipe tables (blank-line separated) -> HTML tables; the first row of each becomes header cells. */
+export function markdownTablesToHtml(md: string): string {
+  return md
+    .trim()
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const rows = block
+        .split('\n')
+        .filter((l) => l.trim().startsWith('|') && !/^\|[\s:|-]+\|$/.test(l.trim()))
+        .map((l) => l.trim().slice(1, -1).split('|').map((c) => esc(c.trim())));
+      const body = rows
+        .map((cells, i) => `<tr>${cells.map((c) => (i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join('')}</tr>`)
+        .join('');
+      return `<table><tbody>${body}</tbody></table>`;
+    })
+    .join('<p></p>');
 }

@@ -30,7 +30,7 @@ SignetGate treats Confluence policy revisions as verifiable contracts rather tha
 - **Retired-Rule Traps:** Clauses removed from earlier Confluence versions become trap constraints that flag tickets citing obsolete policies.
 - **Authority & Capability Endorsement:** Distinguishes plain-text escalation committees from `@mention` sign-offs so only authorized approvers endorse rule overrides.
 
-Finance, HR, and Support teams already live in Jira and Confluence, so SignetGate prevents policy-breaking wires and unauthorized refunds without external databases or third-party SaaS dependencies.
+Finance, HR, and Support teams already live in Jira and Confluence, so SignetGate catches policy-breaking wires and unauthorized refunds before release without external databases or third-party SaaS dependencies.
 
 ---
 
@@ -40,7 +40,7 @@ The same deterministic kernel powers both the Jira issue panel and the **`Signet
 ---
 
 ## Judge 60-Second Setup Instructions
-1. Install SignetGate into Jira and Confluence using the Forge installation link above and click **Allow access** once inside any Jira issue panel.
+1. Install SignetGate into Jira and Confluence using the Forge installation link above and, the first time you open the SignetGate panel, accept the **Allow access** prompt if Jira shows one.
 2. On an unconfigured issue, SignetGate opens in **Recorded Run** mode with a **Live setup template** card: click **Copy Confluence policy table** to paste a sample policy into Confluence, then click **Copy Jira fields** to paste `key: value` fields and your Confluence page URL into the Jira issue.
-3. Post a comment starting with `Approved` and click **Refresh** in SignetGate to see live Atlassian verification immediately.
+3. Post the comment `Approved` and click **Refresh** in SignetGate to see live Atlassian verification immediately.
 4. For Rovo triage, open **Ask Rovo → SignetGate Auditor** and ask: *"Can this issue be released?"*

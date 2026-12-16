@@ -42,7 +42,7 @@ async function verifyLiveOrRecorded(requestedKey: string | undefined, consentFal
       h = await hydrate(requestedKey);
     } catch (e) {
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
-      h = { fallbackReason: 'Forge user consent required: open the SignetGate issue panel once and click Allow access' };
+      h = { fallbackReason: 'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt' };
     }
   }
   if ('request' in h) {
@@ -77,7 +77,7 @@ export const handler = makeResolver({
   verifyIssue: async (req) => {
     const payload = (req.payload ?? {}) as { issueKey?: string };
     const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    // NeedsAuthenticationError propagates so @forge/bridge shows the "Allow access" prompt.
+    // NeedsAuthenticationError is rethrown so the Forge host can show its consent prompt (first-time-user flow not yet observed: HANDOFF).
     return verifyLiveOrRecorded(payload.issueKey ?? ext.issue?.key);
   },
 });

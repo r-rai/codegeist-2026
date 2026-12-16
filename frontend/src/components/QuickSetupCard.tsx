@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { copyTextSafely } from '../lib/clipboard';
+import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -9,6 +9,9 @@ const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escala
 | Capability | Holders |
 | :--- | :--- |
 | D+:treasury-principal-override | Treasury Principal Committee |`;
+
+// Confluence pastes text/html tables as native tables; the markdown stays as the text/plain fallback.
+const POLICY_TEMPLATE_HTML = markdownTablesToHtml(CONFLUENCE_POLICY_TEMPLATE);
 
 const JIRA_FIELDS_TEMPLATE = `amount_usd: $12,000,000
 payment_type: interest
@@ -36,8 +39,8 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
     };
   }, []);
 
-  async function handleCopy(which: 'policy' | 'fields', text: string) {
-    const ok = await copyTextSafely(text);
+  async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
+    const ok = await copyTextSafely(text, html);
     if (!ok) return;
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setCopiedWhich(which);
@@ -69,7 +72,7 @@ export function QuickSetupCard({ requestedKey, fallbackReason, defaultOpen = fal
           <button
             type="button"
             className="sg-btn sg-btn-secondary"
-            onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE)}
+            onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
           >
             {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
           </button>

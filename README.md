@@ -14,7 +14,7 @@ SignetGate is a Jira issue panel plus a Rovo agent for business teams. Before a 
 Approvals in Jira are just comments and ticks. When the governing policy changes, an approval can quietly go out of date: the policy may have been edited after sign-off, a cited clause may have been retired, or the amount may exceed a ceiling nobody re-checked. Nothing in the normal workflow catches this before the money moves.
 
 ## What It Does
-1. **Hydrates live context.** Reads the Jira issue (`Field | Value` tables or `field: value` lines, `Cites:` lines, `sec:`/`int:` labels, and comments starting with `Approved`) plus the linked Confluence page and version history in Forge user context (`api.asUser()`).
+1. **Hydrates live context.** Reads the Jira issue (`Field | Value` tables or `field: value` lines, `Cites:` lines, `sec:`/`int:` labels, and each person's latest `Approved` / `Revoked` comment) plus the linked Confluence page and version history in Forge user context (`api.asUser()`).
 2. **Runs a deterministic kernel.** `verify(request, policy)` in [`src/engine/index.ts`](src/engine/index.ts) checks clause witnesses, capability (DIFC) endorsement, retired-clause honeychecks, and semantic staleness.
 3. **Shows plain-language proof + simulator.** The sidebar-first panel leads with the verdict, side-by-side policy vs. ticket deltas, who can approve, a read-only **What-if simulator**, a copyable escalation brief, and a collapsible **Technical proof** drawer (SHA-256 digests and latency). Rovo quotes the same report verbatim.
 4. **Fails honestly + 60-second onboarding.** If live data is unavailable within 10s (or no policy is linked yet), the panel shows the seeded scenario named by `seed:<ID>` badged **Recorded Run** alongside one-click **Copy Confluence policy table** and **Copy Jira fields** buttons. Seed data is never presented as live.
@@ -32,8 +32,10 @@ flowchart LR
   SEED --> K
 ```
 
-### Research Provenance (7/7 mechanisms, toy-scale and labelled)
-| # | Paper | Mechanism in SignetGate | Code |
+### Research inspirations (toy-scale)
+Each row borrows one idea from a paper at toy scale. None of them reimplements the paper's system.
+
+| # | Inspired by | Mechanism in SignetGate | Code |
 | :--- | :--- | :--- | :--- |
 | 1 | Flume DIFC (Krohn et al., SOSP 2007) | Secrecy/integrity labels and `D+:`/`D-:` capabilities. Returns the missing capabilities and the people or groups who can grant them | `src/engine/index.ts` |
 | 2 | NetPlumber (Kazemian et al., NSDI 2013) | Clause evaluation with counterexample witnesses and shadowed-clause detection | `src/engine/index.ts` |
@@ -48,14 +50,14 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios) | 0.125 ms / 0.215 ms (recorded 2026-12-09; excludes the Jira/Confluence fetch) | `docs/assets/bench.json` | `npm run bench -- --check` (re-measures and prints fresh numbers) |
-| Live adapter parses real Jira/Confluence ADF + plain `key: value` & 4-col tables | 11/11 adapter tests | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
+| Live adapter parses real Jira/Confluence ADF, plain `key: value` lines, header-mapped clause tables and approval rules (latest decision per approver, no self-endorsed overrides) | 17/17 adapter tests | `docs/probes/cp2-adf/jira-issue.json` | `npm run test:smoke` |
 
 ## Judge Setup (copy-paste, no admin steps)
 Install the app from the sharing link into Jira and Confluence. It requests read-only scopes: `read:jira-work`, `read:confluence-content.all`, `read:page:confluence`. The first time you open the panel, Forge may ask you to **Allow access**, because reads run as you.
 
-Then create the three policy pages and three issues below—or, on any unconfigured Jira issue, expand **Live setup template** inside SignetGate and click **Copy Confluence policy table** + **Copy Jira fields** (`field: value` lines work without building a Jira table, and `Escalation` / `Section` columns are optional in Confluence). In a **Holders** cell, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, just names who to escalate to. So @mention yourself where the table says `@approver`, and leave the override rows as plain text: if you @mentioned yourself there, your own `Approved` comment would endorse the violation. For each issue, open **•••/Apps → SignetGate** once to add the panel. On an issue with no linked policy yet, the panel shows the five Recorded Run reference scenarios and says what to add.
+Then create the three policy pages and three issues below—or, on any unconfigured Jira issue, expand **Live setup template** inside SignetGate and click **Copy Confluence policy table** + **Copy Jira fields** (`field: value` lines work without building a Jira table, and `Escalation` / `Section` columns are optional in Confluence). In a **Holders** cell, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, just names who to escalate to. So @mention yourself where the table says `@approver`, and leave the override rows as plain text. Even if you @mention yourself in an override row, your `Approved` comment on an issue you reported never endorses a violation: a requester cannot sign off their own policy override. For each issue, open **•••/Apps → SignetGate** once to add the panel. On an issue with no linked policy yet, the panel shows the five Recorded Run reference scenarios and says what to add.
 
-**Note:** An `int:<tag>` label on the issue satisfies the policy's baseline integrity; only escalation clauses require an approver holding `D+:<tag>`.
+**Note:** Issue labels only describe the request; they never grant anything. The `Release target` integrity tag and every escalation tag need an approver @mentioned in that capability's Holders row. Each person's latest `Approved` (or `Revoked` / `Rejected`) comment is their decision, so a STALE verdict clears once every approver's latest `Approved` is on the current policy version (or they post `Revoked`).
 
 ### Policy page 1 — "Meridian Treasury — Wire Release SOP"
 | Clause | Field | Operator | Value | Escalation | Section |
@@ -122,7 +124,7 @@ Both versions carry these two tables:
 **Publish v2** only after issue 3 is approved. In v2, fix just the typos ("into", "calendar").
 
 ### Issues (any Jira project)
-Each issue's description holds a `Field | Value` table and then a `Cites:` line. Link the policy page with Jira's **Link work item → Confluence page** picker. You can also paste the page URL into the description: a `/pages/<id>/…` or `/pages/edit-v2/<id>` URL works, but a `/wiki/x/…` short link does not. Add the labels, then post a comment starting with `Approved`.
+Each issue's description holds a `Field | Value` table and then a `Cites:` line. Link the policy page with Jira's **Link work item → Confluence page** picker. You can also paste the page URL into the description: a `/pages/<id>/…`, `/pages/edit-v2/<id>` or `/wiki/x/…` short link all work. Add the labels, then post the comment `Approved` (notes may follow after `.`, `,`, `—` or a new line; `Approved?` and `Approved for …` do not count).
 
 | Issue | Policy page | Cites | Labels | Expected verdict |
 | :--- | :--- | :--- | :--- | :--- |

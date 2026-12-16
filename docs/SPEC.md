@@ -89,7 +89,7 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
 ## 3. Anti-Wrapper Technical Depth, Two-Tier Timeout & Cost Contract
 - **Research / Paper-to-Toy Provenance.** Each paper is reduced to a toy-scale, deterministic, honestly-labeled mechanism. Nothing wraps an LLM prompt.
   - **Kernel (`src/engine/` (moved from `lib/signet-engine/` at CP1: Forge does not bundle `../lib`), zero deps, zero LLM calls):**
-    1. **Flume DIFC** (*Krohn et al., SOSP 2007*): secrecy/integrity label sets and approver capabilities `D+:<tag>` / `D-:<tag>`. It checks `S_src \ D-(approvers) ⊆ S_dst` and `I_dst' \ D+(approvers) ⊆ I_src`, where `I_dst'` = destination integrity ∪ escalation tags of violated clauses. It returns the missing capabilities and the eligible groups.
+    1. **Flume DIFC** (*Krohn et al., SOSP 2007*): secrecy/integrity label sets and approver capabilities `D+:<tag>` / `D-:<tag>`. It checks `S_src \ D-(approvers) ⊆ S_dst` and `I_dst' \ D+(approvers) = ∅` (CP3 P0, HANDOFF 2026-12-16: issue `int:` labels are requester-asserted and never raise integrity), where `I_dst'` = destination integrity ∪ escalation tags of violated clauses. It returns the missing capabilities and the eligible groups.
     2. **NetPlumber** (*Kazemian et al., NSDI 2013*), toy version: evaluates each policy clause `(field, op, value)` against the payload. It emits concrete counterexample witnesses and **shadowed** clauses, meaning clauses that a tighter same-field clause makes never decisive.
     3. **Honeywords** (*Juels & Rivest, CCS 2013*): every clause present in an earlier policy version but absent from the current one becomes a honey-constraint. The check trips when a request cites a retired clause, or when it satisfies a retired clause while violating the current clause on the same field.
     4. **Adapton** (*Hammer et al., PLDI 2014*), toy version: a SHA-256 digest over the semantic clause tuples `[id, field, op, value]`, sorted by id. Prose and anchors are excluded. A policy version change with an equal digest is an **early cutoff** (not stale).
@@ -196,14 +196,14 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
     - `destination`: same format, declared on the policy page's `Release target` table.
   - **Policy:**
     - The first Confluence page link in the issue.
-    - Clause table columns: `Clause | Field | Operator | Value | Escalation | Section`.
+    - Clause table columns: `Clause | Field | Operator | Value | Escalation | Section`, matched by header name (`Escalation` and `Section` optional).
     - Versions come from Confluence page version history.
   - **Approvals:**
-    - Jira comments whose first word is `Approved`. The comment author is the approver.
+    - Jira comments that are a standalone `Approved` (optionally followed by `.`/`!`/`,`/`:`/`;`/dash/new line and notes). The comment author is the approver. Each author's latest `Approved` or `Revoked`/`Rejected`/`Withdrawn`/`Not approved` comment is their one decision (CP3 P0, HANDOFF 2026-12-16).
     - `policyVersion` is the page version current at comment time.
   - **Capabilities (no admin setup):**
     - The policy page carries a `Capability | Holders` table. A `Holders` cell contains Confluence @mentions, which store `accountId`.
-    - An approver holds a capability iff the approver's `accountId` is mentioned in its row.
+    - An approver holds a capability iff the approver's `accountId` is mentioned in its row, except that the issue reporter's approval never carries escalation-tag capabilities (no self-endorsed overrides; CP3 P0, HANDOFF 2026-12-16).
     - `capabilityGrants` maps each capability to the holders' display names. `eligibleGroups` then lists those names, or team names in seed.
     - No Atlassian groups and no user/group scopes are involved.
   - **Normalization (adapter, before `verify()` and before the digest):**

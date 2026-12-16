@@ -193,7 +193,8 @@ export async function verify(
   }
   const policyDiffOk = witnesses.length === 0;
 
-  // 3. Flume DIFC check: S_src \ D-(approvers) <= S_dst and I_dst' \ D+(approvers) <= I_src
+  // 3. Flume DIFC check: S_src \ D-(approvers) <= S_dst and I_dst' \ D+(approvers) = {}.
+  // The issue's own int: labels are requester-asserted, so they never raise integrity (Flume: that needs D+).
   const dstSecrecy = new Set(request.destination.secrecy);
   const missingMinus: string[] = [];
   for (const tag of request.labels.secrecy) {
@@ -202,14 +203,8 @@ export async function verify(
     }
   }
 
-  const srcIntegrity = new Set(request.labels.integrity);
   const missingPlus: string[] = [];
-  for (const tag of request.destination.integrity) {
-    if (!srcIntegrity.has(tag) && !heldPlus.has(tag)) {
-      pushUnique(missingPlus, tag);
-    }
-  }
-  for (const tag of escalationTags) {
+  for (const tag of [...request.destination.integrity, ...escalationTags]) {
     if (!heldPlus.has(tag)) {
       pushUnique(missingPlus, tag);
     }

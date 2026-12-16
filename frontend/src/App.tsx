@@ -91,7 +91,7 @@ function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
 function fallbackReasonOf(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return /authenticat|consent|allow access/i.test(msg)
-    ? 'Forge user consent required: click Allow access on this panel (or reload the issue) to read live data'
+    ? 'SignetGate needs your one-time permission to read Jira and Confluence as you: reload the issue and accept the Allow access prompt if Jira shows one, then click Refresh'
     : msg;
 }
 
@@ -630,7 +630,7 @@ export default function App() {
             </div>
 
             <p className="sg-provenance-line">
-              Deterministic zero-LLM kernel: Adapton · NetPlumber · Flume DIFC · Honeywords
+              Deterministic zero-LLM kernel, with ideas borrowed from Flume DIFC, NetPlumber, Honeywords and Adapton
             </p>
           </details>
 
