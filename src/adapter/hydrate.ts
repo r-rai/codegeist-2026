@@ -4,6 +4,7 @@ import { computePolicyDigest, findShadowedClauseIds } from '../engine/index';
 import type { PolicyClause, PolicyVersion } from '../engine/contracts';
 import {
   assemble,
+  NO_CLAUSE_TABLE,
   findPageIds,
   pageAdf,
   parseCapabilities,
@@ -91,8 +92,9 @@ async function hydrateSinglePolicy(
           route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
         ),
       ).catch((e) => {
-        if (e instanceof NeedsAuthenticationError) throw e;
-        return null; // never let one purged/429 older version abort current verification
+        // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
+        if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) return null;
+        throw e;
       }),
     ),
   );
@@ -149,30 +151,18 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
     };
   }
 
-  let firstFailure: Hydrated | undefined;
+  // Fail closed: only a page that loaded and has no Clause table is skipped. Any error stops here,
+  // so a restricted governing page can never fall through to a laxer second link.
   for (const pageId of pageIds) {
-    try {
-      const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
-      if ('request' in assembled) {
-        return {
-          ...assembled,
-          labels,
-          versionsTruncated,
-          commentsTruncated,
-        };
-      }
-      if (!firstFailure) {
-        firstFailure = { ...assembled, labels, versionsTruncated, commentsTruncated };
-      }
-    } catch (e) {
-      if (e instanceof NeedsAuthenticationError) throw e;
-      if (!firstFailure) {
-        firstFailure = { fallbackReason: e instanceof Error ? e.message : String(e), labels };
-      }
+    const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
+    if ('request' in assembled) {
+      return { ...assembled, labels, versionsTruncated, commentsTruncated };
+    }
+    if (assembled.fallbackReason !== NO_CLAUSE_TABLE) {
+      return { ...assembled, labels, versionsTruncated, commentsTruncated };
     }
   }
-
-  return firstFailure ?? { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
+  return { fallbackReason: NO_CLAUSE_TABLE, labels };
 }
 
 /**

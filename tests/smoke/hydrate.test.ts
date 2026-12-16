@@ -295,3 +295,85 @@ describe('ADF edge cases', () => {
     expect(findTable(doc, 'Clause')).toHaveLength(1);
   });
 });
+
+describe('fail closed (red-team v3.0.0)', () => {
+  const cellsRow = (cells: string[]) => ({
+    type: 'tableRow',
+    content: cells.map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })),
+  });
+  const policy = (id: string, version: number, rows: string[][]) => ({
+    id,
+    title: 'Policy',
+    version: { number: version, createdAt: '2026-12-02T00:00:00Z' },
+    body: {
+      atlas_doc_format: {
+        value: JSON.stringify({ type: 'doc', content: [{ type: 'table', content: [cellsRow(['Clause', 'Field', 'Operator', 'Value']), ...rows.map(cellsRow)] }] }),
+      },
+    },
+    _links: { webui: `/spaces/SGP/pages/${id}/Policy`, base: 'https://site.test/wiki' },
+  });
+  const twoLinks = ['55', '77'].map((id) => ({ object: { url: `https://site.test/wiki/spaces/SGP/pages/${id}/P` } }));
+  const fail = (status: number) => Promise.resolve({ ok: false, status, json: async () => ({}) });
+  const jira = (links: unknown, iss: unknown = issue) => (r: unknown) =>
+    String((r as { value?: string }).value ?? r).includes('remotelink') ? ok(links) : ok(iss);
+
+  it('a restricted first policy link never falls through to a laxer second link', async () => {
+    const c = {
+      requestJira: jira(twoLinks),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/pages/55')) return fail(403);
+        return u.includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(policy('77', 1, [['L-1', 'amount_usd', '<=', '999999999']]));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const h = await hydrate('SUP-1', c);
+    expect('request' in h).toBe(false);
+    expect(h).toMatchObject({ fallbackReason: expect.stringContaining('HTTP 403') });
+  });
+
+  it('a throttled older version (429) falls back instead of skipping a retired-clause trap', async () => {
+    const c = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return ok({ results: [{ number: 2 }, { number: 1 }] });
+        if (u.includes('version=1')) return fail(429);
+        return ok(policy('77', 2, [['B-1', 'refund_window_days', '<=', '30']]));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    expect(await hydrate('SUP-1', c)).toMatchObject({ fallbackReason: expect.stringContaining('HTTP 429') });
+  });
+
+  it('a native Jira field beats a description line with the same key', async () => {
+    const iss = {
+      key: 'FIN-9',
+      names: { customfield_10050: 'Amount USD' },
+      fields: {
+        summary: 'Wire',
+        labels: [],
+        customfield_10050: 12_000_000,
+        description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'amount_usd: 1' }] }] },
+      },
+    };
+    const c = {
+      requestJira: jira([twoLinks[1]], iss),
+      requestConfluence: (r: unknown) =>
+        String((r as { value?: string }).value ?? r).includes('/versions')
+          ? ok({ results: [{ number: 1 }] })
+          : ok(policy('77', 1, [['T-4.2', 'amount_usd', '<=', '7800000']])),
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const h = await hydrate('FIN-9', c);
+    expect('request' in h && h.request.payload.amount_usd).toBe(12_000_000);
+  });
+
+  it('a duplicated clause id falls back instead of silently dropping a rule', async () => {
+    const c = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: (r: unknown) =>
+        String((r as { value?: string }).value ?? r).includes('/versions')
+          ? ok({ results: [{ number: 1 }] })
+          : ok(policy('77', 1, [['C-1', 'amount_usd', '<=', '100'], ['C-1', 'currency', '==', 'USD']])),
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    expect(await hydrate('SUP-1', c)).toMatchObject({ fallbackReason: 'clause C-1 appears twice in the policy table' });
+  });
+});

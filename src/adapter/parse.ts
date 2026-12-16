@@ -259,6 +259,8 @@ export function parseClauses(page: AdfNode): PolicyClause[] | null {
       text: '',
     };
     if (!NO_ESCALATION.has(esc.toLowerCase())) clause.escalation = esc;
+    // a pasted duplicate row would silently drop a rule; fail closed instead
+    if (byId.has(id)) throw new Error(`clause ${id} appears twice in the policy table`);
     byId.set(id, clause);
   }
   return [...byId.values()];
@@ -486,6 +488,9 @@ export type Assembled =
  * Map raw Jira + Confluence responses to the frozen contract.
  * `pages` holds the current page plus any historical versions, each with an ADF body.
  */
+export const NO_CLAUSE_TABLE =
+  'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table (Escalation & Section optional)';
+
 export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
   const description = issue.fields.description ?? {};
   const sorted = [...pages].sort((a, b) => a.version.number - b.version.number);
@@ -506,10 +511,7 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
       return { fallbackReason: e instanceof Error ? e.message : String(e) };
     }
     if (clauses === null && p === current) {
-      return {
-        fallbackReason:
-          'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table (Escalation & Section optional)',
-      };
+      return { fallbackReason: NO_CLAUSE_TABLE };
     }
     versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: clauses ?? [] });
   }
@@ -560,7 +562,8 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
   }
 
   const clauseFields = new Set(currentClauses.map((c) => c.field));
-  const payload = { ...parseNativeFields(issue, clauseFields), ...parsePayload(description) };
+  // native Jira fields win: a free-text description line must not override the structured value approvers see
+  const payload = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
 
   const releaseRows = findTable(currentAdf, 'Release target') ?? [];
   const releaseValues = releaseRows.map((r) => cell(r, 1)).filter(Boolean);
