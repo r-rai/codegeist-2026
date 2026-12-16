@@ -182,7 +182,7 @@ SignetGate's deterministic kernel and perceptual UI draw directly on peer-review
 | Name | Category | Role |
 | :--- | :--- | :--- |
 | None at runtime | Runtime AI model | The verifier is 100% deterministic; product LLM spend is $0. Rovo's Atlassian-hosted LLM invokes our deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp`) and formats their outputs |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads/writes, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads and user-triggered writes, one `asApp` issue-property write (`signetgate.pageId`) that indexes the blast radius, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
 | React + Vite | Open-source library | Jira + Confluence Custom UI and local Demo Mode |
 | Vitest, vite-node | Open-source library | Smoke tests and benchmark regenerator |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |
