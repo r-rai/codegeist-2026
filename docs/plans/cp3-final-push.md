@@ -20,3 +20,9 @@ If a session ends mid-order: `git log --oneline main..claude/final-push`, read t
 - **Open, user-owned:** install link + YouTube URL in `docs/DEVPOST-SUBMISSION.md:3-4` (no fabricated URLs); LICENSE (not required by rules).
 - Breaker (`reviewer`): BLOCK, 4 P0 + 9 P1 + 5 P2. Fixed in `e42c3a3` (fail-closed P0s) and `272b9bb` (P1s). Remaining low-priority items listed in `docs/HANDOFF.md` Recent Decisions.
 - Live on dev 4.3.0: FIN-1/2/3 unchanged, CQL picker works, byline blast radius was empty (pre-existing since v3.0.0). Fixed with an indexed issue property, then verified live.
+
+## Resume here (quota cut, 2026-12-16)
+1. `src/adapter/parse.ts:415` NEGATED_APPROVAL_RE: "Approved, no concerns" / "Approved, looks good, nothing pending" read as NOT approved (fails closed, but a judge typing that sees Unverified). Fix: treat only negations that come *before* "approved" or right after it ("approved? no", "approved pending X", "approved but hold") as negation; add tests for both directions, including "Approved — not until legal signs" (must stay unapproved).
+2. Re-run `judge-auditor` on `claude/final-push` (last score 39.5/50 on v3.0.0) and act on cheap findings.
+3. Optional: live create-and-link on a scratch prose issue (then delete the issue + trash the page).
+4. Antigravity: merge `claude/final-push` → `main`, `forge deploy -e production --approve MAJOR_VERSION_RULE`, re-run `forge eligibility` into `docs/probes/cp3-runs-on-atlassian.txt`.
