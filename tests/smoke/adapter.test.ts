@@ -9,6 +9,7 @@ import {
   type AdfNode,
   parseJiraTime,
   type ConfluencePage,
+  type JiraComment,
   type JiraIssue,
 } from '../../src/adapter/parse';
 import { verify } from '../../src/engine/index';
@@ -45,7 +46,9 @@ describe('live adapter (ADF fixtures from docs/probes/cp2-adf)', () => {
     expect(pageIdFromUrl('https://x.atlassian.net/wiki/spaces/SGP/pages/4096001/Wire+Release+SOP')).toBe('4096001');
     expect(pageIdFromUrl('https://x.atlassian.net/wiki/spaces/SGP/pages/edit-v2/4096001')).toBe('4096001');
     expect(pageIdFromUrl('https://x.atlassian.net/wiki/pages/viewpage.action?pageId=4096001')).toBe('4096001');
-    expect(pageIdFromUrl('https://x.atlassian.net/wiki/x/AbCd')).toBeNull();
+    // live check 2026-12-16: /wiki/x/AYA_ redirected to page 4096001
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/x/AYA_')).toBe('4096001');
+    expect(pageIdFromUrl('https://x.atlassian.net/wiki/x/AAE')).toBe('256'); // trimmed trailing A/= restored
   });
 
   it('plain-text Holders name the escalation group but grant nothing', async () => {
@@ -224,5 +227,96 @@ describe('live adapter (ADF fixtures from docs/probes/cp2-adf)', () => {
         text: '',
       },
     ]);
+  });
+});
+
+describe('approval trust model + forgiving clause tables', () => {
+  const kofi = issue.fields.comment?.comments?.[0].author ?? {};
+  const halvard = { accountId: '60ad3000aa00bb00cc00dd01', displayName: 'Halvard Lindqvist' };
+  const AFTER_V3 = '2026-12-09T09:06:40.630-0500';
+  const comment = (text: string, created = AFTER_V3, author: { accountId?: string; displayName?: string } = kofi) => ({
+    author,
+    created,
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+  });
+  const assembleWith = (comments: JiraComment[], reporter = issue.fields.reporter, amount?: number) => {
+    const out = assemble({ ...issue, fields: { ...issue.fields, reporter, comment: { comments } } }, [v1, current]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    if (amount !== undefined) out.request.payload.amount_usd = amount;
+    return out;
+  };
+
+  it('one decision per author: re-approval replaces an older approval and duplicates count once', () => {
+    const { request } = assembleWith([
+      comment('Approved', '2026-12-09T08:54:00.000-0500'), // under v1
+      comment('Approved.', AFTER_V3),
+      comment('approved — duplicate', AFTER_V3),
+    ]);
+    expect(request.approvals).toHaveLength(1);
+    expect(request.approvals[0].policyVersion).toBe(3);
+  });
+
+  it('a later Revoked/Rejected comment by the same author removes their approval', () => {
+    const { request } = assembleWith([comment('Approved'), comment('Revoked: wrong counterparty', '2026-12-10T09:00:00.000-0500')]);
+    expect(request.approvals).toEqual([]);
+  });
+
+  it('only a standalone Approved counts', () => {
+    for (const text of ['Approved? No, hold this!', 'Approved for staging only', 'Unapproved', 'Not approved']) {
+      expect(assembleWith([comment(text)]).request.approvals, text).toEqual([]);
+    }
+    for (const text of ['Approved', 'Approved.', 'Approved — treasury operations review complete.', 'APPROVED: see notes', 'Approved, ship it']) {
+      expect(assembleWith([comment(text)]).request.approvals, text).toHaveLength(1);
+    }
+    const para = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
+    const twoParagraphs = { ...comment(''), body: { type: 'doc', content: [para('Approved'), para('Looks good')] } };
+    const hardBreak = {
+      ...comment(''),
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }, { type: 'hardBreak' }, { type: 'text', text: 'Looks good' }] }] },
+    };
+    expect(assembleWith([twoParagraphs]).request.approvals).toHaveLength(1);
+    expect(assembleWith([hardBreak]).request.approvals).toHaveLength(1);
+  });
+
+  it("the reporter's approval keeps base capabilities but never endorses their own violation", async () => {
+    const own = assembleWith([comment('Approved', AFTER_V3, halvard)], halvard, 20_000_000);
+    expect(own.request.approvals[0].capabilities).toEqual([]); // Halvard holds only the override
+    const ownReport = await verify(own.request, own.policy);
+    expect(ownReport.verdict).toBe('blocked');
+    expect(ownReport.policyDiffProof.witnesses.every((w) => !w.endorsed)).toBe(true);
+    expect(ownReport.difcProof.eligibleGroups).not.toContain('Halvard Lindqvist'); // never told to approve their own override
+
+    const independent = assembleWith([comment('Approved', AFTER_V3, kofi), comment('Approved', AFTER_V3, halvard)], issue.fields.reporter, 20_000_000);
+    expect(independent.request.approvals.map((a) => a.capabilities)).toEqual([
+      ['D+:treasury-interest-release'],
+      ['D+:treasury-principal-override'],
+    ]);
+    expect((await verify(independent.request, independent.policy)).verdict).toBe('verified');
+  });
+
+  it('an issue int: label without an approver holding D+ does not satisfy release integrity', async () => {
+    const { request, policy } = assembleWith([comment('Approved', AFTER_V3, halvard)]); // halvard: no base capability
+    expect(request.labels.integrity).toContain('treasury-interest-release');
+    const report = await verify(request, policy);
+    expect(report.verdict).toBe('blocked');
+    expect(report.difcProof.missingPlus).toEqual(['treasury-interest-release']);
+  });
+
+  it('maps clause columns by header name, so a table without Escalation keeps Section as the anchor', () => {
+    const header = ['Clause', 'Field', 'Operator', 'Value', 'Section'];
+    const cells = (vals: string[], type: string) =>
+      vals.map((t) => ({ type, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] }));
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [{ type: 'table', content: [
+        { type: 'tableRow', content: cells(header, 'tableHeader') },
+        { type: 'tableRow', content: cells(['T-4.2', 'amount_usd', '<=', '$7,800,000', '4-2-interest-wire-ceiling'], 'tableCell') },
+      ] }],
+    };
+    const out = assemble(issue, [{ ...current, body: { atlas_doc_format: { value: JSON.stringify(doc) } } }]);
+    if (!('request' in out)) throw new Error(out.fallbackReason);
+    expect(out.policy.versions[0].clauses[0]).toEqual({
+      id: 'T-4.2', field: 'amount_usd', op: '<=', value: 7_800_000, anchor: '4-2-interest-wire-ceiling', text: '',
+    });
   });
 });

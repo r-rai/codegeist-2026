@@ -51,15 +51,19 @@ function* tables(n: AdfNode): Generator<AdfNode> {
   else for (const c of n.content ?? []) yield* tables(c);
 }
 
-/** Body rows (cells) of the first table, in document order (also inside layouts/panels/expands), whose header row's first cell is `firstHeader`. */
-export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
+/** Header row (lowercased) and body rows of the first table, in document order (also inside layouts/panels/expands), whose header row's first cell is `firstHeader`. */
+function findTableWithHeader(doc: AdfNode, firstHeader: string): { header: string[]; rows: Row[] } | null {
   for (const t of tables(doc)) {
     const rows = (t.content ?? []).map((r) => r.content ?? []);
     if (rows.length > 0 && nodeText(rows[0][0]).trim().toLowerCase() === firstHeader.toLowerCase()) {
-      return rows.slice(1);
+      return { header: rows[0].map((c) => nodeText(c).trim().toLowerCase()), rows: rows.slice(1) };
     }
   }
   return null;
+}
+
+export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
+  return findTableWithHeader(doc, firstHeader)?.rows ?? null;
 }
 
 const cell = (r: Row, i: number) => nodeText(r[i]).trim();
@@ -122,20 +126,26 @@ const NO_ESCALATION = new Set(['', '-', '—', '–', 'none']);
 
 /** Clause table -> clauses; `null` if the version has no clause table; throws on a malformed row. */
 export function parseClauses(page: AdfNode): PolicyClause[] | null {
-  const rows = findTable(page, 'Clause');
-  if (!rows) return null;
-  return rows
+  const table = findTableWithHeader(page, 'Clause');
+  if (!table) return null;
+  // Columns by header name, so a table without Escalation never reads Section as an escalation tag.
+  const col = (prefix: string, fallback: number) => {
+    const i = table.header.findIndex((h) => h.startsWith(prefix));
+    return i >= 0 ? i : fallback;
+  };
+  const [cField, cOp, cValue, cEsc, cSection] = [col('field', 1), col('operator', 2), col('value', 3), col('escalation', -1), col('section', -1)];
+  return table.rows
     .filter((r) => cell(r, 0))
     .map((r) => {
-      const op = OPS[cell(r, 2)];
-      if (!op) throw new Error(`clause ${cell(r, 0)} has unsupported operator "${cell(r, 2)}"`);
-      const esc = cell(r, 4);
+      const op = OPS[cell(r, cOp)];
+      if (!op) throw new Error(`clause ${cell(r, 0)} has unsupported operator "${cell(r, cOp)}"`);
+      const esc = cell(r, cEsc);
       const clause: PolicyClause = {
         id: cell(r, 0),
-        field: cell(r, 1),
+        field: cell(r, cField),
         op,
-        value: normalize(cell(r, 3)),
-        anchor: cell(r, 5),
+        value: normalize(cell(r, cValue)),
+        anchor: cell(r, cSection),
         text: '',
       };
       if (!NO_ESCALATION.has(esc.toLowerCase())) clause.escalation = esc;
@@ -168,7 +178,23 @@ export function parseJiraTime(s: string): number {
 }
 
 export function pageIdFromUrl(url: string): string | null {
+  const tiny = url.match(/\/wiki\/x\/([A-Za-z0-9_-]+)/)?.[1];
+  if (tiny) return tinyLinkPageId(tiny);
   return url.match(/\/pages\/(?:edit(?:-v2)?\/)?(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
+}
+
+/** Confluence `/wiki/x/<tiny>` short links are base64url (`-`→`/`, `_`→`+`, trailing `A`/`=` trimmed) of the little-endian page id. */
+export function tinyLinkPageId(tiny: string): string | null {
+  const b64 = tiny.replace(/-/g, '/').replace(/_/g, '+');
+  let bytes: string;
+  try {
+    bytes = atob(b64 + 'A'.repeat((4 - (b64.length % 4)) % 4)); // padding with A only adds zero high bytes
+  } catch {
+    return null;
+  }
+  let id = 0n;
+  for (let i = bytes.length - 1; i >= 0; i--) id = id * 256n + BigInt(bytes.charCodeAt(i));
+  return id > 0n ? id.toString() : null;
 }
 
 /** SPEC §4: the first Confluence page link in the issue (remote links, then description links). */
@@ -202,7 +228,7 @@ export interface JiraIssue {
     summary?: string;
     description?: AdfNode | null;
     labels?: string[];
-    reporter?: { displayName?: string };
+    reporter?: { accountId?: string; displayName?: string };
     project?: { name?: string };
     comment?: { comments?: JiraComment[]; total?: number };
   };
@@ -218,6 +244,58 @@ export interface ConfluencePage {
 export function pageAdf(page: ConfluencePage): AdfNode {
   const v = page.body?.atlas_doc_format?.value;
   return typeof v === 'string' ? (JSON.parse(v) as AdfNode) : (v ?? {});
+}
+
+// "Approved" must stand alone: "Approved." / "Approved, ship it" / "Approved — notes" / "Approved" + new line count;
+// "Approved? No" / "Approved for staging only" do not.
+const APPROVED_RE = /^\s*approved[ \t]*(?:[.!,:;—–-]|\r?\n|$)/i;
+const REVOKED_RE = /^\s*(?:revoked|rejected|withdrawn|not approved)\b/i;
+
+/**
+ * One decision per author: their latest Approved / Revoked comment wins, so a re-approval replaces an
+ * older one and a revocation removes it. The reporter's own approval never carries escalation
+ * capabilities: a requester may sign an in-policy release but cannot endorse their own violation.
+ */
+export function parseApprovals(
+  issue: JiraIssue,
+  versions: PolicyVersion[],
+  caps: Record<string, { ids: string[] }>,
+): Approval[] {
+  const escalationCaps = escalationCapsOf(versions);
+  const reporterId = issue.fields.reporter?.accountId;
+  const latest = new Map<string, Approval | null>();
+  const comments = [...(issue.fields.comment?.comments ?? [])].sort(
+    (a, b) => parseJiraTime(a.created) - parseJiraTime(b.created),
+  );
+  for (const c of comments) {
+    const text = nodeText(c.body);
+    const approved = APPROVED_RE.test(text);
+    if (!approved && !REVOKED_RE.test(text)) continue;
+    const id = c.author?.accountId ?? '';
+    const name = c.author?.displayName ?? 'Unknown approver';
+    if (!approved) {
+      latest.set(id || name, null);
+      continue;
+    }
+    const at = parseJiraTime(c.created);
+    const selfApproval = Boolean(id && reporterId && id === reporterId);
+    latest.set(id || name, {
+      approver: name,
+      group: '',
+      approvedAt: new Date(at).toISOString(),
+      policyVersion: Math.max(0, ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version)),
+      capabilities: Object.entries(caps)
+        .filter(([cap, h]) => id && h.ids.includes(id) && !(selfApproval && escalationCaps.has(cap)))
+        .map(([cap]) => cap),
+    });
+  }
+  return [...latest.values()].filter((a): a is Approval => a !== null);
+}
+
+/** D+ capabilities that endorse an escalation on the current policy version. */
+function escalationCapsOf(versions: PolicyVersion[]): Set<string> {
+  const current = versions[versions.length - 1];
+  return new Set((current?.clauses ?? []).flatMap((c) => (c.escalation ? [`D+:${c.escalation}`] : [])));
 }
 
 export type Assembled =
@@ -259,21 +337,14 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
   const currentAdf = pageAdf(current);
   const caps = parseCapabilities(currentAdf);
   const capabilityGrants: Record<string, string[]> = {};
-  for (const [cap, h] of Object.entries(caps)) capabilityGrants[cap] = h.names;
+  const escalationCaps = escalationCapsOf(versions);
+  const reporterName = issue.fields.reporter?.displayName;
+  // The requester can't endorse their own override, so "who can approve" must not name them for one.
+  for (const [cap, h] of Object.entries(caps)) {
+    capabilityGrants[cap] = escalationCaps.has(cap) ? h.names.filter((n) => n !== reporterName) : h.names;
+  }
 
-  const approvals: Approval[] = (issue.fields.comment?.comments ?? [])
-    .filter((c) => /^\s*approved\b/i.test(nodeText(c.body)))
-    .map((c) => {
-      const at = parseJiraTime(c.created);
-      const id = c.author?.accountId ?? '';
-      return {
-        approver: c.author?.displayName ?? 'Unknown approver',
-        group: '',
-        approvedAt: new Date(at).toISOString(),
-        policyVersion: Math.max(0, ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version)),
-        capabilities: Object.entries(caps).filter(([, h]) => id && h.ids.includes(id)).map(([cap]) => cap),
-      };
-    });
+  const approvals = parseApprovals(issue, versions, caps);
 
   const webui = current._links?.webui ?? '';
   return {
