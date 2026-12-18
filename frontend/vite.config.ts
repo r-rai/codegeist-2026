@@ -12,7 +12,13 @@ export default defineConfig({
   },
   server: {
     fs: {
-      allow: ['..'],
+      allow: [
+        __dirname,
+        path.resolve(__dirname, '../src/engine'),
+        path.resolve(__dirname, '../src/summary.ts'),
+        path.resolve(__dirname, '../src/adapter'),
+        path.resolve(__dirname, '../seed'),
+      ],
     },
   },
   build: {

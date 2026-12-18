@@ -13,8 +13,7 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
+  ta.className = 'sg-copy-staging';
   document.body.appendChild(ta);
   ta.select();
   document.addEventListener('copy', onCopy);

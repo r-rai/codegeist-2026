@@ -3,10 +3,17 @@ import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
 import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
-import { pageAdf, pageIdFromUrl, parseClauses, parsePayload, type ConfluencePage, type JiraIssue } from './adapter/parse';
+import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
 import { descriptionWithSampleFields, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
 import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
-import { postAuditComment, verifyLiveOrRecorded } from './service';
+import {
+  ISSUE_KEY_RE,
+  PAGE_ID_RE,
+  mapWithConcurrency,
+  postAuditComment,
+  verifyLiveOrRecorded,
+  withDeadline,
+} from './service';
 
 export {
   verifyApprovalAction,
@@ -22,10 +29,23 @@ const LOZENGE_APPEARANCE: Record<Verdict, { label: string; type: 'success' | 're
   unverified: { label: 'Unverified', type: 'default' },
 };
 
+function contextIssueKey(req: { context?: { extension?: unknown } }): string | undefined {
+  const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
+  const key = ext.issue?.key?.trim().toUpperCase();
+  return key && ISSUE_KEY_RE.test(key) ? key : undefined;
+}
+
+function contextPageId(req: { context?: { extension?: unknown } }): string | undefined {
+  const ext = (req.context?.extension ?? {}) as { content?: { id?: string } };
+  const id = ext.content?.id?.trim();
+  return id && PAGE_ID_RE.test(id) ? id : undefined;
+}
+
 /** `jira:issueContext` dynamicProperties handler: always-visible lozenge in Jira Details pane. */
 export async function contextStatusHandler(payload: unknown) {
   const rec = (payload ?? {}) as { extension?: { issue?: { key?: string } }; issue?: { key?: string } };
-  const issueKey = rec.extension?.issue?.key ?? rec.issue?.key;
+  const rawKey = (rec.extension?.issue?.key ?? rec.issue?.key)?.trim().toUpperCase();
+  const issueKey = rawKey && ISSUE_KEY_RE.test(rawKey) ? rawKey : undefined;
   if (!issueKey) {
     return { status: { type: 'lozenge', value: { label: 'Check', type: 'default' } } };
   }
@@ -51,18 +71,15 @@ export async function contextStatusHandler(payload: unknown) {
 
 export const handler = makeResolver({
   verifyIssue: async (req) => {
-    const payload = (req.payload ?? {}) as { issueKey?: string };
-    const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    const key = payload.issueKey?.trim() || ext.issue?.key?.trim() || undefined;
+    // Host-verified extension context is authoritative; never accept client-supplied issueKey overrides.
+    const key = contextIssueKey(req);
     // NeedsAuthenticationError is rethrown so the Forge host can show its consent prompt.
     return verifyLiveOrRecorded(key);
   },
 
   /** 20-second fresh-site launchpad: creates a Confluence sample policy page and links it to the current Jira issue. */
   createAndLinkSamplePolicy: async (req) => {
-    const payload = (req.payload ?? {}) as { issueKey?: string };
-    const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    const issueKey = (payload.issueKey?.trim() || ext.issue?.key?.trim() || '').toUpperCase();
+    const issueKey = contextIssueKey(req);
     if (!issueKey) throw new Error('No Jira issue key in context');
 
     const client = api.asUser();
@@ -150,7 +167,7 @@ export const handler = makeResolver({
   /** CQL search for Confluence pages so users can link any existing policy in one click. */
   searchConfluencePolicies: async (req) => {
     const payload = (req.payload ?? {}) as { query?: string };
-    const q = (payload.query ?? '').replace(/["\\]/g, '').trim();
+    const q = (payload.query ?? '').replace(/["\\*?~\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
     const client = api.asUser();
     const cql = q ? `type = page AND title ~ "${q}" ORDER BY lastmodified DESC` : 'type = page ORDER BY lastmodified DESC';
     const res = await client.requestConfluence(route`/wiki/rest/api/search?cql=${cql}&limit=8`);
@@ -174,91 +191,91 @@ export const handler = makeResolver({
 
   /** Attach an existing Confluence page to a Jira issue via Remote Link and immediately verify. */
   linkExistingPolicy: async (req) => {
-    const payload = (req.payload ?? {}) as {
-      issueKey?: string;
-      pageId?: string;
-      pageTitle?: string;
-      pageUrl?: string;
-    };
-    const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    const issueKey = (payload.issueKey?.trim() || ext.issue?.key?.trim() || '').toUpperCase();
-    // derive the id from the URL we actually link, so a mismatched client pageId can't poison the KVS index
-    const pageId = payload.pageUrl ? pageIdFromUrl(payload.pageUrl) : null;
-    if (!issueKey || !pageId || !payload.pageUrl) {
-      throw new Error('Missing issueKey, or pageUrl is not a Confluence page link');
+    const payload = (req.payload ?? {}) as { pageUrl?: string };
+    const issueKey = contextIssueKey(req);
+    const rawUrl = payload.pageUrl?.trim() ?? '';
+    const pageId = rawUrl && isConfluenceUrl(rawUrl) ? pageIdFromUrl(rawUrl) : null;
+    if (!issueKey || !pageId || !PAGE_ID_RE.test(pageId)) {
+      throw new Error('Missing issueKey, or pageUrl is not a valid HTTPS Confluence page link');
     }
     const client = api.asUser();
+    const pageRes = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}`);
+    if (!pageRes.ok) {
+      throw new Error(`Could not verify Confluence page ${pageId} (HTTP ${pageRes.status})`);
+    }
+    const pageData = (await pageRes.json()) as {
+      title?: string;
+      _links?: { base?: string; webui?: string };
+    };
+    const webui = pageData._links?.webui ?? '';
+    const base = pageData._links?.base ?? '';
+    const canonicalUrl = base && webui ? `${base}${webui}` : rawUrl;
+    if (!isConfluenceUrl(canonicalUrl)) {
+      throw new Error('Confluence page did not resolve to a valid HTTPS /wiki/ URL');
+    }
+    const canonicalTitle = pageData.title?.trim() || `Confluence Policy ${pageId}`;
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         object: {
-          url: payload.pageUrl,
-          title: payload.pageTitle ?? `Confluence Policy ${pageId}`,
+          url: canonicalUrl,
+          title: canonicalTitle,
         },
       }),
     });
     if (!res.ok) {
       throw new Error(`Failed to link Confluence page (HTTP ${res.status})`);
     }
-    await recordPolicyLink(pageId, issueKey);
     return verifyLiveOrRecorded(issueKey);
   },
 
   /** In-panel "Post audit receipt" button: live re-verify + structured Jira comment. */
   postAuditReceipt: async (req) => {
-    const payload = (req.payload ?? {}) as { issueKey?: string; note?: string };
-    const ext = (req.context?.extension ?? {}) as { issue?: { key?: string } };
-    const issueKey = (payload.issueKey?.trim() || ext.issue?.key?.trim() || '').toUpperCase();
+    const payload = (req.payload ?? {}) as { note?: string };
+    const issueKey = contextIssueKey(req);
+    if (!issueKey) return { ok: false, error: 'No Jira issue key in context' };
     return postAuditComment(issueKey, payload.note);
   },
 
   /** Confluence byline inspector: policy health + Adapton diff + live Jira blast radius. */
   inspectPolicyPage: async (req) => {
-    const payload = (req.payload ?? {}) as { pageId?: string };
-    const ext = (req.context?.extension ?? {}) as { content?: { id?: string } };
-    const pageId = payload.pageId?.trim() || ext.content?.id?.trim();
+    const pageId = contextPageId(req);
     if (!pageId) throw new Error('No Confluence pageId in context');
 
     const client = api.asUser();
-    const inspection = await Promise.race([
-      hydratePolicyPage(pageId, client),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`policy inspection exceeded ${HYDRATE_DEADLINE_MS / 1000}s`)), HYDRATE_DEADLINE_MS),
-      ),
-    ]);
+    return withDeadline(12_000, 'policy inspection', async () => {
+      const inspection = await hydratePolicyPage(pageId, client);
+      if (!inspection.hasPolicyTable) {
+        return { inspection, affectedIssues: [] };
+      }
 
-    if (!inspection.hasPolicyTable) {
-      return { inspection, affectedIssues: [] };
-    }
+      const keys = await findLinkedIssuesForPolicy(pageId, client, 8);
+      const verifications = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
+      const affectedIssues = verifications
+        // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
+        .filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId)
+        .map((r) => ({
+          key: r.report.key,
+          title: r.scenario.title,
+          verdict: r.report.verdict,
+          witnesses: r.report.policyDiffProof.witnesses.map((w) => ({
+            clauseId: w.clauseId,
+            field: w.field,
+            op: w.op,
+            expected: w.expected,
+            actual: w.actual,
+          })),
+          eligibleGroups: r.report.difcProof.eligibleGroups,
+        }));
 
-    const keys = await findLinkedIssuesForPolicy(pageId, client, 8);
-    const verifications = await Promise.all(keys.map((k) => verifyLiveOrRecorded(k, true)));
-    const affectedIssues = verifications
-      // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
-      .filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId)
-      .map((r) => ({
-        key: r.report.key,
-        title: r.scenario.title,
-        verdict: r.report.verdict,
-        witnesses: r.report.policyDiffProof.witnesses.map((w) => ({
-          clauseId: w.clauseId,
-          field: w.field,
-          op: w.op,
-          expected: w.expected,
-          actual: w.actual,
-        })),
-        eligibleGroups: r.report.difcProof.eligibleGroups,
-      }));
-
-    return { inspection, affectedIssues };
+      return { inspection, affectedIssues };
+    });
   },
 
   /** Confluence byline 1-click bootstrap: append SignetGate Clause/Capability tables to an empty page. */
   insertSamplePolicyTables: async (req) => {
-    const payload = (req.payload ?? {}) as { pageId?: string };
-    const ext = (req.context?.extension ?? {}) as { content?: { id?: string } };
-    const pageId = payload.pageId?.trim() || ext.content?.id?.trim();
+    const pageId = contextPageId(req);
     if (!pageId) throw new Error('No Confluence pageId in context');
 
     const client = api.asUser();

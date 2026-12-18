@@ -2,17 +2,17 @@
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
-import { hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
+import { hydratePolicyPage } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
 import { formatActionSummary, formatGroupDisplay } from './summary';
 import { findLinkedIssuesForPolicy } from './store';
-import { postAuditComment, verifyLiveOrRecorded } from './service';
+import { ISSUE_KEY_RE, mapWithConcurrency, postAuditComment, verifyLiveOrRecorded, withDeadline } from './service';
 
 const ORDERING_OPS = new Set(['<', '<=', '>', '>=']);
 
 function cleanKey(raw: string | undefined): string | undefined {
   const k = raw?.trim().toUpperCase();
-  return k || undefined;
+  return k && ISSUE_KEY_RE.test(k) ? k : undefined;
 }
 
 /** Compute exact safe numeric boundary for a field across active policy clauses. */
@@ -145,41 +145,43 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     const projectKey = raw.toUpperCase();
     const client = api.asUser();
     try {
-      const res = await client.requestJira(route`/rest/api/3/search/jql`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jql: `project = "${projectKey}" ORDER BY updated DESC`,
-          maxResults: 8,
-          fields: ['key'],
-        }),
+      return await withDeadline(12_000, `project ${projectKey} audit`, async () => {
+        const res = await client.requestJira(route`/rest/api/3/search/jql`, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jql: `project = "${projectKey}" ORDER BY updated DESC`,
+            maxResults: 8,
+            fields: ['key'],
+          }),
+        });
+        if (!res.ok) {
+          return { summary: `Could not search project ${projectKey} (HTTP ${res.status}).` };
+        }
+        const data = (await res.json()) as { issues?: { key?: string }[] };
+        const keys = (data.issues ?? []).map((i) => i.key).filter((k): k is string => Boolean(k));
+        if (keys.length === 0) {
+          return { summary: `No Jira issues found in project ${projectKey}.` };
+        }
+        const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
+        const rows = results.map((r) => ({
+          key: r.requestedKey ?? r.report.key,
+          verdict: r.report.verdict,
+          source: r.report.source,
+          witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
+          approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
+          reason: r.fallbackReason,
+        }));
+        const lines = [
+          `Project ${projectKey} SignetGate Triage (${rows.length} issues):`,
+          ...rows.map((row) =>
+            row.source === 'recorded-run'
+              ? `- ${row.key}: UNLINKED/FALLBACK (${row.reason ?? 'no policy linked'})`
+              : `- ${row.key}: ${row.verdict.toUpperCase()}${row.witnesses.length ? ` [${row.witnesses.join(', ')}]` : ''}${row.approvers.length ? ` -> escalate to ${row.approvers.join(', ')}` : ''}`,
+          ),
+        ];
+        return { summary: lines.join('\n'), projectKey, issues: rows };
       });
-      if (!res.ok) {
-        return { summary: `Could not search project ${projectKey} (HTTP ${res.status}).` };
-      }
-      const data = (await res.json()) as { issues?: { key?: string }[] };
-      const keys = (data.issues ?? []).map((i) => i.key).filter((k): k is string => Boolean(k));
-      if (keys.length === 0) {
-        return { summary: `No Jira issues found in project ${projectKey}.` };
-      }
-      const results = await Promise.all(keys.map((k) => verifyLiveOrRecorded(k, true)));
-      const rows = results.map((r) => ({
-        key: r.requestedKey ?? r.report.key,
-        verdict: r.report.verdict,
-        source: r.report.source,
-        witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
-        approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
-        reason: r.fallbackReason,
-      }));
-      const lines = [
-        `Project ${projectKey} SignetGate Triage (${rows.length} issues):`,
-        ...rows.map((row) =>
-          row.source === 'recorded-run'
-            ? `- ${row.key}: UNLINKED/FALLBACK (${row.reason ?? 'no policy linked'})`
-            : `- ${row.key}: ${row.verdict.toUpperCase()}${row.witnesses.length ? ` [${row.witnesses.join(', ')}]` : ''}${row.approvers.length ? ` -> escalate to ${row.approvers.join(', ')}` : ''}`,
-        ),
-      ];
-      return { summary: lines.join('\n'), projectKey, issues: rows };
     } catch (e) {
       if (e instanceof NeedsAuthenticationError) {
         return {
@@ -208,59 +210,56 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   }
 
   try {
-    const inspection = await Promise.race([
-      hydratePolicyPage(pageId, client),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`policy inspection exceeded ${HYDRATE_DEADLINE_MS / 1000}s`)), HYDRATE_DEADLINE_MS),
-      ),
-    ]);
-    if (!inspection.hasPolicyTable) {
-      return {
-        summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
-        inspection,
-      };
-    }
-
-    const dependentKeys = await findLinkedIssuesForPolicy(pageId, client, 8);
-    const reports = await Promise.all(dependentKeys.map((k) => verifyLiveOrRecorded(k, true)));
-    const liveReports = reports.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
-
-    const lines = [
-      `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,
-      inspection.earlyCutoff
-        ? `Semantic diff vs v${inspection.previousVersion}: prose edit only (existing approvals stay valid)`
-        : inspection.semanticChanged
-          ? `Semantic diff vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
-          : 'Initial analyzed policy revision',
-    ];
-    if (inspection.shadowedClauseIds.length > 0) {
-      lines.push(`Shadowed rules (superseded by tighter rule): ${inspection.shadowedClauseIds.join(', ')}`);
-    }
-    if (inspection.orphanedEscalations.length > 0) {
-      lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
-    }
-    if (inspection.retiredClauseIds.length > 0) {
-      lines.push(`Retired rules vs v${inspection.previousVersion}: ${inspection.retiredClauseIds.join(', ')}`);
-    }
-    if (liveReports.length === 0) {
-      lines.push('Linked Jira issues: none found yet in KVS/JQL.');
-    } else {
-      lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
-      for (const r of liveReports) {
-        const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
-        lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
+    return await withDeadline(12_000, 'policy audit', async () => {
+      const inspection = await hydratePolicyPage(pageId, client);
+      if (!inspection.hasPolicyTable) {
+        return {
+          summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
+          inspection,
+        };
       }
-    }
 
-    return {
-      summary: lines.join('\n'),
-      inspection,
-      affectedIssues: liveReports.map((r) => ({
-        key: r.report.key,
-        verdict: r.report.verdict,
-        witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
-      })),
-    };
+      const dependentKeys = await findLinkedIssuesForPolicy(pageId, client, 8);
+      const reports = await mapWithConcurrency(dependentKeys, 4, (k) => verifyLiveOrRecorded(k, true));
+      const liveReports = reports.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
+
+      const lines = [
+        `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,
+        inspection.earlyCutoff
+          ? `Semantic diff vs v${inspection.previousVersion}: prose edit only (existing approvals stay valid)`
+          : inspection.semanticChanged
+            ? `Semantic diff vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
+            : 'Initial analyzed policy revision',
+      ];
+      if (inspection.shadowedClauseIds.length > 0) {
+        lines.push(`Shadowed rules (superseded by tighter rule): ${inspection.shadowedClauseIds.join(', ')}`);
+      }
+      if (inspection.orphanedEscalations.length > 0) {
+        lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
+      }
+      if (inspection.retiredClauseIds.length > 0) {
+        lines.push(`Retired rules vs v${inspection.previousVersion}: ${inspection.retiredClauseIds.join(', ')}`);
+      }
+      if (liveReports.length === 0) {
+        lines.push('Linked Jira issues: none found yet in KVS/JQL.');
+      } else {
+        lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
+        for (const r of liveReports) {
+          const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
+          lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
+        }
+      }
+
+      return {
+        summary: lines.join('\n'),
+        inspection,
+        affectedIssues: liveReports.map((r) => ({
+          key: r.report.key,
+          verdict: r.report.verdict,
+          witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
+        })),
+      };
+    });
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) {
       return {

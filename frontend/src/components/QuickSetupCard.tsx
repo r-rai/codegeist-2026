@@ -149,7 +149,7 @@ export function QuickSetupCard({
           </ol>
         ) : isForgeMode && onCreateLivePolicy ? (
           <>
-            <p className="sg-muted" style={{ marginBottom: 8 }}>
+            <p className="sg-muted sg-mb-8">
               Creates a sample Confluence policy page, links it to {requestedKey ?? 'this issue'}, and runs live verification right away.
             </p>
             <div className="sg-setup-actions">
@@ -203,7 +203,7 @@ export function QuickSetupCard({
 
             <details className="sg-manual-copy">
               <summary className="sg-muted">Or copy manual templates</summary>
-              <div className="sg-setup-actions" style={{ marginTop: 8 }}>
+              <div className="sg-setup-actions sg-mt-8">
                 <button
                   type="button"
                   className="sg-btn sg-btn-secondary"

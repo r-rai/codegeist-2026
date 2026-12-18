@@ -93,6 +93,7 @@ export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
 
 const cell = (r: Row, i: number) => (i >= 0 ? nodeText(r[i]).trim() : '');
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const RESERVED_PAYLOAD_KEYS = new Set([
   'cites',
   'http',
@@ -133,11 +134,12 @@ export function parsePayload(description: AdfNode): Record<string, Scalar> {
     const [, rawKey, rawVal] = match;
     if (rawVal.startsWith('//') || /^https?:\/\//i.test(rawVal)) continue;
     const key = toFieldKey(rawKey);
-    if (!key || RESERVED_PAYLOAD_KEYS.has(key.toLowerCase())) continue;
+    if (!key || RESERVED_PAYLOAD_KEYS.has(key.toLowerCase()) || UNSAFE_OBJECT_KEYS.has(key)) continue;
     payload[key] = normalize(rawVal);
   }
   for (const r of findTable(description, 'Field') ?? []) {
-    if (cell(r, 0)) payload[cell(r, 0)] = normalize(cell(r, 1));
+    const fieldKey = cell(r, 0);
+    if (fieldKey && !UNSAFE_OBJECT_KEYS.has(fieldKey)) payload[fieldKey] = normalize(cell(r, 1));
   }
   return payload;
 }
@@ -282,7 +284,7 @@ export function parseCapabilities(page: AdfNode): Record<string, CapabilityHolde
   const caps: Record<string, CapabilityHolders> = {};
   for (const r of findTable(page, 'Capability') ?? []) {
     const cap = cell(r, 0);
-    if (!cap) continue;
+    if (!cap || UNSAFE_OBJECT_KEYS.has(cap)) continue;
     const holderCell = r[1] ?? {};
     const mentions = extractMentions(holderCell);
     const plain = cell(r, 1)
@@ -290,7 +292,9 @@ export function parseCapabilities(page: AdfNode): Record<string, CapabilityHolde
       .map((x) => x.trim())
       .filter((x) => x && !x.startsWith('@') && !NO_ESCALATION.has(x.toLowerCase()));
 
-    const existing = caps[cap] ?? { ids: [], names: [], mentions: [], plainNames: [] };
+    const existing = Object.prototype.hasOwnProperty.call(caps, cap)
+      ? caps[cap]
+      : { ids: [], names: [], mentions: [], plainNames: [] };
     for (const m of mentions) {
       if (!existing.ids.includes(m.id)) existing.ids.push(m.id);
       if (!existing.mentions.some((x) => x.id === m.id)) existing.mentions.push(m);
@@ -316,8 +320,8 @@ export function pageIdFromUrl(url: string): string | null {
   return url.match(/\/pages\/(?:edit(?:-v2)?\/)?(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
 }
 
-function isConfluenceUrl(url: string): boolean {
-  return /\/wiki\/|atlassian\.net\/wiki|pageId=\d+/i.test(url);
+export function isConfluenceUrl(url: string): boolean {
+  return /^https:\/\/[^\s<>"']+\/wiki\//i.test(url);
 }
 
 /** Confluence `/wiki/x/<tiny>` short links are base64url (`-`->`/`, `_`->`+`, trailing `A`/`=` trimmed) of the little-endian page id. */
@@ -358,7 +362,8 @@ export function findPageIds(remotelinks: unknown, description: AdfNode): string[
     if (!cur || typeof cur !== 'object') continue;
     const rec = cur as Record<string, unknown>;
     for (const k of ['href', 'url']) {
-      if (typeof rec[k] === 'string') push(pageIdFromUrl(rec[k] as string));
+      const v = rec[k];
+      if (typeof v === 'string' && isConfluenceUrl(v)) push(pageIdFromUrl(v));
     }
     stack.push(...Object.values(rec));
   }

@@ -119,7 +119,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
               ? `Could not parse policy table: ${ins.error}`
               : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
           </p>
-          <div className="sg-setup-actions" style={{ marginTop: 12 }}>
+          <div className="sg-setup-actions sg-mt-12">
             <button
               type="button"
               className="sg-btn sg-btn-primary"

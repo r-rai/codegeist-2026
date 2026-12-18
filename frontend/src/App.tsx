@@ -33,6 +33,8 @@ export interface PanelPayload {
   fallbackReason?: string;
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
+  candidateLinkCount?: number;
+  policySpaceKey?: string;
   selfOverrideSuppressed?: boolean;
   orphanedEscalations?: string[];
   policyPageUrl?: string;
@@ -359,8 +361,9 @@ export default function App() {
   }
 
   function openPolicy(url: string) {
+    if (!/^https:\/\//i.test(url)) return;
     if (bridgeRef.current) void bridgeRef.current.router.open(url);
-    else window.open(url, '_blank', 'noopener');
+    else window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   async function copyBrief() {
@@ -466,6 +469,26 @@ export default function App() {
             <div className="sg-action-callout is-stale">
               <strong>Policy setup warning:</strong> Escalation tag{' '}
               <code>{panelData.orphanedEscalations.join(', ')}</code> has no row in the Confluence Capability table.
+            </div>
+          )}
+
+          {(panelData?.versionsTruncated || panelData?.commentsTruncated) && (
+            <div className="sg-action-callout is-stale">
+              <strong>Partial history checked:</strong>{' '}
+              {[
+                panelData.versionsTruncated ? 'showing latest 20 policy revisions' : null,
+                panelData.commentsTruncated ? 'showing latest 200 Jira comments' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              .
+            </div>
+          )}
+
+          {(panelData?.candidateLinkCount ?? 0) > 1 && !report.fallbackUsed && (
+            <div className="sg-action-callout is-stale">
+              <strong>Multiple Confluence links ({panelData?.candidateLinkCount}):</strong> verified against space{' '}
+              <code>{panelData?.policySpaceKey || 'linked page'}</code> (first policy table wins).
             </div>
           )}
 
@@ -682,7 +705,7 @@ export default function App() {
               <p className="sg-subnote">Showing latest 20 policy revisions</p>
             )}
             {panelData?.commentsTruncated && (
-              <p className="sg-subnote">Checked latest 100 Jira comments</p>
+              <p className="sg-subnote">Checked latest 200 Jira comments</p>
             )}
           </SketchyFrame>
         </div>
@@ -799,7 +822,7 @@ export default function App() {
               <span>Preview 5 interactive sample scenarios</span>
               <span className="sg-readonly-note">Recorded Run</span>
             </summary>
-            <div style={{ marginTop: 12 }}>
+            <div className="sg-mt-12">
               {scenarioTabs}
               {mainContent}
             </div>

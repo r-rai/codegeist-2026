@@ -24,6 +24,8 @@ export type Requester = ReturnType<typeof api.asUser>;
 export type Hydrated = Assembled & {
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
+  candidateLinkCount?: number;
+  policySpaceKey?: string;
   labels?: string[];
 };
 
@@ -133,20 +135,27 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
   const embeddedComments = issue.fields.comment?.comments ?? [];
   const totalComments = issue.fields.comment?.total ?? embeddedComments.length;
   const needsAllComments = totalComments > embeddedComments.length;
-  const commentsTruncated = totalComments > 100;
+  const commentsTruncated = totalComments > 200;
 
   let hydratedIssue = issue;
   if (needsAllComments) {
-    const extraComments = await getJson<{ comments?: JiraComment[] }>(
+    // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
+    const page1 = await getJson<{ comments?: JiraComment[] }>(
       'Jira comments',
-      // newest first: if an issue has >100 comments, the oldest ones are dropped, not the latest approvals
       client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`),
     );
+    const page2 =
+      totalComments > 100
+        ? await getJson<{ comments?: JiraComment[] }>(
+            'Jira comments page 2',
+            client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`),
+          )
+        : { comments: [] };
     hydratedIssue = {
       ...issue,
       fields: {
         ...issue.fields,
-        comment: { ...issue.fields.comment, comments: extraComments.comments ?? [] },
+        comment: { ...issue.fields.comment, comments: [...(page1.comments ?? []), ...(page2.comments ?? [])] },
       },
     };
   }
@@ -156,7 +165,14 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
   for (const pageId of pageIds) {
     const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
     if ('request' in assembled) {
-      return { ...assembled, labels, versionsTruncated, commentsTruncated };
+      return {
+        ...assembled,
+        labels,
+        versionsTruncated,
+        commentsTruncated,
+        candidateLinkCount: pageIds.length,
+        policySpaceKey: assembled.policy.spaceKey,
+      };
     }
     if (assembled.fallbackReason !== NO_CLAUSE_TABLE) {
       return { ...assembled, labels, versionsTruncated, commentsTruncated };

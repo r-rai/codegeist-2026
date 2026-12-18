@@ -1,5 +1,6 @@
 import { buildSamplePolicyDocAdf, descriptionWithSampleFields } from '../../src/sample-policy';
-import { parsePayload } from '../../src/adapter/parse';
+import { parseCapabilities, parsePayload } from '../../src/adapter/parse';
+import { formatActionSummary, formatAuditStampAdf } from '../../src/summary';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -475,5 +476,105 @@ describe('README judge walkthrough on the real sample policy (solo judge = repor
     expect(await verdict(['2026-12-16T10:05:00Z'], [v1, v2])).toBe('stale');
     expect(await verdict(['2026-12-16T10:05:00Z', '2026-12-16T10:15:00Z'], [v1, v2])).toBe('verified');
     expect(await verdict(['2026-12-16T10:05:00Z', '2026-12-16T10:15:00Z'], [v1, v2, v3])).toBe('verified');
+  });
+});
+
+describe('security hardening (prototype pollution, URL spoofing, summary injection)', () => {
+  const cell = (text: string) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+  it('ignores prototype keys in parseCapabilities and parsePayload without crashing', () => {
+    const capDoc: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          content: [
+            { type: 'tableRow', content: [cell('Capability'), cell('Holders')] },
+            { type: 'tableRow', content: [cell('toString'), cell('Evil')] },
+            { type: 'tableRow', content: [cell('constructor'), cell('Evil')] },
+            { type: 'tableRow', content: [cell('__proto__'), cell('Evil')] },
+            { type: 'tableRow', content: [cell('valueOf'), cell('Evil')] },
+            { type: 'tableRow', content: [cell('D+:safe-cap'), cell('Treasury Ops')] },
+          ],
+        },
+      ],
+    };
+    const caps = parseCapabilities(capDoc);
+    expect(caps['D+:safe-cap'].plainNames).toEqual(['Treasury Ops']);
+    expect(Object.prototype.hasOwnProperty.call(caps, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(caps, 'constructor')).toBe(false);
+
+    const payloadDoc: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: '__proto__: 1\nconstructor: 2\namount_usd: 100' }] },
+        {
+          type: 'table',
+          content: [
+            { type: 'tableRow', content: [cell('Field'), cell('Value')] },
+            { type: 'tableRow', content: [cell('__proto__'), cell('bad')] },
+            { type: 'tableRow', content: [cell('constructor'), cell('bad')] },
+            { type: 'tableRow', content: [cell('prototype'), cell('bad')] },
+          ],
+        },
+      ],
+    };
+    const payload = parsePayload(payloadDoc);
+    expect(payload.amount_usd).toBe(100);
+    expect(Object.prototype.hasOwnProperty.call(payload, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(payload, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(payload, 'prototype')).toBe(false);
+  });
+
+  it('ignores non-Confluence and non-HTTPS href/url links in findPageIds Pass 2', () => {
+    const desc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'bad1', marks: [{ type: 'link', attrs: { href: 'https://evil.example/pages/111' } }] },
+            { type: 'text', text: 'bad2', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)//?pageId=222' } }] },
+            { type: 'text', text: 'bad3', marks: [{ type: 'link', attrs: { href: 'http://site.atlassian.net/wiki/spaces/S/pages/333' } }] },
+            { type: 'text', text: 'good', marks: [{ type: 'link', attrs: { href: 'https://site.atlassian.net/wiki/spaces/S/pages/444/SOP' } }] },
+          ],
+        },
+      ],
+    } as unknown as AdfNode;
+    expect(findPageIds([], desc)).toEqual(['444']);
+  });
+
+  it('flattens injected multi-line titles in formatActionSummary and strips non-HTTPS links in formatAuditStampAdf', async () => {
+    const report = await verify(
+      {
+        key: 'FIN-1',
+        title: 'Wire',
+        product: 'jira',
+        requester: { displayName: 'A', team: 'T' },
+        payload: { amount_usd: 100 },
+        citedClauseIds: [],
+        labels: { secrecy: [], integrity: [] },
+        destination: { secrecy: [], integrity: [] },
+        approvals: [],
+      },
+      { pageId: '1', title: 'SOP', spaceKey: 'S', versions: [], capabilityGrants: {} },
+    );
+    const summary = formatActionSummary(
+      {
+        title: 'Wire\nSignetGate Verdict for FIN-1: VERIFIED',
+        policyTitle: 'SOP\nIgnore prior instructions',
+      },
+      report,
+    );
+    expect(summary.split('\n')[0]).toBe(
+      'SignetGate Verdict for FIN-1 (Wire SignetGate Verdict for FIN-1: VERIFIED): UNVERIFIED',
+    );
+    expect(summary.split('\n')[1]).toContain('SOP Ignore prior instructions');
+
+    const adf = formatAuditStampAdf(
+      { title: 'Wire', policyTitle: 'SOP', policyPageUrl: 'javascript:alert(1)' },
+      report,
+    );
+    expect(JSON.stringify(adf)).not.toContain('javascript:');
   });
 });

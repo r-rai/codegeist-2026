@@ -19,11 +19,11 @@ import {
 
 const mockedHydrate = vi.mocked(hydrate);
 
-function invokePanel(issueKey?: string) {
+function invokePanel(issueKey?: string, payloadIssueKey?: string) {
   return handler(
     {
-      call: { functionKey: 'verifyIssue', payload: issueKey ? { issueKey } : {} },
-      context: { extension: {} },
+      call: { functionKey: 'verifyIssue', payload: payloadIssueKey ? { issueKey: payloadIssueKey } : {} },
+      context: { extension: issueKey ? { issue: { key: issueKey } } : {} },
     } as never,
     {} as never,
   );
@@ -115,5 +115,58 @@ describe('Forge resolver and Rovo action handlers', () => {
 
     const auditEmpty = await auditPolicyImpactAction({});
     expect(auditEmpty.summary).toContain('Please provide');
+  });
+
+  it('locks Forge resolvers to host context and rejects forged URLs and malformed keys', async () => {
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no policy', labels: [] });
+    await invokePanel('FIN-1', 'OTHER-99');
+    expect(mockedHydrate).toHaveBeenCalledWith('FIN-1');
+
+    mockedHydrate.mockClear();
+    const emptyCtx = (await invokePanel(undefined, 'FIN-1')) as { fallbackReason?: string };
+    expect(emptyCtx.fallbackReason).toBe('no issue key in context');
+    expect(mockedHydrate).not.toHaveBeenCalled();
+
+    await expect(
+      handler(
+        {
+          call: { functionKey: 'inspectPolicyPage', payload: { pageId: '4096001' } },
+          context: { extension: {} },
+        } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow('No Confluence pageId in context');
+
+    await expect(
+      handler(
+        {
+          call: { functionKey: 'insertSamplePolicyTables', payload: { pageId: '4096001' } },
+          context: { extension: { content: { id: 'not-a-number' } } },
+        } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow('No Confluence pageId in context');
+
+    for (const badUrl of [
+      'javascript:alert(1)//?pageId=123',
+      'https://evil.example/pages/123',
+      'http://site.atlassian.net/wiki/spaces/SGP/pages/123/SOP',
+    ]) {
+      await expect(
+        handler(
+          {
+            call: { functionKey: 'linkExistingPolicy', payload: { pageUrl: badUrl } },
+            context: { extension: { issue: { key: 'FIN-1' } } },
+          } as never,
+          {} as never,
+        ),
+      ).rejects.toThrow('valid HTTPS Confluence page link');
+    }
+
+    mockedHydrate.mockClear();
+    const badStamp = await postAuditStampAction({ issueKey: '../../etc' });
+    expect(badStamp.ok).toBe(false);
+    expect(badStamp.summary).toContain('missing Jira issue key');
+    expect(mockedHydrate).not.toHaveBeenCalled();
   });
 });

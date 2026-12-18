@@ -1257,3 +1257,8 @@ a.sg-anchor:focus-visible,
   border: 1px solid var(--border);
   font-size: 12px;
 }
+
+.sg-mt-8 { margin-top: 8px; }
+.sg-mt-12 { margin-top: 12px; }
+.sg-mb-8 { margin-bottom: 8px; }
+.sg-copy-staging { position: fixed; opacity: 0; pointer-events: none; }

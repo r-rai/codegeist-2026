@@ -10,6 +10,38 @@ import rawSeed from '../seed/demo-data.json';
 const seed = rawSeed as unknown as SeedFile;
 const DEFAULT_SEED_ID = 'FIN-408';
 
+export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
+export const PAGE_ID_RE = /^\d+$/;
+
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+export async function withDeadline<T>(ms: number, label: string, work: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} exceeded ${ms / 1000}s`)), ms);
+    });
+    return await Promise.race([work(), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** SPEC §3 Tier A fallback: `seed:<ID>` label -> same key -> FIN-408, always by id. */
 export function findSeed(labels: string[] = [], issueKey?: string): Scenario {
   const labelled = labels.find((l) => l.startsWith('seed:'))?.slice(5);
@@ -41,6 +73,8 @@ export interface VerifyServiceResult {
   policyPageUrl?: string;
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
+  candidateLinkCount?: number;
+  policySpaceKey?: string;
   selfOverrideSuppressed?: boolean;
   orphanedEscalations?: string[];
   input: { request: ApprovalRequest; policy: PolicyDoc };
@@ -81,6 +115,8 @@ export async function verifyLiveOrRecorded(
       policyPageUrl: h.policyPageUrl,
       versionsTruncated: h.versionsTruncated,
       commentsTruncated: h.commentsTruncated,
+      candidateLinkCount: h.candidateLinkCount,
+      policySpaceKey: h.policySpaceKey,
       selfOverrideSuppressed: h.selfOverrideSuppressed,
       orphanedEscalations: h.orphanedEscalations,
       input: { request: h.request, policy: h.policy },
@@ -104,7 +140,7 @@ export async function postAuditComment(
   client: Requester = api.asUser(),
 ): Promise<{ ok: boolean; commentId?: string; verdict?: string; error?: string }> {
   const cleanKey = issueKey.trim().toUpperCase();
-  if (!cleanKey) return { ok: false, error: 'Missing issueKey' };
+  if (!ISSUE_KEY_RE.test(cleanKey)) return { ok: false, error: 'Invalid or missing issueKey' };
 
   const result = await verifyLiveOrRecorded(cleanKey, true);
   if (result.report.fallbackUsed) {
@@ -114,6 +150,7 @@ export async function postAuditComment(
     };
   }
 
+  const safeNote = note ? note.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 280) : undefined;
   const body = formatAuditStampAdf(
     {
       title: result.scenario.title,
@@ -122,7 +159,7 @@ export async function postAuditComment(
       policyPageUrl: result.policyPageUrl,
     },
     result.report,
-    note,
+    safeNote,
   );
 
   const res = await client.requestJira(route`/rest/api/3/issue/${cleanKey}/comment`, {

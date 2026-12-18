@@ -30,17 +30,22 @@ function fmtValue(field: string, value: Scalar | null): string {
   return value;
 }
 
+function cleanSingleLine(s: string, maxLen = 160): string {
+  const flat = s.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return flat.length > maxLen ? `${flat.slice(0, maxLen - 1)}…` : flat;
+}
+
 export function formatActionSummary(ctx: SummaryContext, report: VerificationReport): string {
   const lines: string[] = [];
   if (report.fallbackUsed) {
     // Line 1 on fallback: never let a recorded seed pass as the requested issue.
     lines.push(
-      `Recorded Run of ${report.key} (live data unavailable for ${ctx.requestedKey ?? report.key}: ${ctx.fallbackReason ?? 'no live issue requested'})`,
+      `Recorded Run of ${report.key} (live data unavailable for ${ctx.requestedKey ?? report.key}: ${cleanSingleLine(ctx.fallbackReason ?? 'no live issue requested')})`,
     );
   }
   lines.push(
-    `SignetGate Verdict for ${report.key} (${ctx.title}): ${report.verdict.toUpperCase()}`,
-    `Source: ${report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'} | Policy: ${ctx.policyTitle} (v${report.stalenessProof.currentVersion})`,
+    `SignetGate Verdict for ${report.key} (${cleanSingleLine(ctx.title)}): ${report.verdict.toUpperCase()}`,
+    `Source: ${report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'} | Policy: ${cleanSingleLine(ctx.policyTitle)} (v${report.stalenessProof.currentVersion})`,
   );
   if (report.policyDiffProof.witnesses.length > 0) {
     const wText = report.policyDiffProof.witnesses
@@ -182,7 +187,7 @@ export function formatAuditStampAdf(
       text: `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}; re-verify after policy edits · $0 LLM`,
     },
   ];
-  if (ctx.policyPageUrl) {
+  if (ctx.policyPageUrl && /^https:\/\//i.test(ctx.policyPageUrl)) {
     proofNodes.push({ type: 'text', text: ' · ' });
     proofNodes.push({
       type: 'text',
