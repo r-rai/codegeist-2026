@@ -347,6 +347,30 @@ describe('approval trust model + forgiving clause tables', () => {
     expect(assembleWith([quotedApproval]).request.approvals).toEqual([]);
   });
 
+  it('accepts benign approval notes while staying fail-closed on negations and holds', () => {
+    for (const text of [
+      'Approved, no concerns',
+      'Approved, looks good, nothing pending',
+      'Approved — no pending items',
+      'Approved. No further comments.',
+      'Approved, no issues',
+    ]) {
+      expect(assembleWith([comment(text)]).request.approvals, text).toHaveLength(1);
+    }
+    for (const text of [
+      'Approved — not until legal signs',
+      'Approved? No',
+      'Approved, pending legal review',
+      'Approved, but hold',
+      'Approved: no',
+      'Approved — no go',
+      'Approved — no, wait',
+      "Approved — don't ship",
+    ]) {
+      expect(assembleWith([comment(text)]).request.approvals, text).toEqual([]);
+    }
+  });
+
   it('hydrates customfield_* via issue.names, promotes plain secrecy labels, and preserves description precedence', () => {
     const customIssue: JiraIssue = {
       ...issue,

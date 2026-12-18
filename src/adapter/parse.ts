@@ -413,7 +413,7 @@ export function pageAdf(page: ConfluencePage): AdfNode {
 // "Approved" must stand alone and not contain a negation/hold on the opening line or revocation on later lines.
 const APPROVED_RE = /^\s*approved[ \t]*(?:[.!,:;—–-]|\r?\n|$)/i;
 const NEGATED_APPROVAL_RE =
-  /\b(?:no|not|false|hold|reject(?:ed)?|revok(?:e|ed)|withdrawn|do not|cannot|can't|pending|conditional)\b/i;
+  /(?:\bno\b(?![ \t]+(?:(?:further|other|remaining|open|additional|pending)[ \t]+)?(?:concerns?|issues?|objections?|blockers?|questions?|problems?|changes?|comments?|items?)\b)|(?<!\b(?:nothing|no|none|zero)[ \t]+)\bpending\b|\b(?:not|false|hold|reject(?:ed)?|revok(?:e|ed)|withdrawn|do not|don't|cannot|can't|conditional)\b)/i;
 const REVOKED_RE = /^\s*(?:revoked|rejected|withdrawn|not approved)\b/i;
 
 /**
