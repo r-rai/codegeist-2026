@@ -3,17 +3,17 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP3 final push complete (`main` pushed to `origin/main`). `NEGATED_APPROVAL_RE` P1 fixed (`9bc942e`), `development` (`v4.4.0`) and `production` (`v4.0.0`, `Runs on Atlassian` eligible) deployed and code-identical (`search:confluence` major version). **Next (user):** Developer Console sharing link + YouTube URL into `docs/DEVPOST-SUBMISSION.md:3-4`, fictional-name captures (`01/02/03`), fresh-site install (`04-fresh-install.png`), video (`docs/DEMO-SCRIPT.md`: re-post `Approved` after 15M reset), `freeze` tag, `cleanup-for-submit.sh --apply`.
-- **Last Gate (`bash scripts/verify.sh`):** PASS on `main` `9bc942e` (2026-12-18): `typecheck`, `66/66` smoke (`docs/assets/smoke-report.json`), `bench --check` `5/5` (`p50=0.121ms p95=0.25ms`), `frontend/` build (`1.64s`), `forge lint` 0 errors/0 warnings. `forge eligibility -e production` (`v4.0.0`): Runs on Atlassian eligible. · **Tag:** `rc-2`
+- **Checkpoint / Phase:** Security hardening complete (`main` @ `9b6c34e`, pushed to `origin/main`). Locked resolvers to Forge context, hardened HTTPS/Confluence URL + prototype-key parsing + 200-comment pagination + 12s bounded blast-radius fan-outs, removed `unsafe-inline` style CSP, upgraded `vitest`/`tsx` (`0` root `npm audit` CVEs). `development` (`v4.5.0`) and `production` (`v4.1.0`, `Runs on Atlassian` eligible) deployed and code-identical. **Next (user):** Developer Console sharing link + YouTube URL into `docs/DEVPOST-SUBMISSION.md:3-4`, fictional-name captures (`01/02/03`), fresh-site install (`04-fresh-install.png`), video (`docs/DEMO-SCRIPT.md`), `freeze` tag, `cleanup-for-submit.sh --apply`.
+- **Last Gate (`bash scripts/verify.sh`):** PASS on `main` `9b6c34e` (2026-12-18): `typecheck`, `70/70` smoke (`docs/assets/smoke-report.json`), `bench --check` `5/5` (`p50=0.113ms p95=0.221ms`), `frontend/` build (`1.38s`), `forge lint` 0 errors/0 warnings. `forge eligibility -e production` (`v4.1.0`): Runs on Atlassian eligible. · **Tag:** `rc-2`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp3-final-push.md` (`done`). `cp3-top1-upgrade.md` `done`; `cp3-freeze.md` user steps 2b–4, 5, 9–10 open.
-- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`development` `v4.4.0` installed on Jira + Confluence) · **Production:** `v4.0.0` (`Runs on Atlassian` eligible) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
+- **Live / Demo Target:** `https://one-atlas-ecqa.atlassian.net` (`development` `v4.5.0` installed on Jira + Confluence) · **Production:** `v4.1.0` (`Runs on Atlassian` eligible) · **GitHub:** `https://github.com/r-rai/codegeist-2026` (private) · **Local Demo:** `localhost:5173`
 - **Sponsor / Model API Ping:** Live `one-atlas-ecqa.atlassian.net` verified (`FIN-1` `Policy Gate: Blocked` lozenge, Rovo `simulate-what-if` `$7,800,000` -> `STALE` in `2.60s`, Confluence `4096001` `SignetGate Policy` byline). Product LLM spend is $0.
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
 Event override: `src/` holds Forge handlers + kernel (`src/engine/`) and belongs to **Worker 1**, not Worker 2 (SPEC §4).
-- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [Idle; `development v4.4.0` & `production v4.0.0` deployed]
+- **Worker 1 (`src/`, `lib/`, root `package.json` + lockfile, `tsconfig.json`, `manifest.yml`, `.env.example`, `docs/probes/`):** [Idle; `development v4.5.0` & `production v4.1.0` deployed]
 - **Worker 2 (`frontend/` only, incl. its `package.json` + lockfile):** [Idle; dual-surface UI + Demo Mode QA verified]
-- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [Idle; `66/66` smoke + rewritten docs & updated `redesign-*` screenshots]
+- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `README.md`):** [Idle; `70/70` smoke + rewritten docs & updated `redesign-*` screenshots]
 
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
 None.
