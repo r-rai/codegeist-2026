@@ -5,7 +5,8 @@ import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport
 import { hydrate, hydratePolicyPage, type PolicyCache, type PolicyInspection, type Requester } from './adapter/hydrate';
 import { withDeadline } from './deadline';
 import { mapWithConcurrency } from './concurrency';
-import { formatAuditStampAdf } from './summary';
+import { formatAuditStampAdf, inferFallbackKind, type FallbackKind } from './summary';
+export type { FallbackKind };
 import {
   clearPolicyLink,
   loadAuditReceipt,
@@ -58,6 +59,7 @@ export interface VerifyServiceResult {
   scenario: ReturnType<typeof buildView>;
   requestedKey?: string;
   fallbackReason?: string;
+  fallbackKind?: FallbackKind;
   policyPageUrl?: string;
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
@@ -88,7 +90,7 @@ export async function verifyLiveOrRecorded(
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
   if (!requestedKey) {
-    h = { fallbackReason: 'no issue key in context' };
+    h = { fallbackReason: 'no issue key in context', fallbackKind: 'transient_error' };
   } else {
     try {
       h = policyCache ? await hydrate(requestedKey, undefined, policyCache) : await hydrate(requestedKey);
@@ -96,6 +98,7 @@ export async function verifyLiveOrRecorded(
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
       h = {
         fallbackReason: CONSENT_PROMPT,
+        fallbackKind: 'consent_required',
       };
     }
   }
@@ -164,11 +167,13 @@ export async function verifyLiveOrRecorded(
     verify(s.request, s.policy, { fallbackUsed: true }),
     computePayloadDigest(s.request.payload, s.request.citedClauseIds, s.request.labels),
   ]);
+  const fallbackKind = h.fallbackKind ?? inferFallbackKind(h.fallbackReason);
   return {
     report,
     scenario: buildView(s.id, s.narrative, s.request, s.policy),
     requestedKey,
     fallbackReason: h.fallbackReason,
+    fallbackKind,
     payloadDigest,
     input: { request: s.request, policy: s.policy },
   };

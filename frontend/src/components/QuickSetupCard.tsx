@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
-import { NO_PAGE_ACCESS } from '../../../src/summary';
+import { inferFallbackKind, type FallbackKind } from '../../../src/summary';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -48,6 +48,7 @@ export interface PolicySearchHit {
 interface QuickSetupCardProps {
   requestedKey?: string;
   fallbackReason?: string;
+  fallbackKind?: FallbackKind;
   defaultOpen?: boolean;
   isForgeMode?: boolean;
   onCreateLivePolicy?: (preset: SamplePreset) => Promise<void>;
@@ -62,6 +63,7 @@ interface QuickSetupCardProps {
 export function QuickSetupCard({
   requestedKey,
   fallbackReason,
+  fallbackKind,
   defaultOpen = false,
   isForgeMode = false,
   onCreateLivePolicy,
@@ -84,8 +86,13 @@ export function QuickSetupCard({
     };
   }, []);
 
-  const isConsentError = Boolean(fallbackReason && /authenticat|consent|allow access/i.test(fallbackReason));
-  const isNoAccessError = Boolean(fallbackReason?.startsWith(NO_PAGE_ACCESS));
+  const resolvedKind: FallbackKind | undefined = isForgeMode
+    ? (fallbackKind ?? inferFallbackKind(fallbackReason))
+    : fallbackKind;
+  const isConsentError = resolvedKind === 'consent_required';
+  const isNoAccessError = resolvedKind === 'no_access';
+  const isUnlinkedPolicy = resolvedKind === 'unlinked_policy';
+  const canCreateOrLink = isForgeMode && isUnlinkedPolicy && Boolean(onCreateLivePolicy);
 
   async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
     const ok = await copyTextSafely(text, html);
@@ -152,7 +159,13 @@ export function QuickSetupCard({
                 : 'Live setup template'}
         </span>
         <span className="sg-setup-cta">
-          {isConsentError ? 'Allow access' : isForgeMode ? 'Live setup' : 'Test live in <60s'}
+          {isConsentError
+            ? 'Allow access'
+            : isNoAccessError
+              ? 'Access required'
+              : isForgeMode
+                ? 'Live setup'
+                : 'Test live in <60s'}
         </span>
       </summary>
       <div className="sg-setup-body">
@@ -166,9 +179,10 @@ export function QuickSetupCard({
           </ol>
         ) : isNoAccessError ? (
           <ol className="sg-setup-steps">
-            <li>Ask the Confluence page owner for view access, or link another policy you can open below, then click <strong>Refresh</strong>.</li>
+            <li>Ask the Confluence page owner for view access to the linked policy page, then click <strong>Refresh</strong> above.</li>
+            <li>SignetGate fails closed on restricted policy pages and will not create a replacement policy.</li>
           </ol>
-        ) : isForgeMode && onCreateLivePolicy ? (
+        ) : canCreateOrLink ? (
           <>
             <div className="sg-field-tabs" role="group" aria-label="Sample policy team preset">
               {PRESET_META.map((p) => (

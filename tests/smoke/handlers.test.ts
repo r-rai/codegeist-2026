@@ -642,4 +642,54 @@ describe('Forge resolver and Rovo action handlers', () => {
       spy.mockRestore();
     }
   });
+
+  it('propagates typed fallbackKind from verifyLiveOrRecorded and maps lozenges in contextStatusHandler', async () => {
+    mockedHydrate.mockResolvedValueOnce({
+      fallbackReason: 'no Confluence policy page linked from FIN-10',
+      fallbackKind: 'unlinked_policy',
+      labels: [],
+    });
+    const unlinkedRes = (await invokePanel('FIN-10')) as { fallbackKind?: string };
+    expect(unlinkedRes.fallbackKind).toBe('unlinked_policy');
+
+    mockedHydrate.mockResolvedValueOnce({
+      fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)",
+      fallbackKind: 'no_access',
+      labels: [],
+    });
+    const noAccessRes = (await invokePanel('FIN-11')) as { fallbackKind?: string };
+    expect(noAccessRes.fallbackKind).toBe('no_access');
+
+    mockedHydrate.mockResolvedValueOnce({
+      fallbackReason: 'Confluence page returned HTTP 500',
+      fallbackKind: 'transient_error',
+      labels: [],
+    });
+    const transientRes = (await invokePanel('FIN-12')) as { fallbackKind?: string };
+    expect(transientRes.fallbackKind).toBe('transient_error');
+
+    mockedHydrate.mockRejectedValueOnce(new NeedsAuthenticationError('Authentication Required', 'jira'));
+    const consentRovo = (await verifyApprovalAction({ issueKey: 'FIN-13' })) as {
+      report: { fallbackUsed: boolean };
+      fallbackReason?: string;
+    };
+    expect(consentRovo.report.fallbackUsed).toBe(true);
+    expect(consentRovo.fallbackReason).toContain('Allow access');
+
+    mockedHydrate.mockResolvedValueOnce({
+      fallbackReason: 'live hydrate exceeded 10s',
+      fallbackKind: 'transient_error',
+      labels: [],
+    });
+    const unavailableLozenge = await contextStatusHandler({ extension: { issue: { key: 'FIN-12' } } });
+    expect(unavailableLozenge.status.value.label).toBe('Unavailable');
+
+    mockedHydrate.mockResolvedValueOnce({
+      fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)",
+      fallbackKind: 'no_access',
+      labels: [],
+    });
+    const noAccessLozenge = await contextStatusHandler({ extension: { issue: { key: 'FIN-11' } } });
+    expect(noAccessLozenge.status.value.label).toBe('No access');
+  });
 });

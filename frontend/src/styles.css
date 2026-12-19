@@ -1411,3 +1411,120 @@ a.sg-anchor:focus-visible,
   align-items: center;
   gap: 6px;
 }
+
+/* Compact jira:issueContext sidebar */
+.sg-shell-compact {
+  max-width: 480px;
+  padding: 10px 10px 14px;
+}
+
+.sg-shell-compact .sg-topbar {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  gap: 6px 8px;
+}
+
+.sg-shell-compact .sg-topbar h1 {
+  font-size: 14px;
+}
+
+.sg-verdict-compact {
+  padding: 12px;
+}
+
+.sg-compact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+
+.sg-compact-head .sg-verdict-tag {
+  margin-bottom: 0;
+}
+
+.sg-compact-meta {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.sg-compact-copy {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.sg-compact-callout {
+  margin-top: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.sg-compact-actions {
+  margin-top: 10px;
+}
+
+.sg-compact-primary-btn {
+  width: 100%;
+}
+
+.sg-compact-cue {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(9, 30, 66, 0.1);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+/* Transient error recovery banner */
+.sg-status-badge.is-error {
+  background: var(--vsup-blocked-bg);
+  color: var(--vsup-blocked-fg);
+  border-color: var(--vsup-blocked-border);
+}
+
+.sg-recovery-banner {
+  background: var(--surface);
+  border: 1px solid var(--vsup-blocked-border);
+  border-left: 4px solid var(--vsup-blocked-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.sg-recovery-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+}
+
+.sg-recovery-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sg-recovery-copy {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.sg-recovery-detail {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--vsup-blocked-fg);
+  overflow-wrap: anywhere;
+}
+
+.sg-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
