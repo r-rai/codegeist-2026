@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { PolicyClause, Scalar, Verdict } from '@signet/engine';
 import type { PolicyInspection } from '../../../src/adapter/hydrate';
-import { fmtValue } from '../../../src/summary';
+import {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatOperatorPhrase,
+  formatScalar,
+} from '../../../src/presentation';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -192,7 +197,10 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                     {item.witnesses.length > 0 && (
                       <div className="sg-blast-detail">
                         {item.witnesses
-                          .map((w) => `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (requires ${w.op} ${fmtValue(w.field, w.expected)})`)
+                          .map(
+                            (w) =>
+                              `${w.clauseId}: ${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)} (requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`,
+                          )
                           .join(' · ')}
                       </div>
                     )}
@@ -210,33 +218,59 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
             <h3>Policy rule diagnostics</h3>
             {ins.shadowedClauseIds.length > 0 && (
               <div className="sg-action-callout is-stale">
-                <strong>Shadowed rules:</strong> {ins.shadowedClauseIds.join(', ')} superseded by a tighter clause on the same field.
+                <strong>Superseded rules:</strong> {ins.shadowedClauseIds.join(', ')} — already covered by a stricter rule on the same field.
               </div>
             )}
             {ins.orphanedEscalations.length > 0 && (
               <div className="sg-action-callout is-blocked">
-                <strong>Missing Capability holders:</strong> {ins.orphanedEscalations.join(', ')} has no row in the Capability table.
+                <strong>Missing approver assignment:</strong>{' '}
+                {ins.orphanedEscalations.map(formatCapabilityLabel).join(', ')} has no assigned approver group in the policy.
               </div>
             )}
             {ins.retiredClauseIds.length > 0 && (
               <div className="sg-action-callout is-stale">
-                <strong>Retired from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (citations flagged automatically).
+                <strong>Retired rules from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (references on tickets are flagged automatically).
               </div>
             )}
             <ul className="sg-clause-mini-list">
               {ins.clauses.map((c: PolicyClause) => (
                 <li key={c.id} className="sg-clause-mini-row">
                   <strong>{c.id}</strong>
-                  <code>{c.field} {c.op} {fmtValue(c.field, c.value)}</code>
-                  {c.escalation && <span className="sg-escalation-tag">{c.escalation}</span>}
+                  <span>
+                    {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)} {formatScalar(c.field, c.value)}
+                  </span>
+                  {c.escalation && (
+                    <span className="sg-escalation-tag">{formatCapabilityLabel(c.escalation)}</span>
+                  )}
                 </li>
               ))}
             </ul>
-            <p className="sg-provenance-line">
-              Semantic SHA-256: <code>{ins.currentDigest.slice(0, 16)}</code>
-              {ins.previousDigest ? ` · prev v${ins.previousVersion}: ${ins.previousDigest.slice(0, 12)}` : ''}
-            </p>
           </section>
+
+          <details className="sg-proof-drawer">
+            <summary className="sg-proof-summary">
+              <span>Technical provenance (for auditors) · Policy v{ins.version}</span>
+              <span className="sg-proof-latency">Show details</span>
+            </summary>
+            <dl className="sg-kv sg-mt-12">
+              <dt>Policy rules digest (SHA-256)</dt>
+              <dd>
+                <code>{ins.currentDigest.slice(0, 16) || 'n/a'}</code>
+              </dd>
+              {ins.previousDigest && (
+                <>
+                  <dt>Previous version digest (v{ins.previousVersion})</dt>
+                  <dd>
+                    <code>{ins.previousDigest.slice(0, 16)}</code>
+                  </dd>
+                </>
+              )}
+              <dt>Raw clause field keys</dt>
+              <dd>
+                <code>{ins.clauses.map((c: PolicyClause) => `${c.id}:${c.field}`).join(', ') || 'none'}</code>
+              </dd>
+            </dl>
+          </details>
         </main>
       ) : null}
     </div>

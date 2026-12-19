@@ -8,6 +8,7 @@ import {
   type VerificationReport,
   type Verdict,
 } from '@signet/engine';
+import { formatFieldLabel, formatOperatorPhrase, formatScalar } from '../../../src/presentation';
 
 /**
  * Interactive What-if simulator (Scented Widgets: Willett, Heer & Agrawala, InfoVis 2007).
@@ -28,10 +29,7 @@ interface Sample {
   violated: string[];
 }
 
-const fmt = (n: number, field?: string) => {
-  const s = n.toLocaleString('en-US', { maximumFractionDigits: 4 });
-  return field && /_usd$/i.test(field) ? `$${s}` : s;
-};
+const fmt = (n: number, field?: string) => formatScalar(field ?? '', n, { maximumFractionDigits: 4 });
 
 const VERDICT_LABEL: Record<Verdict, string> = {
   verified: 'Verified',
@@ -160,6 +158,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   }, [request, policy, field, value, report.fallbackUsed]);
 
   if (!field) return null;
+  const fieldLabel = formatFieldLabel(field);
   const maxViolated = Math.max(1, ...samples.map((s) => s.violated.length));
   const changed = preview && preview.verdict !== report.verdict;
   const bindingLimit = pickBindingTestLimit(thresholds, shadowedSet);
@@ -170,7 +169,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
         <div>
           <h3>What-if simulator</h3>
           <p className="sg-scented-sub">
-            Drag <code>{field}</code> to preview where the release verdict flips
+            Drag <strong>{fieldLabel}</strong> to preview where the release verdict flips
           </p>
         </div>
         <span className="sg-readonly-note">Read-only preview</span>
@@ -187,7 +186,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
               className={`sg-field-tab ${f === field ? 'is-active' : ''}`}
               onClick={() => setSelectedField(f)}
             >
-              {f}
+              {formatFieldLabel(f)}
             </button>
           ))}
         </div>
@@ -227,8 +226,8 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           step={1}
           value={Math.round(toPos(value) * 1000)}
           onChange={(e) => setValue(fromPos(Number(e.target.value) / 1000))}
-          aria-label={`What-if ${field}`}
-          aria-valuetext={`${fmt(value, field)} — ${preview?.verdict ?? ''}`}
+          aria-label={`What-if ${fieldLabel}`}
+          aria-valuetext={`${fmt(value, field)} — ${preview ? VERDICT_LABEL[preview.verdict] : ''}`}
           className="sg-scent-range"
         />
       </div>
@@ -236,7 +235,8 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       <ul className="sg-scent-legend">
         {thresholds.map((c) => (
           <li key={c.id}>
-            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op} {fmt(c.value as number, field)}
+            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {formatOperatorPhrase(c.op)}{' '}
+            {fmt(c.value as number, field)}
           </li>
         ))}
         <li>
@@ -246,7 +246,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
 
       <div className="sg-scent-readout" aria-live="polite">
         <span className="sg-scent-value">
-          {field} = <strong>{fmt(value, field)}</strong>
+          {fieldLabel} = <strong>{fmt(value, field)}</strong>
         </span>
         {preview && (
           <span className={`sg-scent-verdict sg-scent-${preview.verdict}`}>

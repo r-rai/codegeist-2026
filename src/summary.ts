@@ -1,5 +1,20 @@
 // Pure text & ADF rendering of a VerificationReport for Rovo actions, clipboard brief, and Jira audit stamps.
 import type { Scalar, VerificationReport } from './engine/contracts';
+import {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatGroupDisplay,
+  formatOperatorPhrase,
+  formatScalar,
+} from './presentation';
+
+export {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatGroupDisplay,
+  formatOperatorPhrase,
+  formatScalar,
+};
 
 /** Fallback reason when the viewer cannot read the linked policy page (Confluence 403/404). */
 export const NO_PAGE_ACCESS = "you can't open the linked Confluence policy page";
@@ -37,23 +52,8 @@ export interface SummaryContext {
   receiptTampered?: boolean;
 }
 
-const UPPER_ACRONYMS = new Set(['cfo', 'dpo', 'hr', 'eu', 'pto', 'sop', 'pii']);
-
-export function formatGroupDisplay(name: string): string {
-  if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(name)) return name;
-  return name
-    .split('-')
-    .map((word) => (UPPER_ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
-    .join(' ');
-}
-
 export function fmtValue(field: string, value: Scalar | null): string {
-  if (value === null) return 'missing';
-  if (typeof value === 'number') {
-    const formatted = value.toLocaleString('en-US');
-    return /_usd$/i.test(field) ? `$${formatted}` : formatted;
-  }
-  return value;
+  return formatScalar(field, value);
 }
 
 function cleanSingleLine(s: string, maxLen = 160): string {
@@ -77,23 +77,26 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     const wText = report.policyDiffProof.witnesses
       .map(
         (w) =>
-          `${w.clauseId} (${w.field} is ${fmtValue(w.field, w.actual)}, requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'override required'})`,
+          `${w.clauseId} (${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)}, requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'override required'})`,
       )
       .join('; ');
-    lines.push(`Witnesses: ${wText}`);
+    lines.push(`Rule checks failed: ${wText}`);
   }
-  const missingCaps = [
-    ...report.difcProof.missingPlus.map((t) => `D+:${t}`),
-    ...report.difcProof.missingMinus.map((t) => `D-:${t}`),
-  ];
-  if (missingCaps.length > 0) {
-    lines.push(`Missing Capabilities: ${missingCaps.join(', ')}`);
+  if (report.difcProof.missingPlus.length > 0) {
+    lines.push(
+      `Missing Override Approvals: ${report.difcProof.missingPlus.map(formatCapabilityLabel).join(', ')}`,
+    );
+  }
+  if (report.difcProof.missingMinus.length > 0) {
+    lines.push(
+      `Missing Data-Access Clearances: ${report.difcProof.missingMinus.map(formatCapabilityLabel).join(', ')}`,
+    );
   }
   if (report.difcProof.eligibleGroups.length > 0) {
     lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
   }
   if (report.honeyReport.tripped) {
-    lines.push(`Honeychecker Retired Clauses Cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
+    lines.push(`Retired Policy Rules Cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
   }
   if (report.stalenessProof.stale) {
     const fromVer =
@@ -103,7 +106,7 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     lines.push(`Stale Policy: ${fromVer}, current is v${report.stalenessProof.currentVersion}`);
   } else if (report.stalenessProof.earlyCutoff) {
     lines.push(
-      `Adapton Early-Cutoff: v${report.stalenessProof.approvedVersion} -> v${report.stalenessProof.currentVersion} digest unchanged`,
+      `Policy Text Edit Only: v${report.stalenessProof.approvedVersion} -> v${report.stalenessProof.currentVersion} (rules unchanged, approval stays valid)`,
     );
   }
   if (report.quorumProof && !report.quorumProof.ok) {
@@ -147,7 +150,7 @@ export function formatEscalationBrief(
     for (const w of report.policyDiffProof.witnesses) {
       const link = ctx.policyPageUrl ? ` (${clauseLink(ctx.policyPageUrl, w.clauseId)})` : '';
       lines.push(
-        `- Rule broken (${w.clauseId}): ${w.field} is ${fmtValue(w.field, w.actual)} vs policy ${w.op} ${fmtValue(w.field, w.expected)}${link}`,
+        `- Rule broken (${w.clauseId}): ${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)} (policy requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})${link}`,
       );
     }
   }
@@ -164,7 +167,9 @@ export function formatEscalationBrief(
     );
   }
   lines.push(
-    `Audit proof: SHA-256 v${s.approvedVersion}:${s.approvedDigest.slice(0, 12) || 'n/a'} -> v${s.currentVersion}:${s.currentDigest.slice(0, 12) || 'n/a'}`,
+    s.approvedVersion > 0
+      ? `Policy version: approved on v${s.approvedVersion}, verified against v${s.currentVersion}.`
+      : `Policy version: verified against v${s.currentVersion}.`,
   );
   return lines.join('\n');
 }
@@ -179,7 +184,7 @@ export function formatAuditStampAdf(
   const bullets: string[] = [];
   for (const w of report.policyDiffProof.witnesses) {
     bullets.push(
-      `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (policy requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'needs override'})`,
+      `${w.clauseId}: ${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)} (policy requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'needs override'})`,
     );
   }
   if (report.honeyReport.tripped) {
@@ -192,7 +197,7 @@ export function formatAuditStampAdf(
         : `Stale sign-off: approved before loaded policy history, current Policy v${s.currentVersion}`,
     );
   } else if (s.earlyCutoff) {
-    bullets.push(`Typo-safe re-check: Policy v${s.approvedVersion} -> v${s.currentVersion} prose edit only (rules unchanged)`);
+    bullets.push(`Text edit only: Policy v${s.approvedVersion} -> v${s.currentVersion} (rules unchanged)`);
   }
   if (report.difcProof.eligibleGroups.length > 0) {
     bullets.push(`Override sign-off required from: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
@@ -220,10 +225,10 @@ export function formatAuditStampAdf(
     });
   }
   const proofParts = [
-    `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}`,
-    ctx.payloadDigest ? `Payload SHA-256 ${ctx.payloadDigest.slice(0, 12)}` : null,
-    ctx.receiptHash ? `Receipt SHA-256 ${ctx.receiptHash.slice(0, 16)}` : null,
-    're-verify after policy or ticket edits · $0 LLM',
+    `Verification codes: Policy ${s.currentDigest.slice(0, 12) || 'n/a'} (v${s.currentVersion})`,
+    ctx.payloadDigest ? `Ticket ${ctx.payloadDigest.slice(0, 12)}` : null,
+    ctx.receiptHash ? `Receipt ${ctx.receiptHash.slice(0, 16)}` : null,
+    'Re-verify after policy or ticket edits',
   ].filter(Boolean);
   const proofNodes: Record<string, unknown>[] = [
     {

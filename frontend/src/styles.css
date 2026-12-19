@@ -974,6 +974,26 @@ a.sg-anchor {
   color: var(--muted);
 }
 
+.sg-tech-provenance {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+}
+
+.sg-tech-provenance-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.sg-tech-provenance-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .sg-btn:focus-visible,
 .sg-tab:focus-visible,
 .sg-field-tab:focus-visible,

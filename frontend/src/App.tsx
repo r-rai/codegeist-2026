@@ -31,7 +31,13 @@ import {
   type JiraSurface,
   type LiveClientError,
 } from './lib/surface';
-import { formatEscalationBrief, formatGroupDisplay, type FallbackKind } from '../../src/summary';
+import { formatEscalationBrief, type FallbackKind } from '../../src/summary';
+import {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatGroupDisplay,
+  formatScalar,
+} from '../../src/presentation';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -89,10 +95,6 @@ const VERDICT_META: Record<Verdict, { label: string; headline: string }> = {
     headline: 'No recorded approval on this ticket yet',
   },
 };
-
-function formatPayloadValue(value: Scalar): string {
-  return typeof value === 'number' ? value.toLocaleString('en-US') : value;
-}
 
 function currentClausesFor(scenario: Scenario): PolicyClause[] {
   const sorted = [...scenario.policy.versions].sort((a, b) => a.version - b.version);
@@ -593,8 +595,8 @@ export default function App() {
 
           {panelData?.orphanedEscalations && panelData.orphanedEscalations.length > 0 && (
             <div className="sg-action-callout is-stale">
-              <strong>Policy setup warning:</strong> Escalation tag{' '}
-              <code>{panelData.orphanedEscalations.join(', ')}</code> has no row in the Confluence Capability table.
+              <strong>Policy setup warning:</strong> Override rule{' '}
+              {panelData.orphanedEscalations.map(formatCapabilityLabel).join(', ')} has no assigned approver group in the Confluence policy.
             </div>
           )}
 
@@ -751,57 +753,52 @@ export default function App() {
         onToggle={(e) => setProofOpen(e.currentTarget.open)}
       >
         <summary className="sg-proof-summary">
-          <span>
-            Technical proof · Policy v{report.stalenessProof.currentVersion} · SHA-256{' '}
-            <code>{currentDigest.slice(0, 10) || 'n/a'}</code>
-          </span>
-          <span className="sg-proof-latency">{report.latencyMs.toFixed(2)} ms</span>
+          <span>Verification details &amp; audit trail · Policy v{report.stalenessProof.currentVersion}</span>
+          <span className="sg-proof-latency">{proofOpen ? 'Hide details' : 'Show details'}</span>
         </summary>
 
         <div className="sg-proof-grid">
           <section className="sg-card">
-            <h3>Request payload</h3>
+            <h3>Ticket details</h3>
             <dl className="sg-kv sg-kv-payload">
               {Object.entries(scenario.payload).map(([k, v]) => (
                 <div key={k} className="sg-kv-payload-item">
-                  <dt>{k}</dt>
-                  <dd>
-                    <code>{formatPayloadValue(v)}</code>
-                  </dd>
+                  <dt>{formatFieldLabel(k)}</dt>
+                  <dd>{formatScalar(k, v)}</dd>
                 </div>
               ))}
             </dl>
           </section>
 
           <section className="sg-card">
-            <h3>Authority &amp; retired-rule check</h3>
+            <h3>Approval authority &amp; retired rules</h3>
             <dl className="sg-kv">
-              <dt>Endorsement status</dt>
-              <dd>{report.difcProof.ok ? 'Valid' : 'Missing override'}</dd>
-              <dt>Missing override grants</dt>
+              <dt>Override status</dt>
+              <dd>{report.difcProof.ok ? 'Valid' : 'Override required'}</dd>
+              <dt>Missing override approvals</dt>
               <dd>
                 {report.difcProof.missingPlus.length > 0
-                  ? report.difcProof.missingPlus.map(formatGroupDisplay).join(', ')
+                  ? report.difcProof.missingPlus.map(formatCapabilityLabel).join(', ')
                   : 'None'}
               </dd>
-              <dt>Missing secrecy clearances</dt>
+              <dt>Missing data-access clearances</dt>
               <dd>
                 {report.difcProof.missingMinus.length > 0
-                  ? report.difcProof.missingMinus.map(formatGroupDisplay).join(', ')
+                  ? report.difcProof.missingMinus.map(formatCapabilityLabel).join(', ')
                   : 'None'}
               </dd>
-              <dt>Eligible approvers</dt>
+              <dt>Authorized approver groups</dt>
               <dd>
                 {report.difcProof.eligibleGroups.length > 0
                   ? report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')
                   : report.difcProof.ok
                     ? 'None required'
-                    : 'No holders listed in policy Capability table'}
+                    : 'No approver groups listed in policy'}
               </dd>
-              <dt>Retired clause check</dt>
+              <dt>Retired rule check</dt>
               <dd>
                 {report.honeyReport.tripped
-                  ? `Tripped: ${report.honeyReport.retiredClauseIds.join(', ')}`
+                  ? `Flagged: ${report.honeyReport.retiredClauseIds.join(', ')}`
                   : 'Clear'}
               </dd>
             </dl>
@@ -813,9 +810,9 @@ export default function App() {
             tone={verdict === 'unverified' ? 'unverified' : 'stale'}
             className="sg-card"
           >
-            <h3>Policy version &amp; SHA-256 digest</h3>
+            <h3>Policy version &amp; revision check</h3>
             <dl className="sg-kv">
-              <dt>Versions</dt>
+              <dt>Policy versions</dt>
               <dd>
                 {scenario.approvals.length === 0
                   ? `No approvals recorded (Current v${report.stalenessProof.currentVersion})`
@@ -823,27 +820,15 @@ export default function App() {
                     ? `Approved v${report.stalenessProof.approvedVersion} → Current v${report.stalenessProof.currentVersion}`
                     : `Approved before loaded history → Current v${report.stalenessProof.currentVersion}`}
               </dd>
-              <dt>Semantic state</dt>
+              <dt>Rule change status</dt>
               <dd>
                 {scenario.approvals.length === 0
                   ? 'No approvals recorded'
                   : report.stalenessProof.earlyCutoff
-                    ? 'Typo-safe re-check (prose edit only)'
+                    ? 'Text edit only (rules unchanged)'
                     : report.stalenessProof.stale
-                      ? 'Stale (rules changed)'
+                      ? 'Outdated (rules changed)'
                       : 'Current'}
-              </dd>
-              <dt>Approved digest</dt>
-              <dd>
-                <code>{approvedDigest.slice(0, 16) || 'n/a'}</code>
-              </dd>
-              <dt>Current digest</dt>
-              <dd>
-                <code>{currentDigest.slice(0, 16) || 'n/a'}</code>
-              </dd>
-              <dt>Payload digest</dt>
-              <dd>
-                <code>{panelData?.payloadDigest?.slice(0, 16) || 'n/a'}</code>
               </dd>
             </dl>
             {panelData?.versionsTruncated && (
@@ -855,8 +840,40 @@ export default function App() {
           </SketchyFrame>
         </div>
 
+        <details className="sg-tech-provenance">
+          <summary className="sg-tech-provenance-summary">
+            Technical provenance (SHA-256 digests, latency &amp; raw fields)
+          </summary>
+          <dl className="sg-kv sg-mt-12">
+            <dt>Approved policy digest (SHA-256)</dt>
+            <dd>
+              <code>{approvedDigest.slice(0, 16) || 'n/a'}</code>
+            </dd>
+            <dt>Current policy digest (SHA-256)</dt>
+            <dd>
+              <code>{currentDigest.slice(0, 16) || 'n/a'}</code>
+            </dd>
+            <dt>Ticket payload digest (SHA-256)</dt>
+            <dd>
+              <code>{panelData?.payloadDigest?.slice(0, 16) || 'n/a'}</code>
+            </dd>
+            <dt>Verification latency</dt>
+            <dd>
+              <code>{report.latencyMs.toFixed(2)} ms</code>
+            </dd>
+            <dt>Raw ticket fields</dt>
+            <dd>
+              <code>
+                {Object.entries(scenario.payload)
+                  .map(([k, v]) => `${k}=${v}`)
+                  .join(', ') || 'none'}
+              </code>
+            </dd>
+          </dl>
+        </details>
+
         <p className="sg-provenance-line">
-          Zero-LLM deterministic verification engine running inside Atlassian Forge (zero external egress).
+          Deterministic rule verification running inside Atlassian Forge with no external data transfer.
         </p>
       </details>
 

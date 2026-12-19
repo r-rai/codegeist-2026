@@ -4,7 +4,14 @@ import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
 import type { PolicyCache } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
-import { fmtValue, formatActionSummary, formatGroupDisplay } from './summary';
+import { formatActionSummary } from './summary';
+import {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatGroupDisplay,
+  formatOperatorPhrase,
+  formatScalar,
+} from './presentation';
 import {
   CONSENT_PROMPT,
   ISSUE_KEY_RE,
@@ -110,7 +117,7 @@ export async function simulateWhatIfAction(payload: {
 
   if (parsedProposed === null || typeof parsedProposed !== 'number') {
     return {
-      summary: `${result.report.key}: could not determine a numeric counterfactual for ${targetField}.`,
+      summary: `${result.report.key}: could not determine a numeric counterfactual for ${formatFieldLabel(targetField)}.`,
       currentReport: result.report,
       requestedKey: result.requestedKey,
     };
@@ -127,17 +134,17 @@ export async function simulateWhatIfAction(payload: {
       ? [`Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? 'no live issue requested'})`]
       : []),
     `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}):`,
-    `Current: ${targetField}=${fmtValue(targetField, request.payload[targetField] ?? null)} -> ${result.report.verdict.toUpperCase()}`,
-    `Simulated: ${targetField}=${fmtValue(targetField, parsedProposed)} -> ${simReport.verdict.toUpperCase()}`,
+    `Current: ${formatFieldLabel(targetField)} is ${formatScalar(targetField, request.payload[targetField] ?? null)} -> ${result.report.verdict.toUpperCase()}`,
+    `Simulated: ${formatFieldLabel(targetField)} is ${formatScalar(targetField, parsedProposed)} -> ${simReport.verdict.toUpperCase()}`,
   ];
   if (simReport.verdict === 'stale') {
     lines.push('Note: The simulated value passes active policy rules, but sign-off predates the policy edit so re-approval is still required.');
   } else if (simReport.policyDiffProof.witnesses.length > 0) {
     lines.push(
-      `Remaining violated clauses: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${w.field} ${w.op} ${fmtValue(w.field, w.expected)})`).join(', ')}`,
+      `Remaining broken rules: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${formatFieldLabel(w.field)} ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`).join(', ')}`,
     );
   } else if (simReport.honeyReport.tripped) {
-    lines.push(`Blocked by retired clause citation: ${simReport.honeyReport.retiredClauseIds.join(', ')}`);
+    lines.push(`Blocked by retired rule citation: ${simReport.honeyReport.retiredClauseIds.join(', ')}`);
   }
   if (simReport.difcProof.eligibleGroups.length > 0) {
     lines.push(`Eligible approvers: ${simReport.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
@@ -253,24 +260,26 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     }
 
     const lines = [
-      `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,
+      `Policy Audit: "${inspection.title}" (v${inspection.version}) · Source: Live Atlassian`,
       inspection.earlyCutoff
-        ? `Semantic diff vs v${inspection.previousVersion}: prose edit only (existing approvals stay valid)`
+        ? `Policy change vs v${inspection.previousVersion}: text edit only (existing approvals stay valid)`
         : inspection.semanticChanged
-          ? `Semantic diff vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
+          ? `Policy change vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
           : 'Initial analyzed policy revision',
     ];
     if (inspection.shadowedClauseIds.length > 0) {
-      lines.push(`Shadowed rules (superseded by tighter rule): ${inspection.shadowedClauseIds.join(', ')}`);
+      lines.push(`Superseded rules (covered by a stricter rule): ${inspection.shadowedClauseIds.join(', ')}`);
     }
     if (inspection.orphanedEscalations.length > 0) {
-      lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
+      lines.push(
+        `Unassigned override rules (no approver group listed): ${inspection.orphanedEscalations.map(formatCapabilityLabel).join(', ')}`,
+      );
     }
     if (inspection.retiredClauseIds.length > 0) {
       lines.push(`Retired rules from prior versions: ${inspection.retiredClauseIds.join(', ')}`);
     }
     if (liveReports.length === 0) {
-      lines.push('Linked Jira issues: none found yet in KVS/JQL.');
+      lines.push('Linked Jira issues: none linked to this policy yet.');
     } else {
       const suffix = totalLinkedCount > liveReports.length ? ` (showing ${liveReports.length} of ${totalLinkedCount})` : '';
       lines.push(`Linked Jira blast radius (${liveReports.length} issues${suffix}):`);

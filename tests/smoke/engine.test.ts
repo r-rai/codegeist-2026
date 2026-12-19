@@ -104,7 +104,7 @@ describe('CP2 kernel ruling + action summary', () => {
     expect(summary).not.toContain('Stale Policy');
   });
 
-  it('sec:-only block lists Missing Capabilities D-:<tag> in summary', async () => {
+  it('sec:-only block lists Missing Data-Access Clearances in plain language', async () => {
     const hr = getScenario('HR-088');
     const report = await verify(
       {
@@ -116,7 +116,8 @@ describe('CP2 kernel ruling + action summary', () => {
     expect(report.verdict).toBe('blocked');
     expect(report.difcProof.missingMinus).toEqual(['restricted-pii']);
     const summary = formatActionSummary({ title: hr.request.title, policyTitle: hr.policy.title }, report);
-    expect(summary).toContain('Missing Capabilities: D-:restricted-pii');
+    expect(summary).toContain('Missing Data-Access Clearances: Restricted PII');
+    expect(summary).not.toContain('D-:');
   });
 
   it('issue int:<escalation> label without endorsing approver does not satisfy escalation DIFC', async () => {
@@ -153,19 +154,23 @@ describe('CP2 kernel ruling + action summary', () => {
 });
 
 describe('Bonus 4 escalation brief', () => {
-  it('includes digests, witness jump links and the eligible approvers', async () => {
+  it('includes plain-language rule checks, witness jump links, and eligible approvers without raw hashes', async () => {
     const fin = getScenario('FIN-408');
     const report = await verify(fin.request, fin.policy);
     const brief = formatEscalationBrief(
       { title: fin.request.title, policyTitle: fin.policy.title, policyPageUrl: 'https://wiki.test/p' },
       report,
     );
-    expect(brief).toContain(report.stalenessProof.currentDigest.slice(0, 12));
-    expect(brief).toContain('Rule broken (T-4.2): amount_usd is $894,000,000 vs policy <= $7,800,000 (https://wiki.test/p#:~:text=T%2D4.2)');
+    expect(brief).toContain('Policy version: approved on v12, verified against v12.');
+    expect(brief).toContain(
+      'Rule broken (T-4.2): Amount (USD) is $894,000,000 (policy requires at most $7,800,000) (https://wiki.test/p#:~:text=T%2D4.2)',
+    );
     expect(brief).toContain('Next step: request override sign-off from Treasury Principal Committee.');
     expect(brief).toContain('Source: Live Atlassian');
     expect(brief).not.toContain('endorsed=false');
     expect(brief).not.toContain('D+:');
+    expect(brief).not.toContain('SHA-256');
+    expect(brief).not.toContain('amount_usd');
   });
 
   it('clause links target the clause id as a text fragment, escaping - , & and spaces', () => {
@@ -229,9 +234,10 @@ describe('Top-1% security & verification hardening', () => {
     const fin = getScenario('FIN-408');
     const report = await verify(fin.request, fin.policy);
     const summary = formatActionSummary({ title: fin.request.title, policyTitle: fin.policy.title }, report);
-    expect(summary).toContain('$894,000,000');
-    expect(summary).toContain('<= $7,800,000');
+    expect(summary).toContain('Amount (USD) is $894,000,000');
+    expect(summary).toContain('at most $7,800,000');
     expect(summary).toContain('override required');
+    expect(summary).not.toContain('amount_usd');
     expect(summary).not.toContain('endorsed=');
     expect(summary).not.toContain('anchor=#');
   });
