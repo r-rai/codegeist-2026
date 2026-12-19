@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   findShadowedClauseIds,
   verify,
@@ -155,41 +155,38 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     };
   }, [request, policy, field, value, report.fallbackUsed]);
 
+  const baseId = useId();
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
   if (!field) return null;
   const fieldLabel = formatFieldLabel(field);
   const maxViolated = Math.max(1, ...samples.map((s) => s.violated.length));
   const changed = preview && preview.verdict !== report.verdict;
   const bindingLimit = pickBindingTestLimit(thresholds, shadowedSet);
+  const tabId = (f: string) => `${baseId}-tab-${f.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  const panelId = `${baseId}-panel`;
+  const activeTabId = tabId(field);
 
-  const inner = (
+  function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIndex = (index + 1) % fields.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + fields.length) % fields.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = fields.length - 1;
+    }
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const nextField = fields[nextIndex];
+    setSelectedField(nextField);
+    tabRefs.current[nextField]?.focus();
+  }
+
+  const panelBody = (
     <>
-      <div className="sg-scented-head">
-        <div>
-          <h3>What-if simulator</h3>
-          <p className="sg-scented-sub">
-            Drag <strong>{fieldLabel}</strong> to preview where the release verdict flips
-          </p>
-        </div>
-        <span className="sg-readonly-note">Read-only preview</span>
-      </div>
-
-      {fields.length > 1 && (
-        <div className="sg-field-tabs" role="tablist" aria-label="Simulate numeric field">
-          {fields.map((f) => (
-            <button
-              key={f}
-              type="button"
-              role="tab"
-              aria-selected={f === field}
-              className={`sg-field-tab ${f === field ? 'is-active' : ''}`}
-              onClick={() => setSelectedField(f)}
-            >
-              {formatFieldLabel(f)}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="sg-scent-track">
         <svg viewBox="0 0 1000 56" preserveAspectRatio="none" className="sg-scent-svg" aria-hidden="true">
           <defs>
@@ -309,6 +306,54 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           </button>
         </div>
       </div>
+    </>
+  );
+
+  const inner = (
+    <>
+      <div className="sg-scented-head">
+        <div>
+          <h3>What-if simulator</h3>
+          <p className="sg-scented-sub">
+            Drag <code>{field}</code> to preview where the release verdict flips
+          </p>
+        </div>
+        <span className="sg-readonly-note">Read-only preview</span>
+      </div>
+
+      {fields.length > 1 ? (
+        <>
+          <div className="sg-field-tabs" role="tablist" aria-label="Simulate numeric field">
+            {fields.map((f, index) => {
+              const isSelected = f === field;
+              return (
+                <button
+                  key={f}
+                  id={tabId(f)}
+                  ref={(el) => {
+                    tabRefs.current[f] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  aria-controls={panelId}
+                  tabIndex={isSelected ? 0 : -1}
+                  className={`sg-field-tab ${isSelected ? 'is-active' : ''}`}
+                  onClick={() => setSelectedField(f)}
+                  onKeyDown={(e) => handleTabKeyDown(e, index)}
+                >
+                  {f}
+                </button>
+              );
+            })}
+          </div>
+          <div id={panelId} role="tabpanel" aria-labelledby={activeTabId}>
+            {panelBody}
+          </div>
+        </>
+      ) : (
+        panelBody
+      )}
     </>
   );
 

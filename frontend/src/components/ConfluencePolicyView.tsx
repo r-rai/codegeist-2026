@@ -8,6 +8,7 @@ import {
   formatScalar,
 } from '../../../src/presentation';
 import { toUserError, validateHttpsUrl, type UserErrorInfo } from '../lib/errorRecovery';
+import { LiveAnnouncer, useLiveAnnouncer } from './LiveAnnouncer';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -43,6 +44,13 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const [inserting, setInserting] = useState(false);
   const [error, setError] = useState<UserErrorInfo | null>(null);
   const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
+  const { polite, assertive, announce } = useLiveAnnouncer();
+
+  useEffect(() => {
+    if (loading) {
+      announce('Analyzing Confluence policy rules and Jira blast radius…');
+    }
+  }, [loading, announce]);
 
   async function load() {
     setLoading(true);
@@ -51,8 +59,15 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
     try {
       const res = (await bridge.invoke('inspectPolicyPage', { pageId })) as InspectResponse;
       setData(res);
+      announce(
+        res.inspection.hasPolicyTable
+          ? `Policy ${res.inspection.title} loaded. ${res.affectedIssues.length} linked Jira ${res.affectedIssues.length === 1 ? 'issue' : 'issues'}.`
+          : 'No SignetGate policy table found on this page.',
+      );
     } catch (e) {
-      setError(toUserError(e, 'confluence_inspect'));
+      const info = toUserError(e, 'confluence_inspect');
+      setError(info);
+      announce(info.message, 'assertive');
     } finally {
       setLoading(false);
     }
@@ -68,8 +83,11 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
     try {
       const res = (await bridge.invoke('insertSamplePolicyTables', { pageId })) as InspectResponse;
       setData(res);
+      announce('Sample policy tables inserted.');
     } catch (e) {
-      setError(toUserError(e, 'confluence_insert'));
+      const info = toUserError(e, 'confluence_insert');
+      setError(info);
+      announce(info.message, 'assertive');
     } finally {
       setInserting(false);
     }
@@ -163,181 +181,185 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
         </div>
       )}
 
-      {loading && !data ? (
-        <div className="sg-loading" role="status" aria-live="polite">
-          Analyzing Confluence policy rules and Jira blast radius…
-        </div>
-      ) : error && !data ? (
-        <section className="sg-card sg-recovery-card" role="alert">
-          <h3>{error.title}</h3>
-          <p className="sg-muted">{error.message}</p>
-          {error.kind === 'consent' && error.steps && error.steps.length > 0 && (
-            <ol className="sg-setup-steps sg-mt-12">
-              {error.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          )}
-          <div className="sg-setup-actions sg-mt-12">
-            <button
-              type="button"
-              className="sg-btn sg-btn-primary"
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              Retry
-            </button>
+      <main className="sg-main">
+        {loading && !data ? (
+          <div className="sg-loading" role="status" aria-live="polite">
+            Analyzing Confluence policy rules and Jira blast radius…
           </div>
-        </section>
-      ) : ins && !ins.hasPolicyTable ? (() => {
-        const isPersonalSpace =
-          ins.spaceKey.startsWith('~') || /personal Confluence space/i.test(ins.error ?? '');
-        return (
-          <section className="sg-card">
-            <h3>
-              {isPersonalSpace
-                ? 'Personal space cannot govern approvals'
-                : 'No SignetGate policy table on this page'}
-            </h3>
-            <p className="sg-muted">
-              {isPersonalSpace
-                ? ins.error
-                : ins.error
-                  ? `Could not parse policy table: ${ins.error}`
-                  : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
-            </p>
-            {!isPersonalSpace && (
-              <div className="sg-setup-actions sg-mt-12">
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-primary"
-                  onClick={() => void handleInsertTables()}
-                  disabled={inserting}
-                >
-                  {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
-                </button>
-              </div>
+        ) : error && !data ? (
+          <section className="sg-card sg-recovery-card" role="alert">
+            <h2>{error.title}</h2>
+            <p className="sg-muted">{error.message}</p>
+            {error.kind === 'consent' && error.steps && error.steps.length > 0 && (
+              <ol className="sg-setup-steps sg-mt-12">
+                {error.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
             )}
-          </section>
-        );
-      })() : ins ? (
-        <main className="sg-main">
-          <section className="sg-card">
-            <div className="sg-melange-header">
-              <div>
-                <h3>Linked Jira blast radius</h3>
-                <p className="sg-melange-caption">Live check of Jira issues governed by this policy</p>
-              </div>
-              <span className="sg-readonly-note">
-                {data?.totalLinkedCount && data.totalLinkedCount > data.affectedIssues.length
-                  ? `Showing ${data.affectedIssues.length} of ${data.totalLinkedCount} linked`
-                  : `${data?.affectedIssues.length ?? 0} linked`}
-              </span>
+            <div className="sg-setup-actions sg-mt-12">
+              <button
+                type="button"
+                className="sg-btn sg-btn-primary"
+                onClick={() => void load()}
+                disabled={loading}
+              >
+                Retry
+              </button>
             </div>
+          </section>
+        ) : ins && !ins.hasPolicyTable ? (() => {
+          const isPersonalSpace =
+            ins.spaceKey.startsWith('~') || /personal Confluence space/i.test(ins.error ?? '');
+          return (
+            <section className="sg-card">
+              <h2>
+                {isPersonalSpace
+                  ? 'Personal space cannot govern approvals'
+                  : 'No SignetGate policy table on this page'}
+              </h2>
+              <p className="sg-muted">
+                {isPersonalSpace
+                  ? ins.error
+                  : ins.error
+                    ? `Could not parse policy table: ${ins.error}`
+                    : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
+              </p>
+              {!isPersonalSpace && (
+                <div className="sg-setup-actions sg-mt-12">
+                  <button
+                    type="button"
+                    className="sg-btn sg-btn-primary"
+                    onClick={() => void handleInsertTables()}
+                    disabled={inserting}
+                  >
+                    {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })() : ins ? (
+          <>
+            <section className="sg-card">
+              <div className="sg-melange-header">
+                <div>
+                  <h2>Linked Jira blast radius</h2>
+                  <p className="sg-melange-caption">Live check of Jira issues governed by this policy</p>
+                </div>
+                <span className="sg-readonly-note">
+                  {data?.totalLinkedCount && data.totalLinkedCount > data.affectedIssues.length
+                    ? `Showing ${data.affectedIssues.length} of ${data.totalLinkedCount} linked`
+                    : `${data?.affectedIssues.length ?? 0} linked`}
+                </span>
+              </div>
 
-            {data && data.affectedIssues.length > 0 ? (
-              <ul className="sg-blast-list">
-                {data.affectedIssues.map((item) => (
-                  <li key={item.key} className={`sg-blast-row is-${item.verdict}`}>
-                    <div className="sg-blast-top">
-                      {siteOrigin ? (
-                        <a
-                          className="sg-anchor sg-blast-key"
-                          href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            void openJiraIssue(item.key);
-                          }}
-                        >
-                          {item.key} ↗
-                        </a>
-                      ) : (
-                        <strong>{item.key}</strong>
-                      )}
-                      <span className={`sg-scent-verdict sg-scent-${item.verdict}`}>
-                        {VERDICT_LABEL[item.verdict]}
-                      </span>
-                    </div>
-                    <div className="sg-blast-title">{item.title}</div>
-                    {item.witnesses.length > 0 && (
-                      <div className="sg-blast-detail">
-                        {item.witnesses
-                          .map(
-                            (w) =>
-                              `${w.clauseId}: ${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)} (requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`,
-                          )
-                          .join(' · ')}
+              {data && data.affectedIssues.length > 0 ? (
+                <ul className="sg-blast-list">
+                  {data.affectedIssues.map((item) => (
+                    <li key={item.key} className={`sg-blast-row is-${item.verdict}`}>
+                      <div className="sg-blast-top">
+                        {siteOrigin ? (
+                          <a
+                            className="sg-anchor sg-blast-key"
+                            href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              void openJiraIssue(item.key);
+                            }}
+                          >
+                            {item.key} ↗
+                          </a>
+                        ) : (
+                          <strong>{item.key}</strong>
+                        )}
+                        <span className={`sg-scent-verdict sg-scent-${item.verdict}`}>
+                          {VERDICT_LABEL[item.verdict]}
+                        </span>
                       </div>
+                      <div className="sg-blast-title">{item.title}</div>
+                      {item.witnesses.length > 0 && (
+                        <div className="sg-blast-detail">
+                          {item.witnesses
+                            .map(
+                              (w) =>
+                                `${w.clauseId}: ${formatFieldLabel(w.field)} is ${formatScalar(w.field, w.actual)} (requires ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`,
+                            )
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="sg-muted">
+                  No linked Jira tickets found yet. Link this page from a Jira issue to track live impact here.
+                </p>
+              )}
+            </section>
+
+            <section className="sg-card">
+              <h2>Policy rule diagnostics</h2>
+              {ins.shadowedClauseIds.length > 0 && (
+                <div className="sg-action-callout is-stale">
+                  <strong>Superseded rules:</strong> {ins.shadowedClauseIds.join(', ')} — already covered by a stricter rule on the same field.
+                </div>
+              )}
+              {ins.orphanedEscalations.length > 0 && (
+                <div className="sg-action-callout is-blocked">
+                  <strong>Missing approver assignment:</strong>{' '}
+                  {ins.orphanedEscalations.map(formatCapabilityLabel).join(', ')} has no assigned approver group in the policy.
+                </div>
+              )}
+              {ins.retiredClauseIds.length > 0 && (
+                <div className="sg-action-callout is-stale">
+                  <strong>Retired rules from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (references on tickets are flagged automatically).
+                </div>
+              )}
+              <ul className="sg-clause-mini-list">
+                {ins.clauses.map((c: PolicyClause) => (
+                  <li key={c.id} className="sg-clause-mini-row">
+                    <strong>{c.id}</strong>
+                    <span>
+                      {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)} {formatScalar(c.field, c.value)}
+                    </span>
+                    {c.escalation && (
+                      <span className="sg-escalation-tag">{formatCapabilityLabel(c.escalation)}</span>
                     )}
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="sg-muted">
-                No linked Jira tickets found yet. Link this page from a Jira issue to track live impact here.
-              </p>
-            )}
-          </section>
+            </section>
 
-          <section className="sg-card">
-            <h3>Policy rule diagnostics</h3>
-            {ins.shadowedClauseIds.length > 0 && (
-              <div className="sg-action-callout is-stale">
-                <strong>Superseded rules:</strong> {ins.shadowedClauseIds.join(', ')} — already covered by a stricter rule on the same field.
-              </div>
-            )}
-            {ins.orphanedEscalations.length > 0 && (
-              <div className="sg-action-callout is-blocked">
-                <strong>Missing approver assignment:</strong>{' '}
-                {ins.orphanedEscalations.map(formatCapabilityLabel).join(', ')} has no assigned approver group in the policy.
-              </div>
-            )}
-            {ins.retiredClauseIds.length > 0 && (
-              <div className="sg-action-callout is-stale">
-                <strong>Retired rules from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (references on tickets are flagged automatically).
-              </div>
-            )}
-            <ul className="sg-clause-mini-list">
-              {ins.clauses.map((c: PolicyClause) => (
-                <li key={c.id} className="sg-clause-mini-row">
-                  <strong>{c.id}</strong>
-                  <span>
-                    {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)} {formatScalar(c.field, c.value)}
-                  </span>
-                  {c.escalation && (
-                    <span className="sg-escalation-tag">{formatCapabilityLabel(c.escalation)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
+            <details className="sg-proof-drawer">
+              <summary className="sg-proof-summary">
+                <span>Technical provenance (for auditors) · Policy v{ins.version}</span>
+                <span className="sg-proof-latency">Show details</span>
+              </summary>
+              <dl className="sg-kv sg-mt-12">
+                <dt>Policy rules digest (SHA-256)</dt>
+                <dd>
+                  <code>{ins.currentDigest.slice(0, 16) || 'n/a'}</code>
+                </dd>
+                {ins.previousDigest && (
+                  <>
+                    <dt>Previous version digest (v{ins.previousVersion})</dt>
+                    <dd>
+                      <code>{ins.previousDigest.slice(0, 16)}</code>
+                    </dd>
+                  </>
+                )}
+                <dt>Raw clause field keys</dt>
+                <dd>
+                  <code>{ins.clauses.map((c: PolicyClause) => `${c.id}:${c.field}`).join(', ') || 'none'}</code>
+                </dd>
+              </dl>
+            </details>
+          </>
+        ) : null}
+      </main>
 
-          <details className="sg-proof-drawer">
-            <summary className="sg-proof-summary">
-              <span>Technical provenance (for auditors) · Policy v{ins.version}</span>
-              <span className="sg-proof-latency">Show details</span>
-            </summary>
-            <dl className="sg-kv sg-mt-12">
-              <dt>Policy rules digest (SHA-256)</dt>
-              <dd>
-                <code>{ins.currentDigest.slice(0, 16) || 'n/a'}</code>
-              </dd>
-              {ins.previousDigest && (
-                <>
-                  <dt>Previous version digest (v{ins.previousVersion})</dt>
-                  <dd>
-                    <code>{ins.previousDigest.slice(0, 16)}</code>
-                  </dd>
-                </>
-              )}
-              <dt>Raw clause field keys</dt>
-              <dd>
-                <code>{ins.clauses.map((c: PolicyClause) => `${c.id}:${c.field}`).join(', ') || 'none'}</code>
-              </dd>
-            </dl>
-          </details>
-        </main>
-      ) : null}
+      <LiveAnnouncer polite={polite} assertive={assertive} />
     </div>
   );
 }

@@ -22,6 +22,7 @@ import { LiveRecoveryBanner } from './components/LiveRecoveryBanner';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
 import { GuidedTour, TOUR_STEPS, hasCompletedTour, markTourCompleted } from './components/GuidedTour';
 import { VerdictIndicator } from './components/VerdictIndicator';
+import { LiveAnnouncer, useLiveAnnouncer } from './components/LiveAnnouncer';
 import { copyTextSafely } from './lib/clipboard';
 import {
   classifyClientError,
@@ -201,6 +202,7 @@ export default function App() {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copied, setCopied] = useState(false);
   const [manualCopyText, setManualCopyText] = useState<string | null>(null);
+  const { polite, assertive, announce } = useLiveAnnouncer();
 
   const currentStateKey = verificationStateKey(panelData);
   const receiptPosted = Boolean(postedStateKey && currentStateKey && postedStateKey === currentStateKey);
@@ -210,6 +212,13 @@ export default function App() {
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (mode === 'confluence') return;
+    if (loadingLive || refreshing) {
+      announce('Checking Jira issue against linked Confluence policy…');
+    }
+  }, [mode, loadingLive, refreshing, announce]);
 
   const activeSeedScenario = useMemo(
     () => seed.scenarios.find((s) => s.id === selectedId) ?? seed.scenarios[0],
@@ -417,6 +426,7 @@ export default function App() {
     setReceiptError(null);
     setErrorMsg(null);
     const stateKey = verificationStateKey(panelData);
+    announce('Posting audit receipt to Jira.');
     try {
       const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
       bridgeRef.current = bridge;
@@ -424,12 +434,17 @@ export default function App() {
         issueKey: panelData.requestedKey ?? panelData.report.key,
       })) as { ok: boolean; error?: string };
       if (!res.ok) {
-        setReceiptError(toUserError(res.error ?? 'Failed to post audit receipt', 'audit_receipt').message);
+        const msg = toUserError(res.error ?? 'Failed to post audit receipt', 'audit_receipt').message;
+        setReceiptError(msg);
+        announce(msg, 'assertive');
       } else {
         setPostedStateKey(stateKey);
+        announce('Audit receipt posted to Jira.');
       }
     } catch (err) {
-      setReceiptError(toUserError(err, 'audit_receipt').message);
+      const msg = toUserError(err, 'audit_receipt').message;
+      setReceiptError(msg);
+      announce(msg, 'assertive');
     } finally {
       setPostingReceipt(false);
     }
@@ -516,11 +531,13 @@ export default function App() {
       }
       setCopied(false);
       setManualCopyText(text);
+      announce('Unable to copy escalation brief to clipboard.', 'assertive');
       return;
     }
     setManualCopyText(null);
     if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     setCopied(true);
+    announce('Escalation brief copied to clipboard.');
     copyTimerRef.current = setTimeout(() => {
       setCopied(false);
       copyTimerRef.current = null;
@@ -564,8 +581,8 @@ export default function App() {
       })
     : null;
 
-  const mainContent = report && scenario && (
-    <main className="sg-main">
+  const mainSections = report && scenario && (
+    <>
       <section
         aria-label="Verification verdict"
         data-tour="verdict"
@@ -579,17 +596,22 @@ export default function App() {
         >
           <div className="sg-verdict-head">
             <div>
-              <span className="sg-verdict-tag">{verdictMeta.label}</span>
               {mode === 'demo' || report.fallbackUsed ? (
-                <h2>
-                  {report.key}: {scenario.title}
-                </h2>
+                <>
+                  <span className="sg-verdict-tag">{verdictMeta.label}</span>
+                  <h2>
+                    {report.key}: {scenario.title}
+                  </h2>
+                </>
               ) : (
-                <p className="sg-verdict-meta-line">
-                  {scenario.approvals.length === 0
-                    ? `No approvals yet · Policy v${report.stalenessProof.currentVersion}`
-                    : `${scenario.approvals.length} ${scenario.approvals.length === 1 ? 'approval' : 'approvals'} · Approved v${report.stalenessProof.approvedVersion > 0 ? report.stalenessProof.approvedVersion : '?'} · Current v${report.stalenessProof.currentVersion}`}
-                </p>
+                <>
+                  <h2 className="sg-verdict-tag">{verdictMeta.label}</h2>
+                  <p className="sg-verdict-meta-line">
+                    {scenario.approvals.length === 0
+                      ? `No approvals yet · Policy v${report.stalenessProof.currentVersion}`
+                      : `${scenario.approvals.length} ${scenario.approvals.length === 1 ? 'approval' : 'approvals'} · Approved v${report.stalenessProof.approvedVersion > 0 ? report.stalenessProof.approvedVersion : '?'} · Current v${report.stalenessProof.currentVersion}`}
+                  </p>
+                </>
               )}
             </div>
             {(mode === 'demo' ||
@@ -985,8 +1007,8 @@ export default function App() {
         </p>
       </details>
 
-      {mode === 'demo' && <QuickSetupCard defaultOpen={false} />}
-    </main>
+      {mode === 'demo' && <QuickSetupCard defaultOpen={false} onAnnounce={announce} />}
+    </>
   );
 
   const scenarioTabs = (
@@ -1025,7 +1047,7 @@ export default function App() {
     />
   );
 
-  const activeWorkspaceContent = isCompactSurface ? compactContent : mainContent;
+  const activeWorkspaceContent = isCompactSurface ? compactContent : mainSections;
 
   return (
     <div
@@ -1092,27 +1114,6 @@ export default function App() {
         </div>
       )}
 
-      {isTransientError && (
-        <LiveRecoveryBanner
-          issueKey={activeIssueKey}
-          reason={effectiveFallbackReason}
-          retrying={refreshing || loadingLive}
-          onRetry={() => void refreshLiveIssue()}
-        />
-      )}
-
-      {(isUnlinkedPolicy || isAccessOrConsent) && effectiveFallbackKind && (
-        <QuickSetupCard
-          requestedKey={activeIssueKey}
-          fallbackReason={effectiveFallbackReason}
-          fallbackKind={effectiveFallbackKind}
-          defaultOpen
-          isForgeMode
-          onCreateLivePolicy={isUnlinkedPolicy ? handleCreateLivePolicy : undefined}
-          onSearchPolicies={isUnlinkedPolicy ? handleSearchPolicies : undefined}
-          onLinkExistingPolicy={isUnlinkedPolicy ? handleLinkExistingPolicy : undefined}
-        />
-      )}
 
       {errorMsg && !isForgeFallback && (
         <div className="sg-alert" role="alert">
@@ -1153,30 +1154,57 @@ export default function App() {
 
       {mode === 'demo' && scenarioTabs}
 
-      {isTransientError || isAccessOrConsent ? null : report && scenario ? (
-        isUnlinkedPolicy ? (
-          <details
-            className="sg-samples-drawer"
-            open={samplesOpen}
-            onToggle={(e) => setSamplesOpen(e.currentTarget.open)}
-          >
-            <summary className="sg-setup-summary">
-              <span>Preview 5 interactive sample scenarios</span>
-              <span className="sg-readonly-note">Recorded Run</span>
-            </summary>
-            <div className="sg-mt-12">
-              {scenarioTabs}
-              {activeWorkspaceContent}
-            </div>
-          </details>
+      <main className="sg-main">
+        {isTransientError && (
+          <LiveRecoveryBanner
+            issueKey={activeIssueKey}
+            reason={effectiveFallbackReason}
+            retrying={refreshing || loadingLive}
+            onRetry={() => void refreshLiveIssue()}
+          />
+        )}
+
+        {(isUnlinkedPolicy || isAccessOrConsent) && effectiveFallbackKind && (
+          <QuickSetupCard
+            requestedKey={activeIssueKey}
+            fallbackReason={effectiveFallbackReason}
+            fallbackKind={effectiveFallbackKind}
+            defaultOpen
+            isForgeMode
+            onCreateLivePolicy={isUnlinkedPolicy ? handleCreateLivePolicy : undefined}
+            onSearchPolicies={isUnlinkedPolicy ? handleSearchPolicies : undefined}
+            onLinkExistingPolicy={isUnlinkedPolicy ? handleLinkExistingPolicy : undefined}
+            onAnnounce={announce}
+          />
+        )}
+
+        {isTransientError || isAccessOrConsent ? null : report && scenario ? (
+          isUnlinkedPolicy ? (
+            <details
+              className="sg-samples-drawer"
+              open={samplesOpen}
+              onToggle={(e) => setSamplesOpen(e.currentTarget.open)}
+            >
+              <summary className="sg-setup-summary">
+                <span>Preview 5 interactive sample scenarios</span>
+                <span className="sg-readonly-note">Recorded Run</span>
+              </summary>
+              <div className="sg-mt-12">
+                {scenarioTabs}
+                <div className="sg-main-stack">{activeWorkspaceContent}</div>
+              </div>
+            </details>
+          ) : (
+            activeWorkspaceContent
+          )
         ) : (
-          activeWorkspaceContent
-        )
-      ) : (
-        <div className="sg-loading" role="status" aria-live="polite">
-          Checking Jira issue against linked Confluence policy…
-        </div>
-      )}
+          <div className="sg-loading" role="status" aria-live="polite">
+            Checking Jira issue against linked Confluence policy…
+          </div>
+        )}
+      </main>
+
+      <LiveAnnouncer polite={polite} assertive={assertive} />
 
       {!isCompactSurface && (
         <GuidedTour

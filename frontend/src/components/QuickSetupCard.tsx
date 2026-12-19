@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
 import { inferFallbackKind, NO_PAGE_ACCESS, type FallbackKind } from '../../../src/summary';
 import { isConsentError as isConsentErrorCheck, toUserError } from '../lib/errorRecovery';
+import type { Politeness } from './LiveAnnouncer';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -55,6 +56,7 @@ interface QuickSetupCardProps {
   onCreateLivePolicy?: (preset: SamplePreset) => Promise<void>;
   onSearchPolicies?: (query: string) => Promise<PolicySearchHit[]>;
   onLinkExistingPolicy?: (hit: PolicySearchHit) => Promise<void>;
+  onAnnounce?: (message: string, politeness?: Politeness) => void;
 }
 
 /**
@@ -70,6 +72,7 @@ export function QuickSetupCard({
   onCreateLivePolicy,
   onSearchPolicies,
   onLinkExistingPolicy,
+  onAnnounce,
 }: QuickSetupCardProps) {
   const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
   const [manualCopy, setManualCopy] = useState<{
@@ -115,11 +118,17 @@ export function QuickSetupCard({
         label: which === 'policy' ? 'Confluence policy table' : 'Jira fields',
         text,
       });
+      onAnnounce?.('Unable to copy template to clipboard.', 'assertive');
       return;
     }
     setManualCopy(null);
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setCopiedWhich(which);
+    onAnnounce?.(
+      which === 'policy'
+        ? 'Confluence policy table copied to clipboard.'
+        : 'Jira fields template copied to clipboard.',
+    );
     timerRef.current = setTimeout(() => {
       setCopiedWhich(null);
       timerRef.current = null;
@@ -147,6 +156,11 @@ export function QuickSetupCard({
     try {
       const res = await onSearchPolicies(query);
       setHits(res);
+      onAnnounce?.(
+        res.length === 0
+          ? 'No matching Confluence policy pages found.'
+          : `Found ${res.length} matching Confluence policy ${res.length === 1 ? 'page' : 'pages'}.`,
+      );
     } catch (err) {
       setActionError(toUserError(err, 'policy_setup').message);
     } finally {
@@ -217,7 +231,11 @@ export function QuickSetupCard({
       </summary>
       <div className="sg-setup-body">
         {fallbackReason && <p className="sg-setup-reason">{fallbackReason}</p>}
-        {actionError && <p className="sg-setup-reason">{actionError}</p>}
+        {actionError && (
+          <p className="sg-setup-reason" role="alert">
+            {actionError}
+          </p>
+        )}
 
         {isConsentError ? (
           <ol className="sg-setup-steps">
