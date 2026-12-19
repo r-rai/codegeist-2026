@@ -22,6 +22,7 @@ import {
   type JiraIssue,
 } from './parse';
 import { NO_PAGE_ACCESS } from '../summary';
+import { withDeadline } from '../deadline';
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
@@ -257,21 +258,12 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
  * NeedsAuthenticationError, which is rethrown so Forge can show the user-consent prompt.
  */
 export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const seen: { labels?: string[] } = {};
   try {
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`live hydrate exceeded ${HYDRATE_DEADLINE_MS / 1000}s`)),
-        HYDRATE_DEADLINE_MS,
-      );
-    });
-    return await Promise.race([fetchAll(issueKey, client, seen), deadline]);
+    return await withDeadline(HYDRATE_DEADLINE_MS, 'live hydrate', () => fetchAll(issueKey, client, seen));
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
     return { fallbackReason: e instanceof Error ? e.message : String(e), labels: seen.labels };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
