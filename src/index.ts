@@ -11,7 +11,7 @@ import {
   normalizeSamplePreset,
   samplePolicyPageTitle,
 } from './sample-policy';
-import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
+import { recordPolicyLink, searchLinkedIssuesForPolicy } from './store';
 import {
   ISSUE_KEY_RE,
   PAGE_ID_RE,
@@ -45,6 +45,56 @@ function contextPageId(req: { context?: { extension?: unknown } }): string | und
   const ext = (req.context?.extension ?? {}) as { content?: { id?: string } };
   const id = ext.content?.id?.trim();
   return id && PAGE_ID_RE.test(id) ? id : undefined;
+}
+
+/** `jira:workflowValidator` handler: enforces SignetGate deterministically before Jira status transitions. */
+export async function workflowValidatorHandler(payload: { issue?: { key?: string } }): Promise<{
+  result: boolean;
+  errorMessage?: string;
+}> {
+  const rawKey = payload?.issue?.key?.trim().toUpperCase();
+  const issueKey = rawKey && ISSUE_KEY_RE.test(rawKey) ? rawKey : undefined;
+  if (!issueKey) {
+    return { result: false, errorMessage: 'SignetGate: missing or invalid Jira issue key.' };
+  }
+  try {
+    let h: Awaited<ReturnType<typeof hydrate>>;
+    try {
+      h = await withDeadline(8000, 'workflow validation', () => hydrate(issueKey, api.asUser()));
+    } catch (e) {
+      if (!(e instanceof NeedsAuthenticationError)) throw e;
+      h = await withDeadline(8000, 'workflow validation', () => hydrate(issueKey, api.asApp()));
+    }
+    if (!('request' in h)) {
+      return {
+        result: false,
+        errorMessage: `SignetGate Policy Gate: ${h.fallbackReason ?? 'no linked Confluence policy'}.`,
+      };
+    }
+    const report = await verify(h.request, h.policy);
+    if (report.verdict === 'verified') {
+      return { result: true };
+    }
+    const reason =
+      report.policyDiffProof.witnesses.length > 0
+        ? report.policyDiffProof.witnesses.map((w) => w.clauseId).join(', ')
+        : report.honeyReport.tripped
+          ? `retired rule ${report.honeyReport.retiredClauseIds.join(', ')}`
+          : report.quorumProof && !report.quorumProof.ok
+            ? `quorum ${report.quorumProof.satisfied}/${report.quorumProof.required}`
+            : report.stalenessProof.stale
+              ? 'policy changed after sign-off'
+              : 'independent approval required';
+    return {
+      result: false,
+      errorMessage: `SignetGate Policy Gate (${report.verdict.toUpperCase()}): ${reason}.`,
+    };
+  } catch (e) {
+    return {
+      result: false,
+      errorMessage: `SignetGate Policy Gate unavailable: ${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
 }
 
 /** `jira:issueContext` dynamicProperties handler: always-visible lozenge in Jira Details pane. */
@@ -313,7 +363,7 @@ export const handler = makeResolver({
         return { inspection, affectedIssues: [] };
       }
 
-      const keys = await findLinkedIssuesForPolicy(pageId, client, 8);
+      const { keys, total: totalLinkedCount } = await searchLinkedIssuesForPolicy(pageId, client, 8);
       const verifications = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
       const affectedIssues = verifications
         // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
@@ -332,7 +382,7 @@ export const handler = makeResolver({
           eligibleGroups: r.report.difcProof.eligibleGroups,
         }));
 
-      return { inspection, affectedIssues };
+      return { inspection, affectedIssues, totalLinkedCount };
     });
   },
 

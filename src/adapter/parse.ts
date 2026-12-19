@@ -6,6 +6,7 @@ import type {
   LabelSet,
   PolicyClause,
   PolicyDoc,
+  PolicyGovernance,
   PolicyVersion,
   Scalar,
 } from '../engine/contracts';
@@ -18,12 +19,14 @@ export interface AdfNode {
 }
 type Row = AdfNode[];
 
-/** SPEC §4: trim, strip `,` `$` `USD` `%`; a finite number becomes a number, else the trimmed string. */
+/** SPEC §4 + #10 locale guard: trim, strip `$` `USD` `%`; strip `,` only when grouped as thousands so comma-decimals fail closed. */
 export function normalize(cell: string): Scalar {
   const s = cell.replace(/\u200b/g, '').trim();
-  const stripped = s.replace(/[,$%]|\bUSD\b/gi, '').trim();
-  // Empty after stripping (e.g. "USD") and radix prefixes (0x10) stay strings.
-  if (stripped !== '' && !/^0[xob]/i.test(stripped) && Number.isFinite(Number(stripped))) {
+  const unitless = s.replace(/[$%]|\bUSD\b/gi, '').trim();
+  const thousandsGrouped = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(unitless);
+  const stripped = thousandsGrouped ? unitless.replace(/,/g, '') : unitless;
+  // Empty after stripping (e.g. "USD"), comma-decimals ("7,5"), and radix prefixes (0x10) stay strings.
+  if (stripped !== '' && !stripped.includes(',') && !/^0[xob]/i.test(stripped) && Number.isFinite(Number(stripped))) {
     return Number(stripped);
   }
   return s;
@@ -429,13 +432,21 @@ export function findPageId(remotelinks: unknown, description: AdfNode): string |
 }
 
 export interface JiraComment {
+  id?: string;
   author?: { accountId?: string; displayName?: string };
   created: string;
+  updated?: string;
   body?: AdfNode;
+}
+export interface JiraChangelogHistory {
+  created: string;
+  author?: { accountId?: string; displayName?: string };
+  items?: { field?: string; fieldId?: string; fromString?: string | null; toString?: string | null }[];
 }
 export interface JiraIssue {
   key: string;
   names?: Record<string, string>;
+  changelog?: { histories?: JiraChangelogHistory[]; total?: number };
   fields: {
     summary?: string;
     description?: AdfNode | null;
@@ -470,24 +481,102 @@ const NEGATED_APPROVAL_RE =
   /(?:\bno\b(?![ \t]+(?:(?:further|other|remaining|open|additional|pending)[ \t]+)?(?:concerns?|issues?|objections?|blockers?|questions?|problems?|changes?|comments?|items?)\b)|(?<!\b(?:nothing|no|none|zero)[ \t]+)\bpending\b|\b(?:not|false|hold|reject(?:ed)?|revok(?:e|ed)|withdrawn|do not|don't|cannot|can't|conditional)\b)/i;
 const REVOKED_RE = /^\s*(?:revoked|rejected|withdrawn|not approved)\b/i;
 
-/**
- * One decision per author: their latest Approved / Revoked comment wins, so a re-approval replaces an
- * older one and a revocation removes it. The reporter's own approval never carries escalation
- * capabilities: a requester may sign an in-policy release but cannot endorse their own violation.
- */
-export function parseApprovals(
+export function effectiveCommentTime(c: JiraComment): number {
+  const created = parseJiraTime(c.created);
+  const updated = c.updated ? parseJiraTime(c.updated) : NaN;
+  const cMs = Number.isFinite(created) ? created : 0;
+  const uMs = Number.isFinite(updated) ? updated : 0;
+  return Math.max(cMs, uMs);
+}
+
+/** Parse governance metadata from a Confluence `Release target` table. Strict maker-checker is always enabled. */
+export function parseGovernance(page: AdfNode): PolicyGovernance {
+  let minApprovers = 1;
+  for (const r of findTable(page, 'Release target') ?? []) {
+    const key = cell(r, 0).toLowerCase();
+    const val = cell(r, 1).toLowerCase();
+    if (key.includes('governance') && /dual[\s-]?control|four[\s-]?eyes|4[\s-]?eyes/.test(val)) {
+      minApprovers = Math.max(minApprovers, 2);
+    }
+    if (/min[\s_-]?approvers|quorum/.test(key)) {
+      const n = Number.parseInt(val, 10);
+      if (Number.isFinite(n) && n >= 1 && n <= 20) {
+        minApprovers = Math.max(minApprovers, n);
+      }
+    }
+  }
+  return { minApprovers, makerChecker: true };
+}
+
+export function parseDestination(page: AdfNode): LabelSet {
+  const releaseRows = findTable(page, 'Release target') ?? [];
+  const releaseValues = releaseRows.map((r) => cell(r, 1)).filter(Boolean);
+  return parseLabelSet(releaseValues);
+}
+
+export function snapshotCapabilities(caps: Record<string, CapabilityHolders>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [cap, h] of Object.entries(caps)) {
+    out[cap] = [...new Set([...h.ids, ...h.plainNames])].sort();
+  }
+  return out;
+}
+
+const PAYLOAD_CHANGELOG_FIELDS = new Set([
+  'description',
+  'labels',
+  'remotelink',
+  'remoteissuelink',
+  'link',
+  'issuelink',
+]);
+
+/** Return the newest timestamp (ms) of any Jira changelog edit affecting payload, labels, links, or clause fields. */
+export function latestPayloadEditMs(issue: JiraIssue, clauseFields: Set<string>): number {
+  const histories = issue.changelog?.histories ?? [];
+  if (histories.length === 0) return 0;
+  const names = issue.names ?? {};
+  let latest = 0;
+  for (const h of histories) {
+    const ts = parseJiraTime(h.created);
+    if (!Number.isFinite(ts) || ts <= latest) continue;
+    const touched = (h.items ?? []).some((item) => {
+      const rawField = (item.field ?? '').toLowerCase().trim();
+      const compactField = rawField.replace(/[^a-z0-9]+/g, '');
+      const snakeField = rawField.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      if (PAYLOAD_CHANGELOG_FIELDS.has(compactField) || PAYLOAD_CHANGELOG_FIELDS.has(rawField)) return true;
+      if (clauseFields.has(snakeField) || clauseFields.has(rawField)) return true;
+      if (item.fieldId && names[item.fieldId]) {
+        const mapped = names[item.fieldId].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        if (clauseFields.has(mapped)) return true;
+      }
+      return false;
+    });
+    if (touched) latest = ts;
+  }
+  return latest;
+}
+
+interface ApprovalDecisionResult {
+  approvals: Approval[];
+  selfApprovalBlocked: boolean;
+  tamperedApprovers: string[];
+}
+
+function parseApprovalDecisions(
   issue: JiraIssue,
   versions: PolicyVersion[],
   caps: Record<string, { ids: string[] }>,
-): Approval[] {
-  const escalationCaps = escalationCapsOf(versions);
+  latestEditMs = 0,
+): ApprovalDecisionResult {
   const reporterId = issue.fields.reporter?.accountId;
   const latest = new Map<string, Approval | null>();
-  const comments = [...(issue.fields.comment?.comments ?? [])].sort((a, b) => {
-    const ta = parseJiraTime(a.created);
-    const tb = parseJiraTime(b.created);
-    return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
-  });
+  let selfApprovalBlocked = false;
+  const tamperedApprovers: string[] = [];
+
+  const comments = [...(issue.fields.comment?.comments ?? [])].sort(
+    (a, b) => effectiveCommentTime(a) - effectiveCommentTime(b),
+  );
 
   for (const c of comments) {
     const text = decisionText(c.body);
@@ -503,9 +592,22 @@ export function parseApprovals(
       latest.set(id || name, null);
       continue;
     }
-    const rawAt = parseJiraTime(c.created);
-    const at = Number.isFinite(rawAt) ? rawAt : 0;
-    const selfApproval = Boolean(id && reporterId && id === reporterId);
+
+    // Strict Maker-Checker (no relaxation): the ticket reporter can never approve their own request.
+    if (id && reporterId && id === reporterId) {
+      selfApprovalBlocked = true;
+      latest.set(id || name, null);
+      continue;
+    }
+
+    const at = effectiveCommentTime(c);
+    // TOCTOU protection: invalidate approvals posted before the latest Jira payload/field/link edit.
+    if (at > 0 && latestEditMs > 0 && at < latestEditMs) {
+      if (!tamperedApprovers.includes(name)) tamperedApprovers.push(name);
+      latest.set(id || name, null);
+      continue;
+    }
+
     latest.set(id || name, {
       approver: name,
       group: '',
@@ -515,11 +617,28 @@ export function parseApprovals(
           ? Math.max(0, ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version))
           : 0,
       capabilities: Object.entries(caps)
-        .filter(([cap, h]) => id && h.ids.includes(id) && !(selfApproval && escalationCaps.has(cap)))
+        .filter(([, h]) => id && h.ids.includes(id))
         .map(([cap]) => cap),
     });
   }
-  return [...latest.values()].filter((a): a is Approval => a !== null);
+  return {
+    approvals: [...latest.values()].filter((a): a is Approval => a !== null),
+    selfApprovalBlocked,
+    tamperedApprovers,
+  };
+}
+
+/**
+ * One decision per author using max(created, updated); strict Maker-Checker excludes reporter self-approvals;
+ * changelog TOCTOU invalidates approvals predating payload/field edits.
+ */
+export function parseApprovals(
+  issue: JiraIssue,
+  versions: PolicyVersion[],
+  caps: Record<string, { ids: string[] }>,
+  latestEditMs = 0,
+): Approval[] {
+  return parseApprovalDecisions(issue, versions, caps, latestEditMs).approvals;
 }
 
 /** D+ capabilities that endorse an escalation on the current policy version. */
@@ -534,6 +653,8 @@ export type Assembled =
       policy: PolicyDoc;
       policyPageUrl?: string;
       selfOverrideSuppressed?: boolean;
+      selfApprovalBlocked?: boolean;
+      tamperedApprovers?: string[];
       orphanedEscalations?: string[];
     }
   | { fallbackReason: string };
@@ -555,11 +676,21 @@ export function assemble(
   const current = sorted[sorted.length - 1];
   if (!current) return { fallbackReason: 'no linked Confluence policy page' };
 
+  const webui = current._links?.webui ?? '';
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
+  if (spaceKey.startsWith('~')) {
+    return {
+      fallbackReason: 'personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space',
+    };
+  }
+
   const versions: PolicyVersion[] = [];
   for (const p of sorted) {
+    let adf: AdfNode;
     let clauses: PolicyClause[] | null;
     try {
-      clauses = parseClauses(pageAdf(p));
+      adf = pageAdf(p);
+      clauses = parseClauses(adf);
     } catch (e) {
       if (p !== current) {
         // a malformed historical version is kept with no clauses (never fatal), so approvals on it still map to it
@@ -571,7 +702,15 @@ export function assemble(
     if (clauses === null && p === current) {
       return { fallbackReason: NO_CLAUSE_TABLE };
     }
-    versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: clauses ?? [] });
+    const verCaps = parseCapabilities(adf, userNames);
+    versions.push({
+      version: p.version.number,
+      publishedAt: p.version.createdAt,
+      clauses: clauses ?? [],
+      capabilitySnapshot: snapshotCapabilities(verCaps),
+      destinationSnapshot: parseDestination(adf),
+      governance: parseGovernance(adf),
+    });
   }
 
   const currentAdf = pageAdf(current);
@@ -581,10 +720,10 @@ export function assemble(
   const reporterId = issue.fields.reporter?.accountId;
   let selfOverrideSuppressed = false;
 
-  // Exclude the reporter by accountId on escalation capabilities (a requester can't endorse their own override).
+  // Strict Maker-Checker: exclude the reporter from eligible approvers on all capabilities.
   for (const [cap, h] of Object.entries(caps)) {
-    if (escalationCaps.has(cap) && reporterId && h.ids.includes(reporterId)) {
-      selfOverrideSuppressed = true;
+    if (reporterId && h.ids.includes(reporterId)) {
+      if (escalationCaps.has(cap)) selfOverrideSuppressed = true;
       const filteredMentions = h.mentions.filter((m) => m.id !== reporterId).map((m) => m.name);
       capabilityGrants[cap] = [...new Set([...filteredMentions, ...h.plainNames])];
     } else {
@@ -605,7 +744,9 @@ export function assemble(
     ),
   ];
 
-  const approvals = parseApprovals(issue, versions, caps);
+  const clauseFields = new Set(currentClauses.map((c) => c.field));
+  const latestEditMs = latestPayloadEditMs(issue, clauseFields);
+  const decisions = parseApprovalDecisions(issue, versions, caps, latestEditMs);
 
   // Zero-prefix secrecy labels: plain Jira labels matching a declared `D-:<tag>` promote to `labels.secrecy`.
   const rawLabels = issue.fields.labels ?? [];
@@ -619,18 +760,27 @@ export function assemble(
     }
   }
 
-  const clauseFields = new Set(currentClauses.map((c) => c.field));
   // native Jira fields win: a free-text description line must not override the structured value approvers see
-  const payload = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
+  const payload: Record<string, Scalar> = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
 
-  const releaseRows = findTable(currentAdf, 'Release target') ?? [];
-  const releaseValues = releaseRows.map((r) => cell(r, 1)).filter(Boolean);
-  const destination = parseLabelSet(releaseValues);
+  // Non-USD currency guard: prevent raw EUR/GBP amounts from being compared numerically against *_usd caps.
+  const rawCurrency = payload.currency;
+  if (rawCurrency !== undefined) {
+    const code = String(rawCurrency).trim().toUpperCase();
+    if (code && code !== 'USD') {
+      for (const [k, v] of Object.entries(payload)) {
+        if (/_usd$/i.test(k) && typeof v === 'number') {
+          payload[k] = `${code} ${v}`;
+        }
+      }
+    }
+  }
+
+  const destination = parseDestination(currentAdf);
 
   const isJsm =
     issue.fields.project?.projectTypeKey === 'service_desk' ||
     /service\s*request|incident|change/i.test(issue.fields.issuetype?.name ?? '');
-  const webui = current._links?.webui ?? '';
 
   return {
     request: {
@@ -645,17 +795,19 @@ export function assemble(
       citedClauseIds: parseCites(description),
       labels,
       destination,
-      approvals,
+      approvals: decisions.approvals,
     },
     policy: {
       pageId: current.id,
       title: current.title,
-      spaceKey: webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '',
+      spaceKey,
       versions,
       capabilityGrants,
     },
     policyPageUrl: current._links?.base && webui ? `${current._links.base}${webui}` : undefined,
     selfOverrideSuppressed,
+    selfApprovalBlocked: decisions.selfApprovalBlocked,
+    tamperedApprovers: decisions.tamperedApprovers,
     orphanedEscalations,
   };
 }

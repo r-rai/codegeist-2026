@@ -26,6 +26,11 @@ modules:
       viewportSize: large
       title: SignetGate
       icon: resource:main;signetgate-icon.svg
+  jira:workflowValidator:
+    - key: signet-release-validator
+      name: SignetGate Policy Gate Validator
+      description: Blocks Jira workflow transitions unless SignetGate verifies live Confluence policy compliance, maker-checker approval, and unchanged payload integrity.
+      function: workflow-validator-fn
   jira:issueContext:
     - key: signet-context
       resource: main
@@ -160,6 +165,8 @@ modules:
       handler: index.auditPolicyImpactAction
     - key: post-audit-stamp-fn
       handler: index.postAuditStampAction
+    - key: workflow-validator-fn
+      handler: index.workflowValidatorHandler
 resources:
   - key: main
     path: frontend/dist

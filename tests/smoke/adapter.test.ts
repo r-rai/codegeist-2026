@@ -23,7 +23,13 @@ import { verify } from '../../src/engine/index';
 // Fixtures are real CP2 probe responses from the dev site, identity-scrubbed (docs/MANUAL-FIXES.md).
 const fixture = <T>(name: string) =>
   JSON.parse(readFileSync(resolve(process.cwd(), 'docs/probes/cp2-adf', `${name}.json`), 'utf-8')) as T;
-const issue = fixture<JiraIssue>('jira-issue');
+const rawIssue = fixture<JiraIssue>('jira-issue');
+// Under strict Maker-Checker (reporter !== approver), give `issue` an independent requester account
+// while keeping the raw CP2 probe JSON untouched on disk.
+const issue: JiraIssue = {
+  ...rawIssue,
+  fields: { ...rawIssue.fields, reporter: { accountId: 'acct-dana-whitfield', displayName: 'Dana Whitfield' } },
+};
 const remotelinks = fixture<unknown>('jira-remotelinks');
 const current = fixture<ConfluencePage>('confluence-current');
 const v1 = fixture<ConfluencePage>('confluence-v1');
@@ -118,6 +124,10 @@ describe('live adapter (ADF fixtures from docs/probes/cp2-adf)', () => {
       policyVersion: 3,
       capabilities: ['D+:treasury-interest-release'],
     });
+    // Raw CP2 fixture had reporter === approver, so strict Maker-Checker blocks self-approval
+    const selfApproved = assemble(rawIssue, [v1, current]);
+    expect('request' in selfApproved && selfApproved.selfApprovalBlocked).toBe(true);
+    expect('request' in selfApproved && selfApproved.request.approvals).toHaveLength(0);
   });
 
   it('verifies live FIN-1 end to end, and a missing field gives actual: null', async () => {
@@ -284,11 +294,12 @@ describe('approval trust model + forgiving clause tables', () => {
     expect(assembleWith([hardBreak]).request.approvals).toHaveLength(1);
   });
 
-  it("the reporter's approval keeps base capabilities but never endorses their own violation", async () => {
+  it("strict maker-checker: the reporter's self-approval is rejected and stripped from eligible override approvers", async () => {
     const own = assembleWith([comment('Approved', AFTER_V3, halvard)], halvard, 20_000_000);
-    expect(own.request.approvals[0].capabilities).toEqual([]); // Halvard holds only the override
+    expect(own.request.approvals).toHaveLength(0); // strict maker-checker rejects reporter self-approval
+    expect((own as { selfApprovalBlocked?: boolean }).selfApprovalBlocked).toBe(true);
     const ownReport = await verify(own.request, own.policy);
-    expect(ownReport.verdict).toBe('blocked');
+    expect(ownReport.verdict).toBe('unverified');
     expect(ownReport.policyDiffProof.witnesses.every((w) => !w.endorsed)).toBe(true);
     expect(ownReport.difcProof.eligibleGroups).not.toContain('Halvard Lindqvist'); // never told to approve their own override
 
@@ -440,8 +451,9 @@ describe('create-and-link sample fields', () => {
   });
 });
 
-describe('README judge walkthrough on the real sample policy (solo judge = reporter + approver)', () => {
-  const judge = { accountId: 'acct-judge', displayName: 'Judge' };
+describe('README judge walkthrough on the real sample policy (strict maker-checker: requester != approver)', () => {
+  const requester = { accountId: 'acct-requester', displayName: 'Requester' };
+  const approver = { accountId: 'acct-approver', displayName: 'Approver' };
   const page = (version: number, at: string, edit: (json: string) => string = (j) => j) => ({
     id: '901',
     title: 'SignetGate Sample Policy',
@@ -458,10 +470,10 @@ describe('README judge walkthrough on the real sample policy (solo judge = repor
     fields: {
       summary: 'Quarterly interest wire',
       labels: [],
-      reporter: judge,
+      reporter: requester,
       description: descriptionWithSampleFields(null)!,
       comment: {
-        comments: approvedAt.map((created, i) => ({ id: String(i), author: judge, created, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] } })),
+        comments: approvedAt.map((created, i) => ({ id: String(i), author: approver, created, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] } })),
       },
     },
   });

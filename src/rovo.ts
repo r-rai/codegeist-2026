@@ -5,7 +5,7 @@ import type { PolicyClause, VerificationReport } from './engine/contracts';
 import { hydratePolicyPage } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
 import { fmtValue, formatActionSummary, formatGroupDisplay } from './summary';
-import { findLinkedIssuesForPolicy } from './store';
+import { searchLinkedIssuesForPolicy } from './store';
 import { ISSUE_KEY_RE, mapWithConcurrency, postAuditComment, verifyLiveOrRecorded, withDeadline } from './service';
 
 const ORDERING_OPS = new Set(['<', '<=', '>', '>=']);
@@ -47,6 +47,10 @@ export async function verifyApprovalAction(payload: { issueKey?: string }) {
         policyTitle: result.scenario.policyTitle,
         requestedKey: result.requestedKey,
         fallbackReason: result.fallbackReason,
+        payloadDigest: result.payloadDigest,
+        tamperedApprovers: result.tamperedApprovers,
+        selfApprovalBlocked: result.selfApprovalBlocked,
+        receiptTampered: result.receiptTampered,
       },
       result.report,
     ),
@@ -234,7 +238,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         };
       }
 
-      const dependentKeys = await findLinkedIssuesForPolicy(pageId, client, 8);
+      const { keys: dependentKeys, total: totalLinkedCount } = await searchLinkedIssuesForPolicy(pageId, client, 8);
       const reports = await mapWithConcurrency(dependentKeys, 4, (k) => verifyLiveOrRecorded(k, true));
       const liveReports = reports.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
 
@@ -258,7 +262,8 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
       if (liveReports.length === 0) {
         lines.push('Linked Jira issues: none found yet in KVS/JQL.');
       } else {
-        lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
+        const suffix = totalLinkedCount > liveReports.length ? ` (showing ${liveReports.length} of ${totalLinkedCount})` : '';
+        lines.push(`Linked Jira blast radius (${liveReports.length} issues${suffix}):`);
         for (const r of liveReports) {
           const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
           lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
@@ -268,6 +273,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
       return {
         summary: lines.join('\n'),
         inspection,
+        totalLinkedCount,
         affectedIssues: liveReports.map((r) => ({
           key: r.report.key,
           verdict: r.report.verdict,

@@ -1,10 +1,10 @@
 // Shared deterministic verification, fallback, and audit-stamp service for panel resolvers and Rovo actions.
 import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { verify } from './engine/index';
+import { computePayloadDigest, verify } from './engine/index';
 import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport } from './engine/contracts';
 import { hydrate, type Requester } from './adapter/hydrate';
 import { formatAuditStampAdf } from './summary';
-import { recordPolicyLink } from './store';
+import { clearPolicyLink, loadAuditReceipt, recordPolicyLink, saveAuditReceipt } from './store';
 import rawSeed from '../seed/demo-data.json';
 
 const seed = rawSeed as unknown as SeedFile;
@@ -76,8 +76,20 @@ export interface VerifyServiceResult {
   candidateLinkCount?: number;
   policySpaceKey?: string;
   selfOverrideSuppressed?: boolean;
+  selfApprovalBlocked?: boolean;
+  tamperedApprovers?: string[];
+  payloadDigest?: string;
+  receiptTampered?: boolean;
+  tamperedReceiptDetail?: string;
   orphanedEscalations?: string[];
   input: { request: ApprovalRequest; policy: PolicyDoc };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 /** One path for panel and Rovo: hydrate -> verify, else the labelled Recorded Run with its reason. */
@@ -100,8 +112,28 @@ export async function verifyLiveOrRecorded(
     }
   }
   if ('request' in h) {
-    const report = await verify(h.request, h.policy);
+    const [report, payloadDigest, savedReceipt] = await Promise.all([
+      verify(h.request, h.policy),
+      computePayloadDigest(h.request.payload, h.request.citedClauseIds, h.request.labels),
+      loadAuditReceipt(h.request.key),
+    ]);
     await recordPolicyLink(h.policy.pageId, h.request.key);
+
+    let receiptTampered = false;
+    let tamperedReceiptDetail: string | undefined;
+    if (savedReceipt && h.issueComments) {
+      const target = h.issueComments.find((c) => c.id === savedReceipt.commentId);
+      const expectedHeader = `SignetGate Audit Stamp — ${savedReceipt.verdict.toUpperCase()}`;
+      const expectedHash = savedReceipt.receiptHash.slice(0, 16);
+      if (!target) {
+        receiptTampered = true;
+        tamperedReceiptDetail = `Audit stamp comment ${savedReceipt.commentId} was deleted or is missing.`;
+      } else if (!target.text.includes(expectedHeader) || !target.text.includes(expectedHash)) {
+        receiptTampered = true;
+        tamperedReceiptDetail = `Audit stamp comment ${savedReceipt.commentId} no longer matches the app-stored ${savedReceipt.verdict.toUpperCase()} receipt (${expectedHash}).`;
+      }
+    }
+
     const scenario = buildView(
       h.request.key,
       `Live verification of ${h.request.key} against "${h.policy.title}" v${report.stalenessProof.currentVersion}.`,
@@ -118,17 +150,29 @@ export async function verifyLiveOrRecorded(
       candidateLinkCount: h.candidateLinkCount,
       policySpaceKey: h.policySpaceKey,
       selfOverrideSuppressed: h.selfOverrideSuppressed,
+      selfApprovalBlocked: h.selfApprovalBlocked,
+      tamperedApprovers: h.tamperedApprovers,
+      payloadDigest,
+      receiptTampered,
+      tamperedReceiptDetail,
       orphanedEscalations: h.orphanedEscalations,
       input: { request: h.request, policy: h.policy },
     };
   }
+  if (requestedKey && /^no Confluence policy page linked/i.test(h.fallbackReason ?? '')) {
+    await clearPolicyLink(requestedKey);
+  }
   const s = findSeed(h.labels, requestedKey);
-  const report = await verify(s.request, s.policy, { fallbackUsed: true });
+  const [report, payloadDigest] = await Promise.all([
+    verify(s.request, s.policy, { fallbackUsed: true }),
+    computePayloadDigest(s.request.payload, s.request.citedClauseIds, s.request.labels),
+  ]);
   return {
     report,
     scenario: buildView(s.id, s.narrative, s.request, s.policy),
     requestedKey,
     fallbackReason: h.fallbackReason,
+    payloadDigest,
     input: { request: s.request, policy: s.policy },
   };
 }
@@ -151,12 +195,30 @@ export async function postAuditComment(
   }
 
   const safeNote = note ? note.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 280) : undefined;
+  const payloadDigest =
+    result.payloadDigest ??
+    (await computePayloadDigest(result.input.request.payload, result.input.request.citedClauseIds, result.input.request.labels));
+  const stampedAt = new Date().toISOString();
+  const receiptHash = await sha256Hex(
+    JSON.stringify({
+      issueKey: cleanKey,
+      verdict: result.report.verdict,
+      policyPageId: result.input.policy.pageId,
+      policyVersion: result.report.stalenessProof.currentVersion,
+      policyDigest: result.report.stalenessProof.currentDigest,
+      payloadDigest,
+      stampedAt,
+    }),
+  );
+
   const body = formatAuditStampAdf(
     {
       title: result.scenario.title,
       policyTitle: result.scenario.policyTitle,
       requestedKey: cleanKey,
       policyPageUrl: result.policyPageUrl,
+      payloadDigest,
+      receiptHash,
     },
     result.report,
     safeNote,
@@ -171,6 +233,19 @@ export async function postAuditComment(
     return { ok: false, error: `Jira comment failed with HTTP ${res.status}` };
   }
   const data = (await res.json()) as { id?: string };
+  if (data.id) {
+    await saveAuditReceipt(cleanKey, {
+      issueKey: cleanKey,
+      commentId: data.id,
+      verdict: result.report.verdict,
+      policyPageId: result.input.policy.pageId,
+      policyVersion: result.report.stalenessProof.currentVersion,
+      policyDigest: result.report.stalenessProof.currentDigest,
+      payloadDigest,
+      receiptHash,
+      stampedAt,
+    });
+  }
   return {
     ok: true,
     commentId: data.id,

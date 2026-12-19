@@ -6,10 +6,14 @@ import {
   assemble,
   NO_CLAUSE_TABLE,
   findPageIds,
+  nodeText,
   pageAdf,
   parseCapabilities,
   parseClauses,
+  parseDestination,
+  parseGovernance,
   parseViewMentionNames,
+  snapshotCapabilities,
   unresolvedMentionIds,
   type AdfNode,
   type Assembled,
@@ -23,13 +27,14 @@ export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget
 const MAX_VERSIONS = 20;
 const MAX_CANDIDATE_LINKS = 3;
 
-export type Requester = ReturnType<typeof api.asUser>;
+export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'requestConfluence'>;
 export type Hydrated = Assembled & {
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
   candidateLinkCount?: number;
   policySpaceKey?: string;
   labels?: string[];
+  issueComments?: { id?: string; text: string }[];
 };
 
 export interface PolicyInspection {
@@ -160,7 +165,7 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
     getJson<JiraIssue>(
       'Jira issue',
       client.requestJira(
-        route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable&expand=names`,
+        route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable&expand=names,changelog`,
       ),
     ),
     getJson<unknown>(
@@ -207,23 +212,42 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
     };
   }
 
-  // Fail closed: only a page that loaded and has no Clause table is skipped. Any error stops here,
-  // so a restricted governing page can never fall through to a laxer second link.
+  const issueComments = (hydratedIssue.fields.comment?.comments ?? []).map((c) => ({
+    id: c.id,
+    text: nodeText(c.body),
+  }));
+
+  // Fail closed: evaluate all candidate links (skipping only pages without a Clause table).
+  // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
+  const validPolicies: { assembled: Extract<Assembled, { request: unknown }>; versionsTruncated: boolean }[] = [];
   for (const pageId of pageIds) {
     const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
     if ('request' in assembled) {
-      return {
-        ...assembled,
-        labels,
-        versionsTruncated,
-        commentsTruncated,
-        candidateLinkCount: pageIds.length,
-        policySpaceKey: assembled.policy.spaceKey,
-      };
+      validPolicies.push({ assembled, versionsTruncated });
+      continue;
     }
     if (assembled.fallbackReason !== NO_CLAUSE_TABLE) {
       return { ...assembled, labels, versionsTruncated, commentsTruncated };
     }
+  }
+  if (validPolicies.length > 1) {
+    const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(', ');
+    return {
+      fallbackReason: `multiple Confluence policy pages with Clause tables are linked (${ids}); keep only one governing policy link`,
+      labels,
+    };
+  }
+  if (validPolicies.length === 1) {
+    const winner = validPolicies[0];
+    return {
+      ...winner.assembled,
+      labels,
+      versionsTruncated: winner.versionsTruncated,
+      commentsTruncated,
+      candidateLinkCount: pageIds.length,
+      policySpaceKey: winner.assembled.policy.spaceKey,
+      issueComments,
+    };
   }
   return { fallbackReason: NO_CLAUSE_TABLE, labels };
 }
@@ -263,7 +287,7 @@ export async function hydratePolicyPage(
     ),
     getJson<{ results: { number: number }[] }>(
       'Confluence versions',
-      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=2`),
+      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`),
     ).catch((e) => {
       if (e instanceof NeedsAuthenticationError) throw e;
       return { results: [] };
@@ -274,6 +298,26 @@ export async function hydratePolicyPage(
   const webui = current._links?.webui ?? '';
   const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
   const pageUrl = current._links?.base && webui ? `${current._links.base}${webui}` : undefined;
+
+  if (spaceKey.startsWith('~')) {
+    return {
+      pageId: current.id,
+      title: current.title,
+      spaceKey,
+      pageUrl,
+      version: current.version.number,
+      currentDigest: '',
+      earlyCutoff: false,
+      semanticChanged: false,
+      clauses: [],
+      shadowedClauseIds: [],
+      orphanedEscalations: [],
+      retiredClauseIds: [],
+      capabilityGrants: {},
+      hasPolicyTable: false,
+      error: 'Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.',
+    };
+  }
 
   let clauses: PolicyClause[] | null = null;
   let parseErr: string | undefined;
@@ -303,53 +347,71 @@ export async function hydratePolicyPage(
     };
   }
 
+  const userNames = await resolveMentionNames(pageId, adf, client);
+  const caps = parseCapabilities(adf, userNames);
   const currentVer: PolicyVersion = {
     version: current.version.number,
     publishedAt: current.version.createdAt,
     clauses,
+    capabilitySnapshot: snapshotCapabilities(caps),
+    destinationSnapshot: parseDestination(adf),
+    governance: parseGovernance(adf),
   };
   const currentDigest = await computePolicyDigest(currentVer);
 
-  const prevNum = versionList.results
+  const priorNums = versionList.results
     .map((v) => v.number)
     .filter((n) => n < current.version.number)
-    .sort((a, b) => b - a)[0];
+    .sort((a, b) => b - a)
+    .slice(0, MAX_VERSIONS - 1);
+  const prevNum = priorNums[0];
 
   let previousDigest: string | undefined;
-  let retiredClauseIds: string[] = [];
-  if (prevNum !== undefined) {
-    const prevPage = await getJson<ConfluencePage>(
-      `Confluence page v${prevNum}`,
-      client.requestConfluence(
-        route`/wiki/api/v2/pages/${pageId}?version=${String(prevNum)}&body-format=atlas_doc_format`,
+  const retiredSet = new Set<string>();
+  const curIds = new Set(clauses.map((c) => c.id));
+  if (priorNums.length > 0) {
+    const priorPages = await Promise.all(
+      priorNums.map((n) =>
+        getJson<ConfluencePage>(
+          `Confluence page v${n}`,
+          client.requestConfluence(
+            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+          ),
+        ).catch((e) => {
+          if (e instanceof NeedsAuthenticationError) throw e;
+          return null;
+        }),
       ),
-    ).catch((e) => {
-      if (e instanceof NeedsAuthenticationError) throw e;
-      return null;
-    });
-    if (prevPage) {
+    );
+    for (const prevPage of priorPages) {
+      if (!prevPage) continue;
+      const prevAdf = pageAdf(prevPage);
       let prevClauses: PolicyClause[] = [];
       try {
-        prevClauses = parseClauses(pageAdf(prevPage)) ?? [];
+        prevClauses = parseClauses(prevAdf) ?? [];
       } catch {
         prevClauses = [];
       }
-      if (prevClauses.length > 0) {
+      for (const c of prevClauses) {
+        if (!curIds.has(c.id)) retiredSet.add(c.id);
+      }
+      if (prevPage.version.number === prevNum && prevClauses.length > 0) {
+        const prevCaps = parseCapabilities(prevAdf, userNames);
         previousDigest = await computePolicyDigest({
           version: prevPage.version.number,
           publishedAt: prevPage.version.createdAt,
           clauses: prevClauses,
+          capabilitySnapshot: snapshotCapabilities(prevCaps),
+          destinationSnapshot: parseDestination(prevAdf),
+          governance: parseGovernance(prevAdf),
         });
-        const curIds = new Set(clauses.map((c) => c.id));
-        retiredClauseIds = prevClauses.filter((c) => !curIds.has(c.id)).map((c) => c.id);
       }
     }
   }
+  const retiredClauseIds = [...retiredSet];
 
   const earlyCutoff = Boolean(previousDigest && previousDigest === currentDigest);
   const semanticChanged = Boolean(previousDigest && previousDigest !== currentDigest);
-  const userNames = await resolveMentionNames(pageId, adf, client);
-  const caps = parseCapabilities(adf, userNames);
   const capabilityGrants: Record<string, string[]> = {};
   for (const [cap, h] of Object.entries(caps)) {
     capabilityGrants[cap] = h.names;

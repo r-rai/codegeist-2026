@@ -1,6 +1,7 @@
 import type {
   ApprovalRequest,
   ClauseWitness,
+  LabelSet,
   PolicyClause,
   PolicyDoc,
   PolicyVersion,
@@ -11,7 +12,15 @@ import type {
 
 export * from './contracts';
 
-/** Compute deterministic Adapton digest over sorted [id, field, op, value, escalation] clause tuples. */
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/** Compute deterministic Adapton digest over sorted clauses plus optional capability, destination, and governance snapshots. */
 export async function computePolicyDigest(version: PolicyVersion): Promise<string> {
   const tuples = version.clauses
     .map((c): [string, string, string, Scalar, string | null] => [
@@ -22,11 +31,40 @@ export async function computePolicyDigest(version: PolicyVersion): Promise<strin
       c.escalation ?? null,
     ])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const bytes = new TextEncoder().encode(JSON.stringify(tuples));
-  const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const hasGov =
+    version.capabilitySnapshot !== undefined ||
+    version.destinationSnapshot !== undefined ||
+    version.governance !== undefined;
+  if (!hasGov) {
+    return sha256Hex(JSON.stringify(tuples));
+  }
+  const capabilities = Object.entries(version.capabilitySnapshot ?? {})
+    .map(([k, v]): [string, string[]] => [k, [...new Set(v)].sort()])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const destination = {
+    secrecy: [...new Set(version.destinationSnapshot?.secrecy ?? [])].sort(),
+    integrity: [...new Set(version.destinationSnapshot?.integrity ?? [])].sort(),
+  };
+  const governance = {
+    minApprovers: version.governance?.minApprovers ?? 1,
+    makerChecker: Boolean(version.governance?.makerChecker ?? true),
+  };
+  return sha256Hex(JSON.stringify({ clauses: tuples, capabilities, destination, governance }));
+}
+
+/** Compute canonical SHA-256 digest over request payload fields, cited clause IDs, and labels for TOCTOU & receipt binding. */
+export async function computePayloadDigest(
+  payload: Record<string, Scalar>,
+  citedClauseIds: string[] = [],
+  labels?: LabelSet,
+): Promise<string> {
+  const entries = Object.entries(payload).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const cites = [...new Set(citedClauseIds)].sort();
+  const normLabels = {
+    secrecy: [...new Set(labels?.secrecy ?? [])].sort(),
+    integrity: [...new Set(labels?.integrity ?? [])].sort(),
+  };
+  return sha256Hex(JSON.stringify({ payload: entries, citedClauseIds: cites, labels: normLabels }));
 }
 
 function evaluateClause(
@@ -175,13 +213,29 @@ export async function verify(
       ? Math.min(...request.approvals.map((a) => a.policyVersion))
       : 0;
   const approvedVerObj = versions.find((v) => v.version === approvedVersion);
-  const [currentDigest, approvedDigest] = await Promise.all([
-    computePolicyDigest(currentVer),
-    approvedVerObj ? computePolicyDigest(approvedVerObj) : Promise.resolve(''),
-  ]);
+  const digestByVersion = new Map<number, string>();
+  const currentDigest = await computePolicyDigest(currentVer);
+  digestByVersion.set(currentVer.version, currentDigest);
+  const uniqueApprovalVersions = [...new Set(request.approvals.map((a) => a.policyVersion))];
+  await Promise.all(
+    uniqueApprovalVersions.map(async (pv) => {
+      if (digestByVersion.has(pv)) return;
+      const vObj = versions.find((v) => v.version === pv);
+      digestByVersion.set(pv, vObj ? await computePolicyDigest(vObj) : '');
+    }),
+  );
+  const approvedDigest = approvedVerObj ? (digestByVersion.get(approvedVersion) ?? '') : '';
   const versionChanged = request.approvals.length > 0 && approvedVersion !== currentVer.version;
   const earlyCutoff = versionChanged && approvedDigest !== '' && approvedDigest === currentDigest;
   const stale = versionChanged && !earlyCutoff;
+
+  // Escalation overrides only endorse violations when signed on a policy version matching the current digest.
+  const currentOverridePlus = extractCapabilityTags(
+    request.approvals
+      .filter((a) => digestByVersion.get(a.policyVersion) === currentDigest)
+      .flatMap((a) => a.capabilities),
+    'D+:',
+  );
 
   // 2. NetPlumber clause evaluation & shadowed clause detection
   const witnesses: ClauseWitness[] = [];
@@ -189,7 +243,7 @@ export async function verify(
   for (const clause of currentVer.clauses) {
     const res = evaluateClause(clause, request.payload);
     if (!res.ok) {
-      const endorsed = Boolean(clause.escalation && heldPlus.has(clause.escalation));
+      const endorsed = Boolean(clause.escalation && currentOverridePlus.has(clause.escalation));
       witnesses.push({
         clauseId: clause.id,
         field: clause.field,
@@ -210,6 +264,7 @@ export async function verify(
 
   // 3. Flume DIFC check: S_src \ D-(approvers) <= S_dst and I_dst' \ D+(approvers) = {}.
   // The issue's own int: labels are requester-asserted, so they never raise integrity (Flume: that needs D+).
+  // Escalation tags require a D+ signed on the current policy digest so stale overrides stay blocked.
   const dstSecrecy = new Set(request.destination.secrecy);
   const missingMinus: string[] = [];
   for (const tag of request.labels.secrecy) {
@@ -219,8 +274,13 @@ export async function verify(
   }
 
   const missingPlus: string[] = [];
-  for (const tag of [...request.destination.integrity, ...escalationTags]) {
+  for (const tag of request.destination.integrity) {
     if (!heldPlus.has(tag)) {
+      pushUnique(missingPlus, tag);
+    }
+  }
+  for (const tag of escalationTags) {
+    if (!currentOverridePlus.has(tag)) {
       pushUnique(missingPlus, tag);
     }
   }
@@ -261,11 +321,25 @@ export async function verify(
   }
   const honeyTripped = retiredClauseIds.length > 0;
 
+  // Any cited clause ID absent from the current policy fails closed (catches retired clauses truncated past 20 versions).
+  for (const citedId of request.citedClauseIds) {
+    if (!currentClauseIds.has(citedId)) {
+      pushUnique(retiredClauseIds, citedId);
+    }
+  }
+  const finalHoneyTripped = retiredClauseIds.length > 0 || honeyTripped;
+
+  // 4b. Governance quorum check (dual-control / minApprovers)
+  const requiredApprovers = Math.max(1, currentVer.governance?.minApprovers ?? 1);
+  const satisfiedApprovers = new Set(request.approvals.map((a) => a.approver)).size;
+  const quorumOk = request.approvals.length === 0 || satisfiedApprovers >= requiredApprovers;
+  const quorumProof = { ok: quorumOk, required: requiredApprovers, satisfied: satisfiedApprovers };
+
   // 5. Verdict precedence (docs/SPEC.md §4)
   let verdict: Verdict = 'verified';
   if (request.approvals.length === 0) {
     verdict = 'unverified'; // precedence #1 (CP1 review ruling); proofs above still render
-  } else if (!difcOk || honeyTripped || witnesses.some((w) => !w.endorsed)) {
+  } else if (!difcOk || finalHoneyTripped || !quorumOk || witnesses.some((w) => !w.endorsed)) {
     verdict = 'blocked';
   } else if (stale) {
     verdict = 'stale';
@@ -286,7 +360,7 @@ export async function verify(
       shadowedClauseIds,
     },
     honeyReport: {
-      tripped: honeyTripped,
+      tripped: finalHoneyTripped,
       retiredClauseIds,
     },
     stalenessProof: {
@@ -297,6 +371,7 @@ export async function verify(
       stale,
       earlyCutoff,
     },
+    quorumProof,
     latencyMs: Number((performance.now() - t0).toFixed(3)),
     fallbackUsed,
     source,
