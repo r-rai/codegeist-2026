@@ -2,11 +2,15 @@
 name: verify
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -16,9 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - uses: oven-sh/setup-bun@v2
         if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
       - name: Install dependencies
@@ -48,7 +53,6 @@ jobs:
               fi
             fi
           done
-          python -m pip install --quiet pytest
       - name: Gate self-test
         run: bash scripts/test-gate.sh
       - name: Full verification gate
@@ -61,9 +65,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: oven-sh/setup-bun@v2
         if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
       - name: Run scripts/quickstart.sh on clean checkout (no caches)
