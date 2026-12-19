@@ -347,10 +347,10 @@ export default function App() {
       const inSpace = res.createdSpaceName ? ` in "${res.createdSpaceName}"` : '';
       const nextHint =
         usedPreset === 'hr'
-          ? 'Next: comment Approved on this ticket and click Refresh to verify v1, then fix a typo in Confluence.'
+          ? 'Next: from a second account (strict Maker-Checker rejects reporter self-approvals), comment Approved on this ticket and click Refresh to verify v1, then fix a typo in Confluence.'
           : usedPreset === 'support'
-            ? 'Next: comment Approved on this ticket and click Refresh to trigger the v1→v2 retired-rule block.'
-            : 'Next: comment Approved on this ticket and click Refresh to run the live gate.';
+            ? 'Next: from a second account (strict Maker-Checker rejects reporter self-approvals), comment Approved on this ticket and click Refresh to trigger the v1→v2 retired-rule block.'
+            : 'Next: from a second account (strict Maker-Checker rejects reporter self-approvals), comment Approved on this ticket and click Refresh to run the live gate.';
       setCreatedNotice(`Created and linked ${usedPreset.toUpperCase()} sample policy${inSpace}. ${nextHint}`);
       setPanelData(res);
     }
@@ -404,6 +404,11 @@ export default function App() {
 
   async function selectScenario(scenario: Scenario) {
     if (mode === 'forge' && !panelData?.report.fallbackUsed) return;
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopied(false);
     const seq = ++seedSeqRef.current;
     setSelectedId(scenario.id);
     setSamplesOpen(true);
@@ -550,9 +555,11 @@ export default function App() {
             </div>
           )}
 
-          {panelData?.selfOverrideSuppressed && (
+          {panelData?.selfOverrideSuppressed &&
+            !panelData.selfApprovalBlocked &&
+            report.policyDiffProof.witnesses.some((w) => !w.endorsed) && (
             <div className="sg-action-callout is-stale">
-              <strong>Separation of duties:</strong> You reported this ticket — another authorized approver must sign an override.
+              <strong>Separation of duties:</strong> The ticket reporter cannot endorse their own override — another authorized approver must sign.
             </div>
           )}
 
@@ -850,7 +857,7 @@ export default function App() {
   );
 
   return (
-    <div className="sg-shell">
+    <div className={`sg-shell ${tourOpen ? 'has-tour-open' : ''}`}>
       <header className="sg-topbar">
         <div className="sg-brand">
           <svg className="sg-mark-svg" viewBox="0 0 24 24" aria-hidden="true">

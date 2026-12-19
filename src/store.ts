@@ -77,6 +77,8 @@ export async function searchLinkedIssuesForPolicy(
 ): Promise<{ keys: string[]; total: number }> {
   if (!/^\d+$/.test(pageId)) return { keys: [], total: 0 }; // pageId goes into JQL below
   const fromKvs = await getDependentIssues(pageId);
+  const jql = `issue.property[${PROPERTY_KEY}].pageId = "${pageId}" ORDER BY statusCategory ASC, updated DESC`;
+  const countJql = `issue.property[${PROPERTY_KEY}].pageId = "${pageId}"`;
   let fromJql: string[] = [];
   let jqlTotal = 0;
   try {
@@ -84,15 +86,44 @@ export async function searchLinkedIssuesForPolicy(
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        jql: `issue.property[${PROPERTY_KEY}].pageId = "${pageId}" ORDER BY statusCategory ASC, updated DESC`,
+        jql,
         maxResults: limit,
         fields: ['key'],
       }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { issues?: { key?: string }[]; total?: number };
+      const data = (await res.json()) as {
+        issues?: { key?: string }[];
+        total?: number;
+        isLast?: boolean;
+        nextPageToken?: string;
+      };
       fromJql = (data.issues ?? []).map((i) => i.key).filter((k): k is string => Boolean(k));
-      jqlTotal = typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : fromJql.length;
+      if (typeof data.total === 'number' && Number.isFinite(data.total)) {
+        jqlTotal = data.total;
+      } else if (data.isLast === false || Boolean(data.nextPageToken)) {
+        try {
+          const countRes = await client.requestJira(route`/rest/api/3/search/approximate-count`, {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jql: countJql }),
+          });
+          if (countRes.ok) {
+            const countData = (await countRes.json()) as { count?: number };
+            jqlTotal =
+              typeof countData.count === 'number' && Number.isFinite(countData.count)
+                ? countData.count
+                : fromJql.length + 1;
+          } else {
+            jqlTotal = fromJql.length + 1;
+          }
+        } catch (ce) {
+          if (ce instanceof NeedsAuthenticationError) throw ce;
+          jqlTotal = fromJql.length + 1;
+        }
+      } else {
+        jqlTotal = fromJql.length;
+      }
     }
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;

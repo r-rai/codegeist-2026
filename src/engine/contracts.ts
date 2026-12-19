@@ -26,7 +26,7 @@ export interface PolicyDoc {
 }
 export interface LabelSet { secrecy: string[]; integrity: string[] }
 export interface Approval {
-  approver: string; group: string; approvedAt: string;
+  approver: string; approverId?: string; group: string; approvedAt: string;
   policyVersion: number;                     // version current when approved
   capabilities: string[];                    // "D+:<tag>" | "D-:<tag>"
 }

@@ -25,17 +25,17 @@ const PRESET_META: { id: SamplePreset; label: string; hint: string }[] = [
   {
     id: 'finance',
     label: 'Finance: Wire Cap',
-    hint: 'Creates a $7.8M Treasury cap vs. a $12M ticket so commenting Approved triggers Blocked + override routing.',
+    hint: 'Creates a $7.8M Treasury cap vs. a $12M ticket so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) triggers Blocked + override routing.',
   },
   {
     id: 'support',
     label: 'Support: Retired Rule (v1→v2)',
-    hint: 'Publishes v1 then v2 retiring clause B-2.1-r3 so commenting Approved trips the retired-rule check live.',
+    hint: 'Publishes v1 then v2 retiring clause B-2.1-r3 so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) trips the retired-rule check live.',
   },
   {
     id: 'hr',
     label: 'HR: Typo-Safe Edit',
-    hint: 'Publishes v1 PTO rules with prose typos: approve in Jira (Verified), then fix a typo in Confluence to verify zero false alarms.',
+    hint: 'Publishes v1 PTO rules with prose typos: approve from a second Jira account (strict Maker-Checker rejects reporter self-approvals) for Verified, then fix a typo in Confluence to verify zero false alarms.',
   },
 ];
 
@@ -260,7 +260,7 @@ export function QuickSetupCard({
           <>
             <ol className="sg-setup-steps">
               <li>Paste the sample table into any Confluence page and publish.</li>
-              <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code>, and click <strong>Refresh</strong>.</li>
+              <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code> from a second Jira account (strict Maker-Checker rejects reporter self-approvals), and click <strong>Refresh</strong>.</li>
             </ol>
             <div className="sg-setup-actions">
               <button

@@ -445,4 +445,111 @@ describe('Forge resolver and Rovo action handlers', () => {
       expect(hrReport.stalenessProof.earlyCutoff).toBe(true);
     }
   });
+
+  it('fix #5 createAndLinkSamplePolicy skips personal spaces and throws when only personal spaces exist', async () => {
+    const invokeCreate = (issueKey: string) =>
+      handler(
+        {
+          call: { functionKey: 'createAndLinkSamplePolicy', payload: {} },
+          context: { extension: { issue: { key: issueKey } } },
+        } as never,
+        {} as never,
+      ) as Promise<{ createdSpaceName?: string; createdSpaceKey?: string }>;
+
+    // Case 1: personal spaces (~* and type: 'personal') are skipped in favor of shared global space.
+    const createdSpaceIds: string[] = [];
+    const spy1 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+          const body = JSON.parse(opts.body ?? '{}') as { spaceId: string; title: string };
+          createdSpaceIds.push(body.spaceId);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: '701',
+              title: body.title,
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/SHARED/pages/701/Sample' },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              { id: '1', key: '~712020personal', name: 'Personal Space', type: 'global' },
+              { id: '2', key: 'PERS', name: 'Another Personal', type: 'personal' },
+              { id: '3', key: 'SHARED', name: 'Shared Policies', type: 'global' },
+            ],
+          }),
+        };
+      },
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify after create', labels: [] });
+    try {
+      const res = await invokeCreate('FIN-201');
+      expect(createdSpaceIds).toEqual(['3']);
+      expect(res.createdSpaceKey).toBe('SHARED');
+      expect(res.createdSpaceName).toBe('Shared Policies');
+    } finally {
+      spy1.mockRestore();
+    }
+
+    // Case 2: only personal spaces available -> throws explicit error.
+    const spy2 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [
+            { id: '1', key: '~712020personal', name: 'Personal Space', type: 'personal' },
+            { id: '2', key: 'PERS', name: 'Personal Typed', type: 'personal' },
+          ],
+        }),
+      }),
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    try {
+      await expect(invokeCreate('FIN-202')).rejects.toThrow(
+        'No accessible shared (non-personal) Confluence space found for your account',
+      );
+    } finally {
+      spy2.mockRestore();
+    }
+  });
+
+  it('fix #10 auditPolicyImpactAction accepts underscore project and issue keys (FIN_OPS, FIN_OPS-1)', async () => {
+    const spy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async () => ({ ok: true, status: 200, json: async () => ({ issues: [{ key: 'FIN_OPS-1' }] }) }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no Confluence policy page linked', labels: [] });
+    try {
+      const projRes = (await auditPolicyImpactAction({ target: 'FIN_OPS' })) as {
+        summary: string;
+        issues: { key: string; verdict: string }[];
+      };
+      expect(mockedHydrate).toHaveBeenCalledWith('FIN_OPS-1');
+      expect(projRes.issues).toEqual([expect.objectContaining({ key: 'FIN_OPS-1', verdict: 'unlinked' })]);
+      expect(projRes.summary).toContain('FIN_OPS-1: UNLINKED');
+    } finally {
+      spy.mockRestore();
+    }
+
+    mockedHydrate.mockClear();
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no Confluence policy page linked', labels: [] });
+    const issueRes = await auditPolicyImpactAction({ target: 'FIN_OPS-1' });
+    expect(mockedHydrate).toHaveBeenCalledWith('FIN_OPS-1');
+    expect(issueRes.summary).toContain('No live Confluence policy linked to FIN_OPS-1');
+  });
 });

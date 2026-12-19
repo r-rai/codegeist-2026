@@ -125,10 +125,19 @@ export async function verifyLiveOrRecorded(
       const target = h.issueComments.find((c) => c.id === savedReceipt.commentId);
       const expectedHeader = `SignetGate Audit Stamp — ${savedReceipt.verdict.toUpperCase()}`;
       const expectedHash = savedReceipt.receiptHash.slice(0, 16);
+      const expectedPolicyDigest = savedReceipt.policyDigest.slice(0, 12);
+      const expectedPayloadDigest = savedReceipt.payloadDigest.slice(0, 12);
       if (!target) {
-        receiptTampered = true;
-        tamperedReceiptDetail = `Audit stamp comment ${savedReceipt.commentId} was deleted or is missing.`;
-      } else if (!target.text.includes(expectedHeader) || !target.text.includes(expectedHash)) {
+        if (!h.commentsTruncated) {
+          receiptTampered = true;
+          tamperedReceiptDetail = `Audit stamp comment ${savedReceipt.commentId} was deleted or is missing.`;
+        }
+      } else if (
+        !target.text.includes(expectedHeader) ||
+        !target.text.includes(expectedHash) ||
+        (expectedPolicyDigest && !target.text.includes(expectedPolicyDigest)) ||
+        (expectedPayloadDigest && !target.text.includes(expectedPayloadDigest))
+      ) {
         receiptTampered = true;
         tamperedReceiptDetail = `Audit stamp comment ${savedReceipt.commentId} no longer matches the app-stored ${savedReceipt.verdict.toUpperCase()} receipt (${expectedHash}).`;
       }

@@ -331,7 +331,7 @@ export async function verify(
 
   // 4b. Governance quorum check (dual-control / minApprovers)
   const requiredApprovers = Math.max(1, currentVer.governance?.minApprovers ?? 1);
-  const satisfiedApprovers = new Set(request.approvals.map((a) => a.approver)).size;
+  const satisfiedApprovers = new Set(request.approvals.map((a) => a.approverId || a.approver)).size;
   const quorumOk = request.approvals.length === 0 || satisfiedApprovers >= requiredApprovers;
   const quorumProof = { ok: quorumOk, required: requiredApprovers, satisfied: satisfiedApprovers };
 

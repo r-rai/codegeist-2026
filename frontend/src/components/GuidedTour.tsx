@@ -81,7 +81,7 @@ export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTou
     if (!open) return;
     const el = document.querySelector(`[data-tour="${step.id}"]`);
     if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.scrollIntoView({ behavior: 'smooth', block: step.id === 'proof' ? 'start' : 'center' });
     }
   }, [open, step.id]);
 

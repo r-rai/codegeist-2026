@@ -188,7 +188,10 @@ export function parsePayload(description: AdfNode): Record<string, Scalar> {
   }
   for (const r of findTable(description, 'Field') ?? []) {
     const fieldKey = cell(r, 0);
-    if (fieldKey && !UNSAFE_OBJECT_KEYS.has(fieldKey)) payload[fieldKey] = normalize(cell(r, 1));
+    const rawVal = cell(r, 1);
+    if (fieldKey && rawVal !== '' && !UNSAFE_OBJECT_KEYS.has(fieldKey)) {
+      payload[fieldKey] = normalize(rawVal);
+    }
   }
   return payload;
 }
@@ -531,6 +534,15 @@ const PAYLOAD_CHANGELOG_FIELDS = new Set([
   'issuelink',
 ]);
 
+const STANDARD_CHANGELOG_ALIASES: Record<string, string> = {
+  issuetype: 'issue_type',
+  duedate: 'due_date',
+  component: 'components',
+  components: 'components',
+  priority: 'priority',
+  status: 'status',
+};
+
 /** Return the newest timestamp (ms) of any Jira changelog edit affecting payload, labels, links, or clause fields. */
 export function latestPayloadEditMs(issue: JiraIssue, clauseFields: Set<string>): number {
   const histories = issue.changelog?.histories ?? [];
@@ -546,6 +558,11 @@ export function latestPayloadEditMs(issue: JiraIssue, clauseFields: Set<string>)
       const snakeField = rawField.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
       if (PAYLOAD_CHANGELOG_FIELDS.has(compactField) || PAYLOAD_CHANGELOG_FIELDS.has(rawField)) return true;
       if (clauseFields.has(snakeField) || clauseFields.has(rawField)) return true;
+      const aliased =
+        STANDARD_CHANGELOG_ALIASES[compactField] ??
+        STANDARD_CHANGELOG_ALIASES[rawField] ??
+        (item.fieldId ? STANDARD_CHANGELOG_ALIASES[item.fieldId.toLowerCase()] : undefined);
+      if (aliased && clauseFields.has(aliased)) return true;
       if (item.fieldId && names[item.fieldId]) {
         const mapped = names[item.fieldId].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
         if (clauseFields.has(mapped)) return true;
@@ -571,8 +588,8 @@ function parseApprovalDecisions(
 ): ApprovalDecisionResult {
   const reporterId = issue.fields.reporter?.accountId;
   const latest = new Map<string, Approval | null>();
-  let selfApprovalBlocked = false;
-  const tamperedApprovers: string[] = [];
+  const tamperedByKey = new Map<string, string>();
+  const selfBlockedKeys = new Set<string>();
 
   const comments = [...(issue.fields.comment?.comments ?? [])].sort(
     (a, b) => effectiveCommentTime(a) - effectiveCommentTime(b),
@@ -583,33 +600,40 @@ function parseApprovalDecisions(
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const firstLine = lines[0] ?? '';
     const revoked = REVOKED_RE.test(firstLine) || lines.slice(1).some((l) => REVOKED_RE.test(l));
-    const approved = !revoked && APPROVED_RE.test(firstLine) && !NEGATED_APPROVAL_RE.test(firstLine);
+    const approved =
+      !revoked && APPROVED_RE.test(firstLine) && lines.every((l) => !NEGATED_APPROVAL_RE.test(l));
     if (!approved && !revoked) continue;
 
     const id = c.author?.accountId ?? '';
     const name = c.author?.displayName ?? 'Unknown approver';
+    const authorKey = id || name;
     if (!approved) {
-      latest.set(id || name, null);
+      latest.set(authorKey, null);
+      tamperedByKey.delete(authorKey);
+      selfBlockedKeys.delete(authorKey);
       continue;
     }
 
     // Strict Maker-Checker (no relaxation): the ticket reporter can never approve their own request.
     if (id && reporterId && id === reporterId) {
-      selfApprovalBlocked = true;
-      latest.set(id || name, null);
+      selfBlockedKeys.add(authorKey);
+      tamperedByKey.delete(authorKey);
+      latest.set(authorKey, null);
       continue;
     }
 
     const at = effectiveCommentTime(c);
     // TOCTOU protection: invalidate approvals posted before the latest Jira payload/field/link edit.
     if (at > 0 && latestEditMs > 0 && at < latestEditMs) {
-      if (!tamperedApprovers.includes(name)) tamperedApprovers.push(name);
-      latest.set(id || name, null);
+      tamperedByKey.set(authorKey, name);
+      latest.set(authorKey, null);
       continue;
     }
 
-    latest.set(id || name, {
+    tamperedByKey.delete(authorKey);
+    latest.set(authorKey, {
       approver: name,
+      ...(id ? { approverId: id } : {}),
       group: '',
       approvedAt: at > 0 ? new Date(at).toISOString() : '',
       policyVersion:
@@ -623,8 +647,8 @@ function parseApprovalDecisions(
   }
   return {
     approvals: [...latest.values()].filter((a): a is Approval => a !== null),
-    selfApprovalBlocked,
-    tamperedApprovers,
+    selfApprovalBlocked: selfBlockedKeys.size > 0,
+    tamperedApprovers: [...tamperedByKey.values()],
   };
 }
 
@@ -764,7 +788,8 @@ export function assemble(
   const payload: Record<string, Scalar> = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
 
   // Non-USD currency guard: prevent raw EUR/GBP amounts from being compared numerically against *_usd caps.
-  const rawCurrency = payload.currency;
+  const currencyEntry = Object.entries(payload).find(([k]) => k.toLowerCase() === 'currency');
+  const rawCurrency = currencyEntry?.[1];
   if (rawCurrency !== undefined) {
     const code = String(rawCurrency).trim().toUpperCase();
     if (code && code !== 'USD') {

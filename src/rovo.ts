@@ -148,7 +148,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   }
 
   // Case A: Jira project key (e.g., "FIN") -> triage latest issues in that project under asUser().
-  if (/^[A-Z][A-Z0-9]{1,9}$/i.test(raw) && !raw.includes('-')) {
+  if (/^[A-Z][A-Z0-9_]{0,19}$/i.test(raw) && !raw.includes('-')) {
     const projectKey = raw.toUpperCase();
     const client = api.asUser();
     try {
@@ -215,7 +215,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   // Case B: Confluence page ID/URL or Jira issue key -> inspect policy + dependent Jira issues.
   const client = api.asUser();
   let pageId = /^\d+$/.test(raw) ? raw : pageIdFromUrl(raw);
-  if (!pageId && /^[A-Z][A-Z0-9]+-\d+$/i.test(raw)) {
+  if (!pageId && ISSUE_KEY_RE.test(raw.toUpperCase())) {
     const res = await verifyLiveOrRecorded(raw.toUpperCase(), true);
     pageId = res.input.policy.pageId;
     if (res.report.fallbackUsed) {
@@ -257,7 +257,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
       }
       if (inspection.retiredClauseIds.length > 0) {
-        lines.push(`Retired rules vs v${inspection.previousVersion}: ${inspection.retiredClauseIds.join(', ')}`);
+        lines.push(`Retired rules from prior versions: ${inspection.retiredClauseIds.join(', ')}`);
       }
       if (liveReports.length === 0) {
         lines.push('Linked Jira issues: none found yet in KVS/JQL.');

@@ -119,26 +119,38 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
 
       {loading && !data ? (
         <div className="sg-loading">Analyzing Confluence policy rules and Jira blast radius…</div>
-      ) : ins && !ins.hasPolicyTable ? (
-        <section className="sg-card">
-          <h3>No SignetGate policy table on this page</h3>
-          <p className="sg-muted">
-            {ins.error
-              ? `Could not parse policy table: ${ins.error}`
-              : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
-          </p>
-          <div className="sg-setup-actions sg-mt-12">
-            <button
-              type="button"
-              className="sg-btn sg-btn-primary"
-              onClick={() => void handleInsertTables()}
-              disabled={inserting}
-            >
-              {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
-            </button>
-          </div>
-        </section>
-      ) : ins ? (
+      ) : ins && !ins.hasPolicyTable ? (() => {
+        const isPersonalSpace =
+          ins.spaceKey.startsWith('~') || /personal Confluence space/i.test(ins.error ?? '');
+        return (
+          <section className="sg-card">
+            <h3>
+              {isPersonalSpace
+                ? 'Personal space cannot govern approvals'
+                : 'No SignetGate policy table on this page'}
+            </h3>
+            <p className="sg-muted">
+              {isPersonalSpace
+                ? ins.error
+                : ins.error
+                  ? `Could not parse policy table: ${ins.error}`
+                  : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
+            </p>
+            {!isPersonalSpace && (
+              <div className="sg-setup-actions sg-mt-12">
+                <button
+                  type="button"
+                  className="sg-btn sg-btn-primary"
+                  onClick={() => void handleInsertTables()}
+                  disabled={inserting}
+                >
+                  {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
+                </button>
+              </div>
+            )}
+          </section>
+        );
+      })() : ins ? (
         <main className="sg-main">
           <section className="sg-card">
             <div className="sg-melange-header">
@@ -208,14 +220,14 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
             )}
             {ins.retiredClauseIds.length > 0 && (
               <div className="sg-action-callout is-stale">
-                <strong>Retired vs v{ins.previousVersion}:</strong> {ins.retiredClauseIds.join(', ')} (citations flagged automatically).
+                <strong>Retired from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (citations flagged automatically).
               </div>
             )}
             <ul className="sg-clause-mini-list">
               {ins.clauses.map((c: PolicyClause) => (
                 <li key={c.id} className="sg-clause-mini-row">
                   <strong>{c.id}</strong>
-                  <code>{c.field} {c.op} {String(c.value)}</code>
+                  <code>{c.field} {c.op} {fmtValue(c.field, c.value)}</code>
                   {c.escalation && <span className="sg-escalation-tag">{c.escalation}</span>}
                 </li>
               ))}

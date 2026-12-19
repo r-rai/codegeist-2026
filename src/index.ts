@@ -75,16 +75,25 @@ export async function workflowValidatorHandler(payload: { issue?: { key?: string
     if (report.verdict === 'verified') {
       return { result: true };
     }
+    const unendorsed = report.policyDiffProof.witnesses.filter((w) => !w.endorsed);
+    const missingCaps = [
+      ...report.difcProof.missingPlus.map((t) => `D+:${t}`),
+      ...report.difcProof.missingMinus.map((t) => `D-:${t}`),
+    ];
     const reason =
-      report.policyDiffProof.witnesses.length > 0
-        ? report.policyDiffProof.witnesses.map((w) => w.clauseId).join(', ')
-        : report.honeyReport.tripped
-          ? `retired rule ${report.honeyReport.retiredClauseIds.join(', ')}`
-          : report.quorumProof && !report.quorumProof.ok
-            ? `quorum ${report.quorumProof.satisfied}/${report.quorumProof.required}`
-            : report.stalenessProof.stale
-              ? 'policy changed after sign-off'
-              : 'independent approval required';
+      report.verdict === 'unverified'
+        ? 'independent approval required'
+        : unendorsed.length > 0
+          ? unendorsed.map((w) => w.clauseId).join(', ')
+          : report.honeyReport.tripped
+            ? `retired rule ${report.honeyReport.retiredClauseIds.join(', ')}`
+            : !report.difcProof.ok && missingCaps.length > 0
+              ? `missing capability ${missingCaps.join(', ')}`
+              : report.quorumProof && !report.quorumProof.ok
+                ? `quorum ${report.quorumProof.satisfied}/${report.quorumProof.required}`
+                : report.stalenessProof.stale
+                  ? 'policy changed after sign-off'
+                  : 'independent approval required';
     return {
       result: false,
       errorMessage: `SignetGate Policy Gate (${report.verdict.toUpperCase()}): ${reason}.`,
@@ -146,10 +155,10 @@ export const handler = makeResolver({
           if (e instanceof NeedsAuthenticationError) throw e;
           return null;
         }),
-      client.requestConfluence(route`/wiki/api/v2/spaces?limit=10&status=current`),
+      client.requestConfluence(route`/wiki/api/v2/spaces?type=global&limit=10&status=current`),
     ]);
 
-    type SpaceSummary = { id: string; key: string; name?: string };
+    type SpaceSummary = { id: string; key: string; name?: string; type?: string };
     const matchedSpaces = matchedRes?.ok ? (((await matchedRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
     const listedSpaces = listRes.ok ? (((await listRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
 
@@ -160,7 +169,7 @@ export const handler = makeResolver({
     const seenSpaceIds = new Set<string>();
     const candidateSpaces: SpaceSummary[] = [];
     const pushSpace = (sp: SpaceSummary) => {
-      if (sp.id && !seenSpaceIds.has(sp.id)) {
+      if (sp.id && sp.key && !sp.key.startsWith('~') && sp.type !== 'personal' && !seenSpaceIds.has(sp.id)) {
         seenSpaceIds.add(sp.id);
         candidateSpaces.push(sp);
       }
@@ -172,7 +181,7 @@ export const handler = makeResolver({
     for (const sp of listedSpaces) pushSpace(sp);
 
     if (candidateSpaces.length === 0) {
-      throw new Error('No accessible Confluence space found for your account');
+      throw new Error('No accessible shared (non-personal) Confluence space found for your account');
     }
 
     const title = samplePolicyPageTitle(preset, issueKey, new Date().toISOString().slice(11, 19));

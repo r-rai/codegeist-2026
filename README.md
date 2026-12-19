@@ -63,12 +63,12 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, clipboard, seed) | 86/86 across 7 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, clipboard, seed) | 97/97 across 7 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
 
-In a **Capability | Holders** table, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, names who to escalate to without granting override authority—and a ticket reporter's `Approved` comment never endorses their own override. Each author's latest `Approved` / `Revoked` comment is their single decision.
+In a **Capability | Holders** table, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, names who to escalate to without granting override authority—and strict Maker-Checker rejects any `Approved` comment from the ticket reporter. Each author's latest `Approved` / `Revoked` comment is their single decision.
 
 ### Policy page 1 — "Meridian Treasury — Wire Release SOP"
 | Clause | Field | Operator | Value | Escalation | Section |
@@ -130,7 +130,7 @@ Both versions include:
 | Integrity | int:hr-pto-approval |
 
 ### Sample Jira Issues
-Link each policy page via **Link work item → Confluence page** (or paste the Confluence URL into the description), add the labels, paste the `key: value` block, and post `Approved`.
+Link each policy page via **Link work item → Confluence page** (or paste the Confluence URL into the description), add the labels, paste the `key: value` block, and post `Approved` from a second Jira account (strict Maker-Checker rejects reporter self-approvals).
 
 **Issue 1 — `Release Q4 interest payment wire — Ostrander Term Loan B`** (Link Policy 1 · Labels: `sec:treasury-confidential` `int:treasury-interest-release` `seed:FIN-408`)
 ```text

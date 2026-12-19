@@ -623,3 +623,537 @@ describe('Corporate Governance & Security Audit Controls (Observations #1-#10)',
     }
   });
 });
+
+describe('Regression suite (fixes #1-#4, #6-#9, #11)', () => {
+  it('fix #1 rejects multi-line conditional/held approvals and keeps benign multi-line notes', () => {
+    const conditional = assemble(
+      {
+        key: 'FIN-101',
+        fields: {
+          reporter: { accountId: 'req-1', displayName: 'Dana' },
+          description: doc([p('amount_usd: $1,000,000'), p('payment_type: interest')]),
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'app-1', displayName: 'Bob Chen' },
+                created: '2026-12-05T10:00:00.000Z',
+                body: doc([p('Approved\nConditional on CFO sign-off — hold release')]),
+              },
+            ],
+          },
+        },
+      },
+      [basePolicyPage()],
+    );
+    expect('request' in conditional).toBe(true);
+    if ('request' in conditional) {
+      expect(conditional.request.approvals).toEqual([]);
+    }
+
+    const benign = assemble(
+      {
+        key: 'FIN-102',
+        fields: {
+          reporter: { accountId: 'req-1', displayName: 'Dana' },
+          description: doc([p('amount_usd: $1,000,000'), p('payment_type: interest')]),
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'app-1', displayName: 'Bob Chen' },
+                created: '2026-12-05T10:00:00.000Z',
+                body: doc([p('Approved\nNo further concerns')]),
+              },
+            ],
+          },
+        },
+      },
+      [basePolicyPage()],
+    );
+    expect('request' in benign).toBe(true);
+    if ('request' in benign) {
+      expect(benign.request.approvals).toHaveLength(1);
+      expect(benign.request.approvals[0]?.approver).toBe('Bob Chen');
+    }
+  });
+
+  it('fix #2 clears TOCTOU tamperedApprovers when the approver re-approves or revokes after the edit', async () => {
+    const mkIssue = (secondCommentText: 'Approved' | 'Revoked'): JiraIssue =>
+      ({
+        key: 'FIN-103',
+        fields: {
+          reporter: { accountId: 'req-1', displayName: 'Dana' },
+          labels: ['sec:treasury-confidential'],
+          description: doc([p('amount_usd: $1,000,000'), p('payment_type: interest')]),
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'app-1', displayName: 'Bob Chen' },
+                created: '2026-12-10T10:00:00.000Z',
+                body: doc([p('Approved')]),
+              },
+              {
+                author: { accountId: 'app-1', displayName: 'Bob Chen' },
+                created: '2026-12-10T10:10:00.000Z',
+                body: doc([p(secondCommentText)]),
+              },
+            ],
+          },
+        },
+        changelog: {
+          histories: [
+            {
+              created: '2026-12-10T10:05:00.000Z',
+              author: { accountId: 'req-1', displayName: 'Dana' },
+              items: [{ field: 'description', fromString: 'amount_usd: $50,000', toString: 'amount_usd: $1,000,000' }],
+            },
+          ],
+        },
+      }) as unknown as JiraIssue;
+
+    const reApproved = assemble(mkIssue('Approved'), [basePolicyPage()]);
+    expect('request' in reApproved).toBe(true);
+    if ('request' in reApproved) {
+      expect(reApproved.tamperedApprovers).toEqual([]);
+      const report = await verify(reApproved.request, reApproved.policy);
+      expect(report.verdict).toBe('verified');
+    }
+
+    const revoked = assemble(mkIssue('Revoked'), [basePolicyPage()]);
+    expect('request' in revoked).toBe(true);
+    if ('request' in revoked) {
+      expect(revoked.tamperedApprovers).toEqual([]);
+      expect(revoked.request.approvals).toEqual([]);
+    }
+  });
+
+  it('fix #3 rejects non-USD currency from Field | Value table with capitalized Currency key', async () => {
+    const issue: JiraIssue = {
+      key: 'FIN-104',
+      fields: {
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([
+          table(
+            ['Field', 'Value'],
+            [
+              ['amount_usd', '5,000,000'],
+              ['Currency', 'EUR'],
+              ['payment_type', 'interest'],
+            ],
+          ),
+        ]),
+        comment: {
+          comments: [
+            {
+              author: { accountId: 'app-1', displayName: 'Bob Chen' },
+              created: '2026-12-05T10:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+          ],
+        },
+      },
+    };
+    const assembled = assemble(issue, [basePolicyPage()]);
+    expect('request' in assembled).toBe(true);
+    if ('request' in assembled) {
+      const report = await verify(assembled.request, assembled.policy);
+      expect(report.verdict).toBe('blocked');
+    }
+  });
+
+  it('fix #4 invalidates approvals on changelog edits to standard Jira fields issuetype, duedate, and Component', async () => {
+    const cases: { changelogField: string; clauseField: string; clauseValue: string; payloadLine: string }[] = [
+      { changelogField: 'issuetype', clauseField: 'issue_type', clauseValue: 'Wire', payloadLine: 'issue_type: Wire' },
+      { changelogField: 'duedate', clauseField: 'due_date', clauseValue: '2026-12-20', payloadLine: 'due_date: 2026-12-20' },
+      { changelogField: 'Component', clauseField: 'components', clauseValue: 'Treasury', payloadLine: 'components: Treasury' },
+    ];
+
+    for (const c of cases) {
+      const page = basePolicyPage({
+        clauses: [['C-1', c.clauseField, '==', c.clauseValue, '—', '1']],
+      });
+      const issue = {
+        key: `FIN-105-${c.changelogField}`,
+        fields: {
+          reporter: { accountId: 'req-1', displayName: 'Dana' },
+          labels: ['sec:treasury-confidential'],
+          description: doc([p(c.payloadLine)]),
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'app-1', displayName: 'Bob Chen' },
+                created: '2026-12-10T10:00:00.000Z',
+                body: doc([p('Approved')]),
+              },
+            ],
+          },
+        },
+        changelog: {
+          histories: [
+            {
+              created: '2026-12-10T10:05:00.000Z',
+              author: { accountId: 'req-1', displayName: 'Dana' },
+              items: [{ field: c.changelogField, fromString: 'old', toString: 'new' }],
+            },
+          ],
+        },
+      } as unknown as JiraIssue;
+
+      const assembled = assemble(issue, [page]);
+      expect('request' in assembled).toBe(true);
+      if ('request' in assembled) {
+        expect(assembled.request.approvals).toEqual([]);
+        expect(assembled.tamperedApprovers).toEqual(['Bob Chen']);
+        const report = await verify(assembled.request, assembled.policy);
+        expect(report.verdict).toBe('unverified');
+      }
+    }
+  });
+
+  it('fix #6 workflowValidatorHandler reports missing capability D-:... for DIFC-only block and policy changed after sign-off for stale endorsed ticket', async () => {
+    const validator = indexMod.workflowValidatorHandler as (arg: {
+      issue?: { key?: string };
+    }) => Promise<{ result: boolean; errorMessage?: string }>;
+
+    const difcPage = basePolicyPage({
+      clauses: [['T-4.1', 'payment_type', '==', 'interest', '—', '4-1']],
+      releaseRows: [['Secrecy', '']],
+    });
+    const makeDifcIssue = () => ({
+      key: 'FIN-106',
+      fields: {
+        summary: 'DIFC secrecy leak',
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([
+          p('payment_type: interest'),
+          p('https://site.test/wiki/spaces/TREAS/pages/4096001/SOP'),
+        ]),
+        comment: {
+          comments: [
+            {
+              author: { accountId: 'app-1', displayName: 'Bob Chen' },
+              created: '2026-12-05T10:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+          ],
+        },
+      },
+    });
+
+    const userSpy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/remotelink')) return { ok: true, status: 200, json: async () => [] };
+        if (u.includes('signetgate_receipt')) return { ok: false, status: 404, json: async () => ({}) };
+        return { ok: true, status: 200, json: async () => makeDifcIssue() };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => difcPage };
+      },
+    } as never);
+
+    try {
+      const difcRes = await validator({ issue: { key: 'FIN-106' } });
+      expect(difcRes.result).toBe(false);
+      expect(difcRes.errorMessage).toContain('missing capability D-:treasury-confidential');
+    } finally {
+      userSpy.mockRestore();
+    }
+
+    const v1 = basePolicyPage({
+      version: 1,
+      publishedAt: '2026-12-01T00:00:00.000Z',
+      capMentionId: 'chair-1',
+      clauses: [['T-4.2', 'amount_usd', '<=', '$5,000,000', 'treasury-principal-override', '4-2']],
+    });
+    const v2 = basePolicyPage({
+      version: 2,
+      publishedAt: '2026-12-05T00:00:00.000Z',
+      capMentionId: 'chair-1',
+      clauses: [['T-4.2', 'amount_usd', '<=', '$10,000,000', 'treasury-principal-override', '4-2']],
+    });
+    const makeStaleIssue = () => ({
+      key: 'FIN-107',
+      fields: {
+        summary: 'Stale endorsed ticket',
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([
+          p('amount_usd: $12,000,000'),
+          p('https://site.test/wiki/spaces/TREAS/pages/4096001/SOP'),
+        ]),
+        comment: {
+          comments: [
+            {
+              author: { accountId: 'app-1', displayName: 'Bob Chen' },
+              created: '2026-12-02T00:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+            {
+              author: { accountId: 'chair-1', displayName: 'Committee Chair' },
+              created: '2026-12-06T00:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+          ],
+        },
+      },
+    });
+
+    const userSpy2 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/remotelink')) return { ok: true, status: 200, json: async () => [] };
+        if (u.includes('signetgate_receipt')) return { ok: false, status: 404, json: async () => ({}) };
+        return { ok: true, status: 200, json: async () => makeStaleIssue() };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) {
+          return { ok: true, status: 200, json: async () => ({ results: [{ number: 2 }, { number: 1 }] }) };
+        }
+        if (u.includes('version=1')) return { ok: true, status: 200, json: async () => v1 };
+        return { ok: true, status: 200, json: async () => v2 };
+      },
+    } as never);
+
+    try {
+      const staleRes = await validator({ issue: { key: 'FIN-107' } });
+      expect(staleRes.result).toBe(false);
+      expect(staleRes.errorMessage).toContain('STALE');
+      expect(staleRes.errorMessage).toContain('policy changed after sign-off');
+    } finally {
+      userSpy2.mockRestore();
+    }
+  });
+
+  it('fix #7 counts dual-control quorum by distinct accountId even when displayName matches', async () => {
+    const dualPage = basePolicyPage({
+      releaseRows: [
+        ['Secrecy', 'sec:treasury-confidential'],
+        ['Governance', 'dual-control'],
+      ],
+    });
+    const issue: JiraIssue = {
+      key: 'FIN-108',
+      fields: {
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([p('amount_usd: $1,000,000'), p('payment_type: interest')]),
+        comment: {
+          comments: [
+            {
+              author: { accountId: 'acct-1', displayName: 'Alex Kim' },
+              created: '2026-12-05T10:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+            {
+              author: { accountId: 'acct-2', displayName: 'Alex Kim' },
+              created: '2026-12-05T10:01:00.000Z',
+              body: doc([p('Approved')]),
+            },
+          ],
+        },
+      },
+    };
+    const assembled = assemble(issue, [dualPage]);
+    expect('request' in assembled).toBe(true);
+    if ('request' in assembled) {
+      const report = await verify(assembled.request, assembled.policy);
+      expect(report.verdict).toBe('verified');
+      expect(report.quorumProof).toEqual({ ok: true, required: 2, satisfied: 2 });
+    }
+  });
+
+  it('fix #8 queries /rest/api/3/search/approximate-count when /search/jql omits total and sets isLast: false', async () => {
+    let approxCalled = false;
+    const userSpy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/search/jql')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ issues: [{ key: 'FIN-1' }], isLast: false }),
+          };
+        }
+        if (u.includes('/search/approximate-count')) {
+          approxCalled = true;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ count: 42 }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => basePolicyPage() };
+      },
+    } as never);
+
+    try {
+      const bylineRes = (await indexMod.handler(
+        {
+          call: { functionKey: 'inspectPolicyPage', payload: {} },
+          context: { extension: { content: { id: '4096001' } } },
+        } as never,
+        {} as never,
+      )) as { totalLinkedCount?: number };
+      expect(approxCalled).toBe(true);
+      expect(bylineRes.totalLinkedCount).toBe(42);
+    } finally {
+      userSpy.mockRestore();
+    }
+  });
+
+  it('fix #9 treats an empty value cell in a Field | Value table as missing (actual: null) instead of ""', async () => {
+    const issue: JiraIssue = {
+      key: 'FIN-109',
+      fields: {
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([
+          table(
+            ['Field', 'Value'],
+            [
+              ['amount_usd', ''],
+              ['payment_type', 'interest'],
+            ],
+          ),
+        ]),
+        comment: {
+          comments: [
+            {
+              author: { accountId: 'app-1', displayName: 'Bob Chen' },
+              created: '2026-12-05T10:00:00.000Z',
+              body: doc([p('Approved')]),
+            },
+          ],
+        },
+      },
+    };
+    const assembled = assemble(issue, [basePolicyPage()]);
+    expect('request' in assembled).toBe(true);
+    if ('request' in assembled) {
+      expect('amount_usd' in assembled.request.payload).toBe(false);
+      const report = await verify(assembled.request, assembled.policy);
+      expect(report.verdict).toBe('blocked');
+      const amtWitness = report.policyDiffProof.witnesses.find((w) => w.field === 'amount_usd');
+      expect(amtWitness?.actual).toBeNull();
+    }
+  });
+
+  it('fix #11 avoids false receiptTampered when commentsTruncated hides the stamp and detects payloadDigest edits', async () => {
+    let savedReceipt: Record<string, unknown> | null = null;
+    let stampText = '';
+
+    const makeIssuePayload = (opts: { totalComments: number; comments: unknown[] }) => ({
+      key: 'FIN-111',
+      fields: {
+        summary: 'Wire release',
+        reporter: { accountId: 'req-1', displayName: 'Dana' },
+        labels: ['sec:treasury-confidential'],
+        description: doc([
+          p('amount_usd: $12,000,000'),
+          p('payment_type: interest'),
+          p('https://site.test/wiki/spaces/TREAS/pages/4096001/SOP'),
+        ]),
+        comment: {
+          total: opts.totalComments,
+          comments: opts.comments,
+        },
+      },
+    });
+
+    const baseComment = {
+      id: 'c-1',
+      author: { accountId: 'app-1', displayName: 'Bob' },
+      created: '2026-12-05T10:00:00.000Z',
+      body: doc([p('Approved')]),
+    };
+    let currentIssuePayload = makeIssuePayload({ totalComments: 1, comments: [baseComment] });
+
+    const appSpy = vi.spyOn(api, 'asApp').mockReturnValue({
+      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('signetgate_receipt') && opts?.method === 'PUT') {
+          savedReceipt = JSON.parse(opts.body ?? '{}') as Record<string, unknown>;
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        if (u.includes('signetgate_receipt')) {
+          return savedReceipt
+            ? { ok: true, status: 200, json: async () => ({ value: savedReceipt }) }
+            : { ok: false, status: 404, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => currentIssuePayload };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => basePolicyPage() };
+      },
+    } as never);
+
+    const userSpy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/comment') && opts?.method === 'POST') {
+          const parsed = JSON.parse(opts.body ?? '{}') as { body: AdfNode };
+          const walk = (n: AdfNode): string =>
+            (n.text ?? '') + (n.content ?? []).map(walk).join('\n');
+          stampText = walk(parsed.body);
+          return { ok: true, status: 201, json: async () => ({ id: 'c-stamp-old' }) };
+        }
+        if (u.includes('/comment?')) {
+          return { ok: true, status: 200, json: async () => ({ comments: currentIssuePayload.fields.comment.comments }) };
+        }
+        if (u.includes('/remotelink')) return { ok: true, status: 200, json: async () => [] };
+        return { ok: true, status: 200, json: async () => currentIssuePayload };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => basePolicyPage() };
+      },
+    } as never);
+
+    try {
+      const posted = await postAuditComment('FIN-111');
+      expect(posted.ok).toBe(true);
+      expect(savedReceipt).not.toBeNull();
+      const origPayloadDigest = String(savedReceipt!.payloadDigest).slice(0, 12);
+
+      // Stamp comment missing while total > 200 (commentsTruncated) -> NOT falsely flagged tampered
+      currentIssuePayload = makeIssuePayload({ totalComments: 250, comments: [baseComment] });
+      const truncatedVerify = await verifyLiveOrRecorded('FIN-111', true);
+      expect(truncatedVerify.commentsTruncated).toBe(true);
+      expect(truncatedVerify.receiptTampered).toBe(false);
+
+      // Stamp comment present with header + receiptHash intact, but payloadDigest altered -> tampered!
+      const alteredText = stampText.replace(origPayloadDigest, 'deadbeef0000');
+      expect(alteredText).not.toBe(stampText);
+      currentIssuePayload = makeIssuePayload({
+        totalComments: 2,
+        comments: [
+          baseComment,
+          {
+            id: 'c-stamp-old',
+            author: { accountId: 'app-1', displayName: 'Bob' },
+            created: '2026-12-05T10:02:00.000Z',
+            body: doc([p(alteredText)]),
+          },
+        ],
+      });
+      const tamperedDigestVerify = await verifyLiveOrRecorded('FIN-111', true);
+      expect(tamperedDigestVerify.receiptTampered).toBe(true);
+    } finally {
+      appSpy.mockRestore();
+      userSpy.mockRestore();
+    }
+  });
+});

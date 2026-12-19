@@ -1328,6 +1328,10 @@ a.sg-anchor:focus-visible,
   box-shadow: 0 10px 28px rgba(9, 30, 66, 0.16);
 }
 
+.sg-shell.has-tour-open {
+  padding-bottom: 220px;
+}
+
 .sg-tour-top {
   display: flex;
   align-items: center;
