@@ -169,4 +169,23 @@ describe('Forge resolver and Rovo action handlers', () => {
     expect(badStamp.summary).toContain('missing Jira issue key');
     expect(mockedHydrate).not.toHaveBeenCalled();
   });
+
+  it('contextStatusHandler clears its 4.5s timer on completion and returns Unavailable on timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no policy', labels: [] });
+      const fastRes = await contextStatusHandler({ extension: { issue: { key: 'PROJ-1' } } });
+      expect(fastRes.status.value.label).toBe('Setup');
+      expect(vi.getTimerCount()).toBe(0);
+
+      mockedHydrate.mockImplementationOnce(() => new Promise(() => undefined));
+      const pending = contextStatusHandler({ extension: { issue: { key: 'PROJ-2' } } });
+      await vi.advanceTimersByTimeAsync(4500);
+      const timedOut = await pending;
+      expect(timedOut.status.value.label).toBe('Unavailable');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

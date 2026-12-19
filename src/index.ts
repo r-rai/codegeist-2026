@@ -2,14 +2,14 @@ import { makeResolver } from '@forge/resolver';
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
-import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
+import { hydrate, hydratePolicyPage } from './adapter/hydrate';
 import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
 import { descriptionWithSampleFields, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
-import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
+import { recordPolicyLink } from './store';
 import {
   ISSUE_KEY_RE,
   PAGE_ID_RE,
-  mapWithConcurrency,
+  auditPolicyBlastRadius,
   postAuditComment,
   verifyLiveOrRecorded,
   withDeadline,
@@ -50,10 +50,7 @@ export async function contextStatusHandler(payload: unknown) {
     return { status: { type: 'lozenge', value: { label: 'Check', type: 'default' } } };
   }
   try {
-    const h = await Promise.race([
-      hydrate(issueKey),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4500)),
-    ]);
+    const h = await withDeadline(4500, 'context status', () => hydrate(issueKey));
     if (!('request' in h)) {
       return { status: { type: 'lozenge', value: { label: 'Setup', type: 'default' } } };
     }
@@ -243,34 +240,22 @@ export const handler = makeResolver({
     const pageId = contextPageId(req);
     if (!pageId) throw new Error('No Confluence pageId in context');
 
-    const client = api.asUser();
-    return withDeadline(12_000, 'policy inspection', async () => {
-      const inspection = await hydratePolicyPage(pageId, client);
-      if (!inspection.hasPolicyTable) {
-        return { inspection, affectedIssues: [] };
-      }
+    const { inspection, liveReports } = await auditPolicyBlastRadius(pageId, api.asUser(), 'policy inspection');
+    const affectedIssues = liveReports.map((r) => ({
+      key: r.report.key,
+      title: r.scenario.title,
+      verdict: r.report.verdict,
+      witnesses: r.report.policyDiffProof.witnesses.map((w) => ({
+        clauseId: w.clauseId,
+        field: w.field,
+        op: w.op,
+        expected: w.expected,
+        actual: w.actual,
+      })),
+      eligibleGroups: r.report.difcProof.eligibleGroups,
+    }));
 
-      const keys = await findLinkedIssuesForPolicy(pageId, client, 8);
-      const verifications = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
-      const affectedIssues = verifications
-        // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
-        .filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId)
-        .map((r) => ({
-          key: r.report.key,
-          title: r.scenario.title,
-          verdict: r.report.verdict,
-          witnesses: r.report.policyDiffProof.witnesses.map((w) => ({
-            clauseId: w.clauseId,
-            field: w.field,
-            op: w.op,
-            expected: w.expected,
-            actual: w.actual,
-          })),
-          eligibleGroups: r.report.difcProof.eligibleGroups,
-        }));
-
-      return { inspection, affectedIssues };
-    });
+    return { inspection, affectedIssues };
   },
 
   /** Confluence byline 1-click bootstrap: append SignetGate Clause/Capability tables to an empty page. */

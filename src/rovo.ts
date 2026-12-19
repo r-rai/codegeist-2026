@@ -2,13 +2,26 @@
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
-import { hydratePolicyPage } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
 import { formatActionSummary, formatGroupDisplay } from './summary';
-import { findLinkedIssuesForPolicy } from './store';
-import { ISSUE_KEY_RE, mapWithConcurrency, postAuditComment, verifyLiveOrRecorded, withDeadline } from './service';
+import {
+  CONSENT_PROMPT,
+  ISSUE_KEY_RE,
+  auditPolicyBlastRadius,
+  mapWithConcurrency,
+  postAuditComment,
+  verifyLiveOrRecorded,
+  withDeadline,
+} from './service';
 
 const ORDERING_OPS = new Set(['<', '<=', '>', '>=']);
+
+function formatActionError(e: unknown, prefix: string): string {
+  if (e instanceof NeedsAuthenticationError) {
+    return `${CONSENT_PROMPT}.`;
+  }
+  return `${prefix}: ${e instanceof Error ? e.message : String(e)}`;
+}
 
 function cleanKey(raw: string | undefined): string | undefined {
   const k = raw?.trim().toUpperCase();
@@ -183,13 +196,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         return { summary: lines.join('\n'), projectKey, issues: rows };
       });
     } catch (e) {
-      if (e instanceof NeedsAuthenticationError) {
-        return {
-          summary:
-            'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt.',
-        };
-      }
-      return { summary: `Project triage failed: ${e instanceof Error ? e.message : String(e)}` };
+      return { summary: formatActionError(e, 'Project triage failed') };
     }
   }
 
@@ -210,64 +217,52 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   }
 
   try {
-    return await withDeadline(12_000, 'policy audit', async () => {
-      const inspection = await hydratePolicyPage(pageId, client);
-      if (!inspection.hasPolicyTable) {
-        return {
-          summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
-          inspection,
-        };
-      }
-
-      const dependentKeys = await findLinkedIssuesForPolicy(pageId, client, 8);
-      const reports = await mapWithConcurrency(dependentKeys, 4, (k) => verifyLiveOrRecorded(k, true));
-      const liveReports = reports.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
-
-      const lines = [
-        `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,
-        inspection.earlyCutoff
-          ? `Semantic diff vs v${inspection.previousVersion}: prose edit only (existing approvals stay valid)`
-          : inspection.semanticChanged
-            ? `Semantic diff vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
-            : 'Initial analyzed policy revision',
-      ];
-      if (inspection.shadowedClauseIds.length > 0) {
-        lines.push(`Shadowed rules (superseded by tighter rule): ${inspection.shadowedClauseIds.join(', ')}`);
-      }
-      if (inspection.orphanedEscalations.length > 0) {
-        lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
-      }
-      if (inspection.retiredClauseIds.length > 0) {
-        lines.push(`Retired rules vs v${inspection.previousVersion}: ${inspection.retiredClauseIds.join(', ')}`);
-      }
-      if (liveReports.length === 0) {
-        lines.push('Linked Jira issues: none found yet in KVS/JQL.');
-      } else {
-        lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
-        for (const r of liveReports) {
-          const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
-          lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
-        }
-      }
-
+    const { inspection, liveReports } = await auditPolicyBlastRadius(pageId, client, 'policy audit');
+    if (!inspection.hasPolicyTable) {
       return {
-        summary: lines.join('\n'),
+        summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
         inspection,
-        affectedIssues: liveReports.map((r) => ({
-          key: r.report.key,
-          verdict: r.report.verdict,
-          witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
-        })),
-      };
-    });
-  } catch (e) {
-    if (e instanceof NeedsAuthenticationError) {
-      return {
-        summary:
-          'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt.',
       };
     }
-    return { summary: `Policy audit failed: ${e instanceof Error ? e.message : String(e)}` };
+
+    const lines = [
+      `Policy Audit: "${inspection.title}" (v${inspection.version}) · SHA-256 ${inspection.currentDigest.slice(0, 12)}`,
+      inspection.earlyCutoff
+        ? `Semantic diff vs v${inspection.previousVersion}: prose edit only (existing approvals stay valid)`
+        : inspection.semanticChanged
+          ? `Semantic diff vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
+          : 'Initial analyzed policy revision',
+    ];
+    if (inspection.shadowedClauseIds.length > 0) {
+      lines.push(`Shadowed rules (superseded by tighter rule): ${inspection.shadowedClauseIds.join(', ')}`);
+    }
+    if (inspection.orphanedEscalations.length > 0) {
+      lines.push(`Orphaned escalation tags (missing Capability holders): ${inspection.orphanedEscalations.join(', ')}`);
+    }
+    if (inspection.retiredClauseIds.length > 0) {
+      lines.push(`Retired rules vs v${inspection.previousVersion}: ${inspection.retiredClauseIds.join(', ')}`);
+    }
+    if (liveReports.length === 0) {
+      lines.push('Linked Jira issues: none found yet in KVS/JQL.');
+    } else {
+      lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
+      for (const r of liveReports) {
+        const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
+        lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
+      }
+    }
+
+    return {
+      summary: lines.join('\n'),
+      inspection,
+      affectedIssues: liveReports.map((r) => ({
+        key: r.report.key,
+        verdict: r.report.verdict,
+        witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
+      })),
+    };
+  } catch (e) {
+    return { summary: formatActionError(e, 'Policy audit failed') };
   }
 }
 
@@ -290,13 +285,6 @@ export async function postAuditStampAction(payload: { issueKey?: string; note?: 
       summary: `Posted SignetGate Audit Stamp (${String(res.verdict).toUpperCase()}) on ${issueKey} (comment ${res.commentId ?? 'created'}).`,
     };
   } catch (e) {
-    if (e instanceof NeedsAuthenticationError) {
-      return {
-        ok: false,
-        summary:
-          'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt.',
-      };
-    }
-    return { ok: false, summary: `Failed to post audit stamp: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, summary: formatActionError(e, 'Failed to post audit stamp') };
   }
 }
