@@ -105,6 +105,9 @@ export async function simulateWhatIfAction(payload: {
   );
 
   const lines = [
+    ...(result.report.fallbackUsed
+      ? [`Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? 'no live issue requested'})`]
+      : []),
     `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}):`,
     `Current: ${targetField}=${String(request.payload[targetField] ?? 'missing')} -> ${result.report.verdict.toUpperCase()}`,
     `Simulated: ${targetField}=${parsedProposed.toLocaleString('en-US')} -> ${simReport.verdict.toUpperCase()}`,
