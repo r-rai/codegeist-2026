@@ -2,7 +2,8 @@
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { computePayloadDigest, verify } from './engine/index';
 import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport } from './engine/contracts';
-import { hydrate, type Requester } from './adapter/hydrate';
+import { hydrate, type PolicyCache, type Requester } from './adapter/hydrate';
+import { mapWithConcurrency } from './concurrency';
 import { formatAuditStampAdf } from './summary';
 import { clearPolicyLink, loadAuditReceipt, recordPolicyLink, saveAuditReceipt } from './store';
 import rawSeed from '../seed/demo-data.json';
@@ -13,22 +14,7 @@ const DEFAULT_SEED_ID = 'FIN-408';
 export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 export const PAGE_ID_RE = /^\d+$/;
 
-export async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  });
-  await Promise.all(workers);
-  return out;
-}
+export { mapWithConcurrency };
 
 export async function withDeadline<T>(ms: number, label: string, work: () => Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -96,13 +82,14 @@ async function sha256Hex(text: string): Promise<string> {
 export async function verifyLiveOrRecorded(
   requestedKey: string | undefined,
   consentFallback = false,
+  policyCache?: PolicyCache,
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
   if (!requestedKey) {
     h = { fallbackReason: 'no issue key in context' };
   } else {
     try {
-      h = await hydrate(requestedKey);
+      h = policyCache ? await hydrate(requestedKey, undefined, policyCache) : await hydrate(requestedKey);
     } catch (e) {
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
       h = {

@@ -7,7 +7,7 @@ vi.mock('../../src/adapter/hydrate', () => ({
   HYDRATE_DEADLINE_MS: 10_000,
 }));
 
-import { hydrate } from '../../src/adapter/hydrate';
+import { hydrate, hydratePolicyPage } from '../../src/adapter/hydrate';
 import { assemble, type AdfNode, type ConfluencePage } from '../../src/adapter/parse';
 import { verify } from '../../src/engine/index';
 import {
@@ -20,6 +20,7 @@ import {
 } from '../../src/index';
 
 const mockedHydrate = vi.mocked(hydrate);
+const mockedHydratePolicyPage = vi.mocked(hydratePolicyPage);
 
 function invokePanel(issueKey?: string, payloadIssueKey?: string) {
   return handler(
@@ -33,6 +34,7 @@ function invokePanel(issueKey?: string, payloadIssueKey?: string) {
 
 beforeEach(() => {
   mockedHydrate.mockReset();
+  mockedHydratePolicyPage.mockReset();
 });
 
 describe('Forge resolver and Rovo action handlers', () => {
@@ -443,6 +445,75 @@ describe('Forge resolver and Rovo action handlers', () => {
       const hrReport = await verify(hrAssembled.request, hrAssembled.policy);
       expect(hrReport.verdict).toBe('verified');
       expect(hrReport.stalenessProof.earlyCutoff).toBe(true);
+    }
+  });
+
+  it('passes one fresh request-scoped PolicyCache per batch in inspectPolicyPage and auditPolicyImpactAction (Case A & Case B)', async () => {
+    const spy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ issues: [{ key: 'FIN-1' }, { key: 'FIN-2' }, { key: 'FIN-3' }], total: 3 }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValue({ fallbackReason: 'stub batch', labels: [] });
+    mockedHydratePolicyPage.mockResolvedValue({
+      pageId: '77',
+      title: 'Policy',
+      spaceKey: 'SGP',
+      version: 2,
+      currentDigest: 'abc123def456',
+      earlyCutoff: false,
+      semanticChanged: false,
+      clauses: [],
+      shadowedClauseIds: [],
+      orphanedEscalations: [],
+      retiredClauseIds: [],
+      capabilityGrants: {},
+      hasPolicyTable: true,
+    });
+
+    try {
+      // 1. inspectPolicyPage shares one Map between hydratePolicyPage and all batch hydrate() calls
+      await handler(
+        {
+          call: { functionKey: 'inspectPolicyPage', payload: {} },
+          context: { extension: { content: { id: '77' } } },
+        } as never,
+        {} as never,
+      );
+      const inspectCache = mockedHydratePolicyPage.mock.calls[0]?.[2];
+      expect(inspectCache).toBeInstanceOf(Map);
+      expect(mockedHydrate).toHaveBeenCalledTimes(3);
+      for (const call of mockedHydrate.mock.calls) {
+        expect(call[2]).toBe(inspectCache);
+      }
+
+      // 2. auditPolicyImpactAction Case A (project triage) uses a fresh Map shared across the batch
+      mockedHydrate.mockClear();
+      await auditPolicyImpactAction({ target: 'FIN' });
+      const caseACache = mockedHydrate.mock.calls[0]?.[2];
+      expect(caseACache).toBeInstanceOf(Map);
+      expect(caseACache).not.toBe(inspectCache);
+      expect(mockedHydrate).toHaveBeenCalledTimes(3);
+      for (const call of mockedHydrate.mock.calls) {
+        expect(call[2]).toBe(caseACache);
+      }
+
+      // 3. auditPolicyImpactAction Case B (Confluence policy audit) uses a fresh Map shared between hydratePolicyPage and batch hydrate()
+      mockedHydrate.mockClear();
+      mockedHydratePolicyPage.mockClear();
+      await auditPolicyImpactAction({ target: '77' });
+      const caseBCache = mockedHydratePolicyPage.mock.calls[0]?.[2];
+      expect(caseBCache).toBeInstanceOf(Map);
+      expect(caseBCache).not.toBe(inspectCache);
+      expect(caseBCache).not.toBe(caseACache);
+      expect(mockedHydrate).toHaveBeenCalledTimes(3);
+      for (const call of mockedHydrate.mock.calls) {
+        expect(call[2]).toBe(caseBCache);
+      }
+    } finally {
+      spy.mockRestore();
     }
   });
 });

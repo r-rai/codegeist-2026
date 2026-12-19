@@ -2,7 +2,7 @@ import { makeResolver } from '@forge/resolver';
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
-import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
+import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS, type PolicyCache } from './adapter/hydrate';
 import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
 import {
   buildSamplePolicyTablesAdf,
@@ -358,13 +358,14 @@ export const handler = makeResolver({
 
     const client = api.asUser();
     return withDeadline(12_000, 'policy inspection', async () => {
-      const inspection = await hydratePolicyPage(pageId, client);
+      const policyCache: PolicyCache = new Map();
+      const inspection = await hydratePolicyPage(pageId, client, policyCache);
       if (!inspection.hasPolicyTable) {
         return { inspection, affectedIssues: [] };
       }
 
       const { keys, total: totalLinkedCount } = await searchLinkedIssuesForPolicy(pageId, client, 8);
-      const verifications = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
+      const verifications = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true, policyCache));
       const affectedIssues = verifications
         // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
         .filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId)
