@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NeedsAuthenticationError } from '@forge/api';
+import api, { NeedsAuthenticationError } from '@forge/api';
 
 vi.mock('../../src/adapter/hydrate', () => ({
   hydrate: vi.fn(),
@@ -8,6 +8,8 @@ vi.mock('../../src/adapter/hydrate', () => ({
 }));
 
 import { hydrate } from '../../src/adapter/hydrate';
+import { assemble, type AdfNode, type ConfluencePage } from '../../src/adapter/parse';
+import { verify } from '../../src/engine/index';
 import {
   auditPolicyImpactAction,
   contextStatusHandler,
@@ -95,6 +97,9 @@ describe('Forge resolver and Rovo action handlers', () => {
     expect(res.field).toBe('amount_usd');
     expect(res.simulatedValue).toBe(7_800_000);
     expect(res.simulatedVerdict).toBe('verified');
+    expect(res.summary.split('\n')[0]).toMatch(/^Recorded Run of FIN-408 \(live data unavailable/);
+    expect(res.summary).toContain('Current: amount_usd=$894,000,000');
+    expect(res.summary).toContain('Simulated: amount_usd=$7,800,000');
   });
 
   it('postAuditStampAction refuses to post when on Recorded Run fallback', async () => {
@@ -186,6 +191,277 @@ describe('Forge resolver and Rovo action handlers', () => {
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('project triage never attributes a Recorded Run seed verdict to an unlinked live issue', async () => {
+    const spy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async () => ({ ok: true, status: 200, json: async () => ({ issues: [{ key: 'FIN-4' }] }) }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no Confluence policy page linked from FIN-4', labels: [] });
+    try {
+      const res = (await auditPolicyImpactAction({ target: 'FIN' })) as {
+        summary: string;
+        issues: { key: string; verdict: string; witnesses: string[]; approvers: string[]; source: string }[];
+      };
+      expect(res.issues).toEqual([
+        expect.objectContaining({ key: 'FIN-4', verdict: 'unlinked', witnesses: [], approvers: [], source: 'recorded-run' }),
+      ]);
+      expect(res.summary).toContain('FIN-4: UNLINKED');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('createAndLinkSamplePolicy prefers the space matching the Jira project key and falls back cleanly', async () => {
+    const invokeCreate = (issueKey: string) =>
+      handler(
+        {
+          call: { functionKey: 'createAndLinkSamplePolicy', payload: {} },
+          context: { extension: { issue: { key: issueKey } } },
+        } as never,
+        {} as never,
+      ) as Promise<{ createdSpaceName?: string; createdSpaceKey?: string }>;
+
+    // Case 1: FIN space exists alongside earlier EO space -> FIN wins.
+    const createdSpaceIds1: string[] = [];
+    const spy1 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+          const body = JSON.parse(opts.body ?? '{}') as { spaceId: string; title: string };
+          createdSpaceIds1.push(body.spaceId);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: '501',
+              title: body.title,
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/FIN/pages/501/Sample' },
+            }),
+          };
+        }
+        if (u.includes('keys=FIN')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [{ id: '2', key: 'FIN', name: 'Finance Policies' }] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              { id: '1', key: 'EO', name: 'Employee Onboarding' },
+              { id: '2', key: 'FIN', name: 'Finance Policies' },
+            ],
+          }),
+        };
+      },
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify after create', labels: [] });
+    try {
+      const res = await invokeCreate('FIN-42');
+      expect(createdSpaceIds1).toEqual(['2']);
+      expect(res.createdSpaceKey).toBe('FIN');
+      expect(res.createdSpaceName).toBe('Finance Policies');
+    } finally {
+      spy1.mockRestore();
+    }
+
+    // Case 2: matching space returns 403 on POST -> falls back to EO.
+    const createdSpaceIds2: string[] = [];
+    const spy2 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+          const body = JSON.parse(opts.body ?? '{}') as { spaceId: string; title: string };
+          createdSpaceIds2.push(body.spaceId);
+          if (body.spaceId === '2') {
+            return { ok: false, status: 403, json: async () => ({}) };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: '502',
+              title: body.title,
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/EO/pages/502/Sample' },
+            }),
+          };
+        }
+        if (u.includes('keys=FIN')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [{ id: '2', key: 'FIN', name: 'Finance Policies' }] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{ id: '1', key: 'EO', name: 'Employee Onboarding' }],
+          }),
+        };
+      },
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify after fallback', labels: [] });
+    try {
+      const res = await invokeCreate('FIN-43');
+      expect(createdSpaceIds2).toEqual(['2', '1']);
+      expect(res.createdSpaceKey).toBe('EO');
+      expect(res.createdSpaceName).toBe('Employee Onboarding');
+    } finally {
+      spy2.mockRestore();
+    }
+  });
+
+  it('createAndLinkSamplePolicy seeds 2-version Support retired-rule trap and 1-version HR typo-safe presets end-to-end', async () => {
+    const runPreset = async (preset: 'support' | 'hr', issueKey: string) => {
+      const confVersions: ConfluencePage[] = [];
+      let jiraDesc: AdfNode | null = null;
+      const spy = vi.spyOn(api, 'asUser').mockReturnValue({
+        requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+          const u = String((r as { value?: string }).value ?? r);
+          if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+            const body = JSON.parse(opts.body ?? '{}') as { title: string; body: { value: string } };
+            confVersions.push({
+              id: '610',
+              title: body.title,
+              version: { number: 1, createdAt: '2026-12-19T10:00:00.000Z' },
+              body: { atlas_doc_format: { value: body.body.value } },
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/OPS/pages/610/Sample' },
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                id: '610',
+                title: body.title,
+                _links: { base: 'https://site.test/wiki', webui: '/spaces/OPS/pages/610/Sample' },
+              }),
+            };
+          }
+          if (opts?.method === 'PUT' && u.includes('/wiki/api/v2/pages/610')) {
+            const body = JSON.parse(opts.body ?? '{}') as { title: string; version: { number: number }; body: { value: string } };
+            confVersions.push({
+              id: '610',
+              title: body.title,
+              version: { number: body.version.number, createdAt: '2026-12-19T10:00:02.000Z' },
+              body: { atlas_doc_format: { value: body.body.value } },
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/OPS/pages/610/Sample' },
+            });
+            return { ok: true, status: 200, json: async () => ({ id: '610' }) };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [{ id: '9', key: 'OPS', name: 'Operations' }] }),
+          };
+        },
+        requestJira: async (_r: unknown, opts?: { method?: string; body?: string }) => {
+          if (opts?.method === 'PUT') {
+            const parsed = JSON.parse(opts.body ?? '{}') as { fields?: { description?: AdfNode } };
+            jiraDesc = parsed.fields?.description ?? null;
+          }
+          return { ok: true, status: 200, json: async () => ({ fields: { description: null } }) };
+        },
+      } as never);
+      mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify', labels: [] });
+      try {
+        const res = (await handler(
+          {
+            call: { functionKey: 'createAndLinkSamplePolicy', payload: { preset } },
+            context: { extension: { issue: { key: issueKey } } },
+          } as never,
+          {} as never,
+        )) as { createdPreset?: string };
+        return { res, confVersions, jiraDesc };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    // 1. Support preset creates v1 (B-2.1-r3) + v2 (retired B-2.1-r3) and trips Honeychecker upon approval
+    const sup = await runPreset('support', 'SUP-1');
+    expect(sup.res.createdPreset).toBe('support');
+    expect(sup.confVersions).toHaveLength(2);
+    const supAssembled = assemble(
+      {
+        key: 'SUP-1',
+        fields: {
+          summary: 'Support refund check',
+          description: sup.jiraDesc,
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'judge-1', displayName: 'Alex Rivera' },
+                created: '2026-12-19T10:01:00.000Z',
+                body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+              },
+            ],
+          },
+        },
+      },
+      sup.confVersions,
+    );
+    expect('request' in supAssembled).toBe(true);
+    if ('request' in supAssembled) {
+      const supReport = await verify(supAssembled.request, supAssembled.policy);
+      expect(supReport.verdict).toBe('blocked');
+      expect(supReport.honeyReport.tripped).toBe(true);
+      expect(supReport.honeyReport.retiredClauseIds).toEqual(['B-2.1-r3']);
+    }
+
+    // 2. HR preset creates v1 PTO policy that verifies for a solo judge without @mentions, and stays verified on typo edit v2
+    const hr = await runPreset('hr', 'HR-1');
+    expect(hr.res.createdPreset).toBe('hr');
+    expect(hr.confVersions).toHaveLength(1);
+    const typoFixedV2: ConfluencePage = {
+      ...hr.confVersions[0],
+      version: { number: 2, createdAt: '2026-12-19T10:05:00.000Z' },
+      body: {
+        atlas_doc_format: {
+          value: String(hr.confVersions[0].body?.atlas_doc_format?.value ?? '').replace('calender', 'calendar'),
+        },
+      },
+    };
+    const hrAssembled = assemble(
+      {
+        key: 'HR-1',
+        fields: {
+          summary: 'PTO carryover check',
+          description: hr.jiraDesc,
+          comment: {
+            comments: [
+              {
+                author: { accountId: 'judge-1', displayName: 'Alex Rivera' },
+                created: '2026-12-19T10:01:00.000Z',
+                body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+              },
+            ],
+          },
+        },
+      },
+      [hr.confVersions[0], typoFixedV2],
+    );
+    expect('request' in hrAssembled).toBe(true);
+    if ('request' in hrAssembled) {
+      const hrReport = await verify(hrAssembled.request, hrAssembled.policy);
+      expect(hrReport.verdict).toBe('verified');
+      expect(hrReport.stalenessProof.earlyCutoff).toBe(true);
     }
   });
 });

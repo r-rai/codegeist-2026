@@ -1,4 +1,4 @@
-// src/engine/contracts.ts — FROZEN at CP0 (docs/SPEC.md §4)
+// src/engine/contracts.ts — CP0 frozen core + CP3 governance additive extensions (docs/SPEC.md §4)
 export type Verdict = 'verified' | 'blocked' | 'stale' | 'unverified';
 export type ClauseOp = '<=' | '<' | '>=' | '>' | '==' | '!=';
 export type Scalar = number | string;
@@ -12,7 +12,13 @@ export interface PolicyClause {
   text: string;          // prose; excluded from the Adapton digest
   escalation?: string;   // tag; a violation is endorsed only if an approver holds `D+:<tag>`
 }
-export interface PolicyVersion { version: number; publishedAt: string; clauses: PolicyClause[] }
+export interface PolicyGovernance { minApprovers?: number; makerChecker?: boolean }
+export interface PolicyVersion {
+  version: number; publishedAt: string; clauses: PolicyClause[];
+  capabilitySnapshot?: Record<string, string[]>;
+  destinationSnapshot?: LabelSet;
+  governance?: PolicyGovernance;
+}
 export interface PolicyDoc {
   pageId: string; title: string; spaceKey: string;
   versions: PolicyVersion[];                 // ascending; last = current
@@ -45,6 +51,7 @@ export interface VerificationReport {
   honeyReport: { tripped: boolean; retiredClauseIds: string[] };
   stalenessProof: { approvedVersion: number; currentVersion: number; approvedDigest: string;
                     currentDigest: string; stale: boolean; earlyCutoff: boolean };
+  quorumProof?: { ok: boolean; required: number; satisfied: number };
   latencyMs: number;
   fallbackUsed: boolean;
   source: 'live-atlassian' | 'recorded-run';   // UI labels: "Live Atlassian" | "Recorded Run"

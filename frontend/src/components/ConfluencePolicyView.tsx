@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PolicyClause, Scalar, Verdict } from '@signet/engine';
 import type { PolicyInspection } from '../../../src/adapter/hydrate';
+import { fmtValue } from '../../../src/summary';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -15,6 +16,7 @@ interface AffectedIssue {
 interface InspectResponse {
   inspection: PolicyInspection;
   affectedIssues: AffectedIssue[];
+  totalLinkedCount?: number;
 }
 
 interface Props {
@@ -66,6 +68,12 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   }
 
   const ins = data?.inspection;
+  const siteOrigin = ins?.pageUrl?.match(/^https:\/\/[^/]+/i)?.[0];
+
+  function openJiraIssue(issueKey: string) {
+    if (!siteOrigin) return;
+    void bridge.router.open(`${siteOrigin}/browse/${encodeURIComponent(issueKey)}`);
+  }
 
   return (
     <div className="sg-shell">
@@ -86,7 +94,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
           {ins?.hasPolicyTable && (
             <span className={`sg-status-badge ${ins.semanticChanged ? 'is-recorded' : 'is-live'}`}>
               {ins.earlyCutoff
-                ? 'Prose edit only'
+                ? `v${ins.previousVersion}→v${ins.version}: prose edit only`
                 : ins.semanticChanged
                   ? `Rules changed in v${ins.version}`
                   : `Policy v${ins.version}`}
@@ -139,7 +147,9 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                 <p className="sg-melange-caption">Live check of Jira issues governed by this policy</p>
               </div>
               <span className="sg-readonly-note">
-                {data?.affectedIssues.length ?? 0} linked
+                {data?.totalLinkedCount && data.totalLinkedCount > data.affectedIssues.length
+                  ? `Showing ${data.affectedIssues.length} of ${data.totalLinkedCount} linked`
+                  : `${data?.affectedIssues.length ?? 0} linked`}
               </span>
             </div>
 
@@ -148,7 +158,20 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                 {data.affectedIssues.map((item) => (
                   <li key={item.key} className={`sg-blast-row is-${item.verdict}`}>
                     <div className="sg-blast-top">
-                      <strong>{item.key}</strong>
+                      {siteOrigin ? (
+                        <a
+                          className="sg-anchor sg-blast-key"
+                          href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            openJiraIssue(item.key);
+                          }}
+                        >
+                          {item.key} ↗
+                        </a>
+                      ) : (
+                        <strong>{item.key}</strong>
+                      )}
                       <span className={`sg-scent-verdict sg-scent-${item.verdict}`}>
                         {VERDICT_LABEL[item.verdict]}
                       </span>
@@ -157,7 +180,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                     {item.witnesses.length > 0 && (
                       <div className="sg-blast-detail">
                         {item.witnesses
-                          .map((w) => `${w.clauseId}: ${w.field} is ${String(w.actual ?? 'missing')} (requires ${w.op} ${String(w.expected)})`)
+                          .map((w) => `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (requires ${w.op} ${fmtValue(w.field, w.expected)})`)
                           .join(' · ')}
                       </div>
                     )}

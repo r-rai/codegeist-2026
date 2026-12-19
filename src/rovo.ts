@@ -3,7 +3,7 @@ import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
 import { normalize, pageIdFromUrl } from './adapter/parse';
-import { formatActionSummary, formatGroupDisplay } from './summary';
+import { fmtValue, formatActionSummary, formatGroupDisplay } from './summary';
 import {
   CONSENT_PROMPT,
   ISSUE_KEY_RE,
@@ -60,6 +60,10 @@ export async function verifyApprovalAction(payload: { issueKey?: string }) {
         policyTitle: result.scenario.policyTitle,
         requestedKey: result.requestedKey,
         fallbackReason: result.fallbackReason,
+        payloadDigest: result.payloadDigest,
+        tamperedApprovers: result.tamperedApprovers,
+        selfApprovalBlocked: result.selfApprovalBlocked,
+        receiptTampered: result.receiptTampered,
       },
       result.report,
     ),
@@ -118,15 +122,18 @@ export async function simulateWhatIfAction(payload: {
   );
 
   const lines = [
+    ...(result.report.fallbackUsed
+      ? [`Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? 'no live issue requested'})`]
+      : []),
     `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}):`,
-    `Current: ${targetField}=${String(request.payload[targetField] ?? 'missing')} -> ${result.report.verdict.toUpperCase()}`,
-    `Simulated: ${targetField}=${parsedProposed.toLocaleString('en-US')} -> ${simReport.verdict.toUpperCase()}`,
+    `Current: ${targetField}=${fmtValue(targetField, request.payload[targetField] ?? null)} -> ${result.report.verdict.toUpperCase()}`,
+    `Simulated: ${targetField}=${fmtValue(targetField, parsedProposed)} -> ${simReport.verdict.toUpperCase()}`,
   ];
   if (simReport.verdict === 'stale') {
     lines.push('Note: The simulated value passes active policy rules, but sign-off predates the policy edit so re-approval is still required.');
   } else if (simReport.policyDiffProof.witnesses.length > 0) {
     lines.push(
-      `Remaining violated clauses: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${w.field} ${w.op} ${String(w.expected)})`).join(', ')}`,
+      `Remaining violated clauses: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${w.field} ${w.op} ${fmtValue(w.field, w.expected)})`).join(', ')}`,
     );
   } else if (simReport.honeyReport.tripped) {
     lines.push(`Blocked by retired clause citation: ${simReport.honeyReport.retiredClauseIds.join(', ')}`);
@@ -177,14 +184,26 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
           return { summary: `No Jira issues found in project ${projectKey}.` };
         }
         const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
-        const rows = results.map((r) => ({
-          key: r.requestedKey ?? r.report.key,
-          verdict: r.report.verdict,
-          source: r.report.source,
-          witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
-          approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
-          reason: r.fallbackReason,
-        }));
+        // A fallback row carries the seed scenario's proofs; never attach them to the live key.
+        const rows = results.map((r) =>
+          r.report.fallbackUsed
+            ? {
+                key: r.requestedKey ?? r.report.key,
+                verdict: 'unlinked' as const,
+                source: r.report.source,
+                witnesses: [] as string[],
+                approvers: [] as string[],
+                reason: r.fallbackReason,
+              }
+            : {
+                key: r.requestedKey ?? r.report.key,
+                verdict: r.report.verdict,
+                source: r.report.source,
+                witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
+                approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
+                reason: r.fallbackReason,
+              },
+        );
         const lines = [
           `Project ${projectKey} SignetGate Triage (${rows.length} issues):`,
           ...rows.map((row) =>
@@ -217,7 +236,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   }
 
   try {
-    const { inspection, liveReports } = await auditPolicyBlastRadius(pageId, client, 'policy audit');
+    const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(pageId, client, 'policy audit');
     if (!inspection.hasPolicyTable) {
       return {
         summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
@@ -245,7 +264,8 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     if (liveReports.length === 0) {
       lines.push('Linked Jira issues: none found yet in KVS/JQL.');
     } else {
-      lines.push(`Linked Jira blast radius (${liveReports.length} issues):`);
+      const suffix = totalLinkedCount > liveReports.length ? ` (showing ${liveReports.length} of ${totalLinkedCount})` : '';
+      lines.push(`Linked Jira blast radius (${liveReports.length} issues${suffix}):`);
       for (const r of liveReports) {
         const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
         lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
@@ -255,6 +275,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     return {
       summary: lines.join('\n'),
       inspection,
+      totalLinkedCount,
       affectedIssues: liveReports.map((r) => ({
         key: r.report.key,
         verdict: r.report.verdict,

@@ -1,11 +1,24 @@
-// Forge KVS index of Confluence policy pageId -> Jira issueKeys (non-sensitive keys only, no payload data).
+// Forge KVS index of Confluence policy pageId -> Jira issueKeys plus app-owned tamper-evident audit receipts.
 import { kvs } from '@forge/kvs';
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import type { Requester } from './adapter/hydrate';
 
 const MAX_DEPENDENTS = 20;
 const PROPERTY_KEY = 'signetgate';
+const RECEIPT_PROPERTY_KEY = 'signetgate_receipt';
 const keyFor = (pageId: string) => `policy-dependents:${pageId}`;
+
+export interface AuditReceipt {
+  issueKey: string;
+  commentId: string;
+  verdict: string;
+  policyPageId: string;
+  policyVersion: number;
+  policyDigest: string;
+  payloadDigest: string;
+  receiptHash: string;
+  stampedAt: string;
+}
 
 export async function recordPolicyLink(pageId: string, issueKey: string): Promise<void> {
   if (!pageId || !issueKey) return;
@@ -30,6 +43,22 @@ export async function recordPolicyLink(pageId: string, issueKey: string): Promis
   }
 }
 
+/** Remove stale `signetgate` issue property when a ticket no longer links a Confluence policy page. */
+export async function clearPolicyLink(issueKey: string): Promise<void> {
+  if (!issueKey) return;
+  try {
+    const marker = `issue-policy:${issueKey}`;
+    const prevPageId = await kvs.get(marker);
+    if (!prevPageId) return;
+    await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
+      method: 'DELETE',
+    });
+    await kvs.delete(marker);
+  } catch {
+    // Non-fatal: best-effort cleanup.
+  }
+}
+
 export async function getDependentIssues(pageId: string): Promise<string[]> {
   if (!pageId) return [];
   try {
@@ -40,31 +69,71 @@ export async function getDependentIssues(pageId: string): Promise<string[]> {
   }
 }
 
-/** Combine KVS tracked keys with a JQL search on the indexed `signetgate.pageId` issue property. */
-export async function findLinkedIssuesForPolicy(
+/** Combine KVS tracked keys with a JQL search ordered open-first, returning the total matching count. */
+export async function searchLinkedIssuesForPolicy(
   pageId: string,
   client: Requester,
   limit = 8,
-): Promise<string[]> {
-  if (!/^\d+$/.test(pageId)) return []; // pageId goes into JQL below
+): Promise<{ keys: string[]; total: number }> {
+  if (!/^\d+$/.test(pageId)) return { keys: [], total: 0 }; // pageId goes into JQL below
   const fromKvs = await getDependentIssues(pageId);
   let fromJql: string[] = [];
+  let jqlTotal = 0;
   try {
     const res = await client.requestJira(route`/rest/api/3/search/jql`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        jql: `issue.property[${PROPERTY_KEY}].pageId = "${pageId}" ORDER BY updated DESC`,
+        jql: `issue.property[${PROPERTY_KEY}].pageId = "${pageId}" ORDER BY statusCategory ASC, updated DESC`,
         maxResults: limit,
         fields: ['key'],
       }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { issues?: { key?: string }[] };
+      const data = (await res.json()) as { issues?: { key?: string }[]; total?: number };
       fromJql = (data.issues ?? []).map((i) => i.key).filter((k): k is string => Boolean(k));
+      jqlTotal = typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : fromJql.length;
     }
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
   }
-  return [...new Set([...fromKvs, ...fromJql])].slice(0, limit);
+  const merged = [...new Set([...fromKvs, ...fromJql])];
+  return {
+    keys: merged.slice(0, limit),
+    total: Math.max(merged.length, jqlTotal),
+  };
+}
+
+export async function findLinkedIssuesForPolicy(
+  pageId: string,
+  client: Requester,
+  limit = 8,
+): Promise<string[]> {
+  return (await searchLinkedIssuesForPolicy(pageId, client, limit)).keys;
+}
+
+/** Persist an app-owned read-only copy of the latest Audit Stamp for tamper detection. */
+export async function saveAuditReceipt(issueKey: string, receipt: AuditReceipt): Promise<void> {
+  if (!issueKey) return;
+  try {
+    await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`, {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(receipt),
+    });
+  } catch {
+    // Non-fatal: best-effort receipt mirror.
+  }
+}
+
+export async function loadAuditReceipt(issueKey: string): Promise<AuditReceipt | null> {
+  if (!issueKey) return null;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { value?: AuditReceipt };
+    return data?.value?.commentId && data.value.receiptHash ? data.value : null;
+  } catch {
+    return null;
+  }
 }

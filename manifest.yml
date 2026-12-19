@@ -25,7 +25,12 @@ modules:
         function: resolver
       viewportSize: large
       title: SignetGate
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
+  jira:workflowValidator:
+    - key: signet-release-validator
+      name: SignetGate Policy Gate Validator
+      description: Blocks Jira workflow transitions unless SignetGate verifies live Confluence policy compliance, maker-checker approval, and unchanged payload integrity.
+      function: workflow-validator-fn
   jira:issueContext:
     - key: signet-context
       resource: main
@@ -33,7 +38,7 @@ modules:
         function: resolver
       title: SignetGate
       label: Policy Gate
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
       dynamicProperties:
         function: context-status-fn
       status:
@@ -48,7 +53,7 @@ modules:
         function: resolver
       title: SignetGate Policy
       tooltip: Inspect policy rules, semantic diff, and affected Jira approvals
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
   rovo:agent:
     - key: signet-auditor
       name: SignetGate Auditor
@@ -160,6 +165,8 @@ modules:
       handler: index.auditPolicyImpactAction
     - key: post-audit-stamp-fn
       handler: index.postAuditStampAction
+    - key: workflow-validator-fn
+      handler: index.workflowValidatorHandler
 resources:
   - key: main
     path: frontend/dist

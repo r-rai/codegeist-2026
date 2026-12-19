@@ -28,18 +28,21 @@ vi.mock('../../src/adapter/hydrate', () => ({
 }));
 
 vi.mock('../../src/store', () => ({
-  findLinkedIssuesForPolicy: vi.fn(),
+  clearPolicyLink: vi.fn().mockResolvedValue(undefined),
+  loadAuditReceipt: vi.fn().mockResolvedValue(null),
   recordPolicyLink: vi.fn().mockResolvedValue(undefined),
+  saveAuditReceipt: vi.fn().mockResolvedValue(undefined),
+  searchLinkedIssuesForPolicy: vi.fn(),
 }));
 
 import { hydrate, hydratePolicyPage } from '../../src/adapter/hydrate';
-import { findLinkedIssuesForPolicy } from '../../src/store';
+import { searchLinkedIssuesForPolicy } from '../../src/store';
 import { CONSENT_PROMPT, auditPolicyBlastRadius, verifyLiveOrRecorded } from '../../src/service';
 import { auditPolicyImpactAction, handler, postAuditStampAction } from '../../src/index';
 
 const mockedHydrate = vi.mocked(hydrate);
 const mockedHydratePolicyPage = vi.mocked(hydratePolicyPage);
-const mockedFindLinked = vi.mocked(findLinkedIssuesForPolicy);
+const mockedSearchLinked = vi.mocked(searchLinkedIssuesForPolicy);
 
 function makeInspection(overrides: Partial<PolicyInspection> = {}): PolicyInspection {
   return {
@@ -118,7 +121,7 @@ function makeLiveHydrated(key: string, pageId: string, amountUsd: number): Hydra
 beforeEach(() => {
   mockedHydrate.mockReset();
   mockedHydratePolicyPage.mockReset();
-  mockedFindLinked.mockReset();
+  mockedSearchLinked.mockReset();
   mockRequestJira.mockReset();
 });
 
@@ -128,8 +131,8 @@ describe('auditPolicyBlastRadius and shared consent prompt', () => {
     mockedHydratePolicyPage.mockResolvedValueOnce(emptyInspection);
 
     const res = await auditPolicyBlastRadius('77');
-    expect(res).toEqual({ inspection: emptyInspection, liveReports: [] });
-    expect(mockedFindLinked).not.toHaveBeenCalled();
+    expect(res).toEqual({ inspection: emptyInspection, liveReports: [], totalLinkedCount: 0 });
+    expect(mockedSearchLinked).not.toHaveBeenCalled();
     expect(mockedHydrate).not.toHaveBeenCalled();
   });
 
@@ -137,7 +140,7 @@ describe('auditPolicyBlastRadius and shared consent prompt', () => {
     const inspection = makeInspection();
     const setupMocks = () => {
       mockedHydratePolicyPage.mockResolvedValueOnce(inspection);
-      mockedFindLinked.mockResolvedValueOnce(['FIN-10', 'FIN-11', 'FIN-12']);
+      mockedSearchLinked.mockResolvedValueOnce({ keys: ['FIN-10', 'FIN-11', 'FIN-12'], total: 5 });
       mockedHydrate.mockImplementation(async (key: string) => {
         if (key === 'FIN-10') return makeLiveHydrated('FIN-10', '77', 750_000);
         if (key === 'FIN-11') return makeLiveHydrated('FIN-11', '99', 750_000); // re-linked to another policy
@@ -147,8 +150,9 @@ describe('auditPolicyBlastRadius and shared consent prompt', () => {
 
     setupMocks();
     const direct = await auditPolicyBlastRadius('77');
-    expect(mockedFindLinked).toHaveBeenCalledWith('77', expect.anything(), 8);
+    expect(mockedSearchLinked).toHaveBeenCalledWith('77', expect.anything(), 8);
     expect(direct.liveReports.map((r) => r.report.key)).toEqual(['FIN-10']);
+    expect(direct.totalLinkedCount).toBe(5);
 
     setupMocks();
     const bylineRes = (await handler(
@@ -157,17 +161,21 @@ describe('auditPolicyBlastRadius and shared consent prompt', () => {
         context: { extension: { content: { id: '77' } } },
       } as never,
       {} as never,
-    )) as { inspection: PolicyInspection; affectedIssues: { key: string; verdict: string }[] };
+    )) as { inspection: PolicyInspection; affectedIssues: { key: string; verdict: string }[]; totalLinkedCount?: number };
     expect(bylineRes.inspection.pageId).toBe('77');
     expect(bylineRes.affectedIssues.map((i) => i.key)).toEqual(['FIN-10']);
+    expect(bylineRes.totalLinkedCount).toBe(5);
 
     setupMocks();
     const rovoRes = (await auditPolicyImpactAction({ target: '77' })) as {
       summary: string;
+      totalLinkedCount?: number;
       affectedIssues?: { key: string; verdict: string }[];
     };
     expect(rovoRes.affectedIssues?.map((i) => i.key)).toEqual(['FIN-10']);
+    expect(rovoRes.totalLinkedCount).toBe(5);
     expect(rovoRes.summary).toContain('FIN-10');
+    expect(rovoRes.summary).toContain('showing 1 of 5');
     expect(rovoRes.summary).not.toContain('FIN-11');
     expect(rovoRes.summary).not.toContain('FIN-12');
   });

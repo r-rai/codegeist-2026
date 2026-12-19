@@ -376,4 +376,97 @@ describe('fail closed (red-team v3.0.0)', () => {
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
     expect(await hydrate('SUP-1', c)).toMatchObject({ fallbackReason: 'clause C-1 appears twice in the policy table' });
   });
+
+  it('resolves text-less Capability mentions via one ?body-format=view fetch, falls back safely, and skips fetch when attrs.text is present', async () => {
+    const makeCapPage = (mentionAttrs: Record<string, unknown>) => ({
+      id: '77',
+      title: 'Policy',
+      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: 'doc',
+            content: [
+              {
+                type: 'table',
+                content: [
+                  cellsRow(['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section']),
+                  cellsRow(['C-1', 'amount_usd', '<=', '100', 'override', 'sec-1']),
+                ],
+              },
+              {
+                type: 'table',
+                content: [
+                  cellsRow(['Capability', 'Holders']),
+                  {
+                    type: 'tableRow',
+                    content: [
+                      { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'D+:override' }] }] },
+                      { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: mentionAttrs }] }] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      },
+      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+    });
+
+    // 1. Missing attrs.text -> one ?body-format=view lookup resolves display name.
+    const viewCalls: string[] = [];
+    const cResolved = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
+        if (u.includes('body-format=view')) {
+          viewCalls.push(u);
+          return ok({
+            body: {
+              view: {
+                value: '<a class="confluence-userlink user-mention" data-account-id="712020:abc-123">Kofi Mensah</a>',
+              },
+            },
+          });
+        }
+        return ok(makeCapPage({ id: '712020:abc-123' }));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hResolved = await hydrate('SUP-1', cResolved);
+    expect(viewCalls).toHaveLength(1);
+    expect('request' in hResolved && hResolved.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
+
+    // 2. Lookup failure -> still succeeds and falls back to "Unknown user", never raw accountId.
+    const cFail = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
+        if (u.includes('body-format=view')) return fail(403);
+        return ok(makeCapPage({ id: '712020:abc-123' }));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hFail = await hydrate('SUP-1', cFail);
+    expect('request' in hFail && hFail.policy.capabilityGrants['D+:override']).toEqual(['Unknown user']);
+
+    // 3. Populated attrs.text -> zero ?body-format=view calls.
+    const skipCalls: string[] = [];
+    const cPopulated = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
+        if (u.includes('body-format=view')) {
+          skipCalls.push(u);
+          return ok({});
+        }
+        return ok(makeCapPage({ id: '712020:abc-123', text: '@Kofi Mensah' }));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hPopulated = await hydrate('SUP-1', cPopulated);
+    expect(skipCalls).toHaveLength(0);
+    expect('request' in hPopulated && hPopulated.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
+  });
 });

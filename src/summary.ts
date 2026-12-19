@@ -9,6 +9,11 @@ export interface SummaryContext {
   policyTitle: string;
   requestedKey?: string;
   fallbackReason?: string;
+  payloadDigest?: string;
+  receiptHash?: string;
+  tamperedApprovers?: string[];
+  selfApprovalBlocked?: boolean;
+  receiptTampered?: boolean;
 }
 
 const UPPER_ACRONYMS = new Set(['cfo', 'dpo', 'hr', 'eu', 'pto', 'sop', 'pii']);
@@ -21,7 +26,7 @@ export function formatGroupDisplay(name: string): string {
     .join(' ');
 }
 
-function fmtValue(field: string, value: Scalar | null): string {
+export function fmtValue(field: string, value: Scalar | null): string {
   if (value === null) return 'missing';
   if (typeof value === 'number') {
     const formatted = value.toLocaleString('en-US');
@@ -51,7 +56,7 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     const wText = report.policyDiffProof.witnesses
       .map(
         (w) =>
-          `${w.clauseId} (${w.field} ${w.op} ${String(w.expected)}; actual=${String(w.actual)}; anchor=#${w.anchor}; endorsed=${String(w.endorsed)})`,
+          `${w.clauseId} (${w.field} is ${fmtValue(w.field, w.actual)}, requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'override required'})`,
       )
       .join('; ');
     lines.push(`Witnesses: ${wText}`);
@@ -79,6 +84,18 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     lines.push(
       `Adapton Early-Cutoff: v${report.stalenessProof.approvedVersion} -> v${report.stalenessProof.currentVersion} digest unchanged`,
     );
+  }
+  if (report.quorumProof && !report.quorumProof.ok) {
+    lines.push(`Quorum Unmet: ${report.quorumProof.satisfied}/${report.quorumProof.required} independent approvers`);
+  }
+  if (ctx.selfApprovalBlocked) {
+    lines.push('Maker-Checker: ticket reporter self-approval was rejected');
+  }
+  if (ctx.tamperedApprovers && ctx.tamperedApprovers.length > 0) {
+    lines.push(`Post-Approval Edit Detected: invalidated approval(s) from ${ctx.tamperedApprovers.join(', ')}`);
+  }
+  if (ctx.receiptTampered) {
+    lines.push('Audit Stamp Tamper Detected: Jira stamp comment no longer matches app-stored receipt');
   }
   return lines.join('\n');
 }
@@ -181,10 +198,16 @@ export function formatAuditStampAdf(
       })),
     });
   }
+  const proofParts = [
+    `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}`,
+    ctx.payloadDigest ? `Payload SHA-256 ${ctx.payloadDigest.slice(0, 12)}` : null,
+    ctx.receiptHash ? `Receipt SHA-256 ${ctx.receiptHash.slice(0, 16)}` : null,
+    're-verify after policy or ticket edits · $0 LLM',
+  ].filter(Boolean);
   const proofNodes: Record<string, unknown>[] = [
     {
       type: 'text',
-      text: `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}; re-verify after policy edits · $0 LLM`,
+      text: proofParts.join(' · '),
     },
   ];
   if (ctx.policyPageUrl && /^https:\/\//i.test(ctx.policyPageUrl)) {
