@@ -1,6 +1,12 @@
 import type { ClauseWitness, PolicyClause, Scalar } from '@signet/engine';
 import { SketchyFrame } from './SketchyFrame';
 import { clauseLink } from '../../../src/summary';
+import {
+  formatCapabilityLabel,
+  formatFieldLabel,
+  formatOperatorPhrase,
+  formatScalar,
+} from '../../../src/presentation';
 
 interface MelangeFoldProps {
   witnesses: ClauseWitness[];
@@ -12,54 +18,38 @@ interface MelangeFoldProps {
   onOpenAnchor?: (url: string) => void;
 }
 
-function formatFieldScalar(field: string, value: Scalar): string {
-  if (typeof value === 'number') {
-    const formatted = value.toLocaleString('en-US');
-    return /_usd$/i.test(field) ? `$${formatted}` : formatted;
-  }
-  return value;
-}
-
-function formatFieldLabel(field: string): string {
-  return field
-    .replace(/_/g, ' ')
-    .replace(/\busd\b/i, '(USD)')
-    .replace(/^./, (c) => c.toUpperCase());
-}
-
 function describeMismatchDelta(witness: ClauseWitness): string {
   if (witness.actual === null) {
     return 'Missing field';
   }
   if (typeof witness.actual === 'number' && typeof witness.expected === 'number') {
     const diff = witness.actual - witness.expected;
-    const absDiff = Math.abs(diff).toLocaleString('en-US');
-    const prefix = /_usd$/i.test(witness.field) ? '$' : '';
+    const absDiff = formatScalar(witness.field, Math.abs(diff));
     if (witness.op === '<' && witness.actual === witness.expected) {
-      return `Must be < ${prefix}${witness.expected.toLocaleString('en-US')}`;
+      return `Must be ${formatOperatorPhrase('<')} ${formatScalar(witness.field, witness.expected)}`;
     }
     if (witness.op === '>' && witness.actual === witness.expected) {
-      return `Must be > ${prefix}${witness.expected.toLocaleString('en-US')}`;
+      return `Must be ${formatOperatorPhrase('>')} ${formatScalar(witness.field, witness.expected)}`;
     }
     if (witness.op === '<=' || witness.op === '<') {
       if (witness.expected > 0 && witness.actual / witness.expected >= 2) {
-        return `+${prefix}${absDiff} over (${(witness.actual / witness.expected).toFixed(1)}×)`;
+        return `+${absDiff} over (${(witness.actual / witness.expected).toFixed(1)}×)`;
       }
-      return `+${prefix}${absDiff} over`;
+      return `+${absDiff} over`;
     }
     if (witness.op === '>=' || witness.op === '>') {
-      return `-${prefix}${absDiff} below`;
+      return `-${absDiff} below`;
     }
     if (witness.op === '==') {
-      return diff >= 0 ? `+${prefix}${absDiff} off` : `-${prefix}${absDiff} off`;
+      return diff >= 0 ? `+${absDiff} off` : `-${absDiff} off`;
     }
     return 'Equal (must differ)';
   }
-  return `≠ ${formatFieldScalar(witness.field, witness.expected)}`;
+  return `≠ ${formatScalar(witness.field, witness.expected)}`;
 }
 
 function formatEscalationLabel(tag: string): string {
-  return `Needs ${tag.replace(/-/g, ' ')}`;
+  return `Needs ${formatCapabilityLabel(tag)}`;
 }
 
 /**
@@ -153,14 +143,14 @@ export function MelangeFold({
                     <div className="sg-melange-expr">
                       <span className="sg-plane-label">Policy rule</span>
                       <code>
-                        {w.op} {formatFieldScalar(w.field, w.expected)}
+                        {formatOperatorPhrase(w.op)} {formatScalar(w.field, w.expected)}
                       </code>
                     </div>
                     {clause?.escalation && !w.endorsed && (
                       <div className="sg-escalation-row">
                         <span
                           className="sg-escalation-tag"
-                          title={`Required capability D+:${clause.escalation}`}
+                          title={`Requires ${formatCapabilityLabel(clause.escalation)} approval`}
                         >
                           {formatEscalationLabel(clause.escalation)}
                         </span>
@@ -190,7 +180,7 @@ export function MelangeFold({
                     <div className="sg-melange-expr">
                       <span className="sg-plane-label">Ticket</span>
                       <code className={isMissing ? 'sg-val-missing' : 'sg-val-actual'}>
-                        {w.actual === null ? 'missing' : formatFieldScalar(w.field, w.actual)}
+                        {formatScalar(w.field, w.actual)}
                       </code>
                     </div>
                   </div>
@@ -216,8 +206,8 @@ export function MelangeFold({
                 />
               </svg>
               <span>
-                {c.id} <code>{c.field} {c.op} {formatFieldScalar(c.field, c.value)}</code> (ticket:{' '}
-                {Object.hasOwn(payload, c.field) ? formatFieldScalar(c.field, payload[c.field]) : 'missing'})
+                {c.id} · {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)} {formatScalar(c.field, c.value)}{' '}
+                (ticket: {Object.hasOwn(payload, c.field) ? formatScalar(c.field, payload[c.field]) : 'missing'})
               </span>
             </li>
           ))}
@@ -230,9 +220,9 @@ export function MelangeFold({
           {shadowedClauseIds.map((id) => {
             const c = clauseById.get(id);
             return (
-              <code key={id} className="sg-shadowed-chip">
-                {c ? `${id} (${c.field} ${c.op} ${formatFieldScalar(c.field, c.value)})` : id}
-              </code>
+              <span key={id} className="sg-shadowed-chip">
+                {c ? `${id} (${formatFieldLabel(c.field)} ${formatOperatorPhrase(c.op)} ${formatScalar(c.field, c.value)})` : id}
+              </span>
             );
           })}
         </div>

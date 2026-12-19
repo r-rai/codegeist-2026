@@ -28,8 +28,8 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'proof',
-    title: 'Cryptographic Proof & Zero Egress',
-    body: 'Every verdict pins SHA-256 digests of both the active policy rules (including approver capabilities) and the Jira payload inside Atlassian Forge with zero external servers and $0 LLM cost.',
+    title: 'Audit Trail & Technical Provenance',
+    body: 'Expand Verification details to review formatted ticket fields, approval authority, and policy revision history—with cryptographic digests available inside the opt-in technical provenance section.',
   },
 ];
 

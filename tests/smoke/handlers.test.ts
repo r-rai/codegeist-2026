@@ -98,8 +98,9 @@ describe('Forge resolver and Rovo action handlers', () => {
     expect(res.simulatedValue).toBe(7_800_000);
     expect(res.simulatedVerdict).toBe('verified');
     expect(res.summary.split('\n')[0]).toMatch(/^Recorded Run of FIN-408 \(live data unavailable/);
-    expect(res.summary).toContain('Current: amount_usd=$894,000,000');
-    expect(res.summary).toContain('Simulated: amount_usd=$7,800,000');
+    expect(res.summary).toContain('Current: Amount (USD) is $894,000,000');
+    expect(res.summary).toContain('Simulated: Amount (USD) is $7,800,000');
+    expect(res.summary).not.toContain('amount_usd');
   });
 
   it('postAuditStampAction refuses to post when on Recorded Run fallback', async () => {
