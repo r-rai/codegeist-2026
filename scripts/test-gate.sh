@@ -351,13 +351,17 @@ setup; mkdir -p custom_dir; echo 'const x = "asdf";' > custom_dir/a.ts; echo 'cu
 check "placeholder in .verify-paths custom dir fails" "$(v)" 1
 
 # .cache / .claude / .worktrees pruned from placeholder & python compileall scans
-setup; touch requirements.txt
-mkdir -p .cache .claude .worktrees src
-echo 'def broken(:' > .cache/bad.py
-echo 'def broken(:' > .claude/bad.py
-echo 'def broken(:' > .worktrees/bad.py
-echo 'const x = "asdf";' > .cache/a.ts
-check ".cache/.claude/.worktrees pruned from compileall & placeholder scan" "$(v)" 0
+if [ "$HAS_RUFF" = "1" ]; then
+  setup; touch requirements.txt
+  mkdir -p .cache .claude .worktrees src
+  echo 'def broken(:' > .cache/bad.py
+  echo 'def broken(:' > .claude/bad.py
+  echo 'def broken(:' > .worktrees/bad.py
+  echo 'const x = "asdf";' > .cache/a.ts
+  check ".cache/.claude/.worktrees pruned from compileall & placeholder scan" "$(v)" 0
+else
+  echo "SKIP  ruff not installed: .cache/.claude/.worktrees python compileall pass case (CI runs it)"
+fi
 
 # Linked git worktree .venv fallback
 setup; git init -q .; touch requirements.txt; echo 'print("ok")' > app.py
@@ -371,7 +375,12 @@ chmod +x .venv/bin/python
 git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "init" >/dev/null 2>&1
 git worktree add -q "$W/wt" -b wt-branch >/dev/null 2>&1
 (cd "$W/wt" && bash scripts/verify.sh >/dev/null 2>&1)
-check "linked worktree verify.sh succeeds using main .venv" "$?" 0
+wt_rc=$?
+if [ "$HAS_RUFF" = "1" ]; then
+  check "linked worktree verify.sh succeeds using main .venv" "$wt_rc" 0
+else
+  echo "SKIP  ruff not installed: linked worktree verify.sh pass case (CI runs it)"
+fi
 [ -f "$W/r/.venv/bin/used_main_venv" ]; check "linked worktree actually invoked main .venv/bin/python" "$?" 0
 git worktree remove --force "$W/wt" >/dev/null 2>&1 || true
 
