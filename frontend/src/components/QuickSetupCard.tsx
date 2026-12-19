@@ -19,6 +19,26 @@ payment_type: interest
 currency: USD
 Cites: T-4.2`;
 
+export type SamplePreset = 'finance' | 'support' | 'hr';
+
+const PRESET_META: { id: SamplePreset; label: string; hint: string }[] = [
+  {
+    id: 'finance',
+    label: 'Finance: Wire Cap',
+    hint: 'Creates a $7.8M Treasury cap vs. a $12M ticket so commenting Approved triggers Blocked + override routing.',
+  },
+  {
+    id: 'support',
+    label: 'Support: Retired Rule (v1→v2)',
+    hint: 'Publishes v1 then v2 retiring clause B-2.1-r3 so commenting Approved trips the retired-rule check live.',
+  },
+  {
+    id: 'hr',
+    label: 'HR: Typo-Safe Edit',
+    hint: 'Publishes v1 PTO rules with prose typos: approve in Jira (Verified), then fix a typo in Confluence to verify zero false alarms.',
+  },
+];
+
 export interface PolicySearchHit {
   id: string;
   title: string;
@@ -30,7 +50,7 @@ interface QuickSetupCardProps {
   fallbackReason?: string;
   defaultOpen?: boolean;
   isForgeMode?: boolean;
-  onCreateLivePolicy?: () => Promise<void>;
+  onCreateLivePolicy?: (preset: SamplePreset) => Promise<void>;
   onSearchPolicies?: (query: string) => Promise<PolicySearchHit[]>;
   onLinkExistingPolicy?: (hit: PolicySearchHit) => Promise<void>;
 }
@@ -49,6 +69,7 @@ export function QuickSetupCard({
   onLinkExistingPolicy,
 }: QuickSetupCardProps) {
   const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
+  const [preset, setPreset] = useState<SamplePreset>('finance');
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
@@ -82,7 +103,7 @@ export function QuickSetupCard({
     setCreating(true);
     setActionError(null);
     try {
-      await onCreateLivePolicy();
+      await onCreateLivePolicy(preset);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -149,8 +170,22 @@ export function QuickSetupCard({
           </ol>
         ) : isForgeMode && onCreateLivePolicy ? (
           <>
+            <div className="sg-field-tabs" role="group" aria-label="Sample policy team preset">
+              {PRESET_META.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={preset === p.id}
+                  className={`sg-field-tab ${preset === p.id ? 'is-active' : ''}`}
+                  disabled={creating || linkingId !== null}
+                  onClick={() => setPreset(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
             <p className="sg-muted sg-mb-8">
-              Creates a sample Confluence policy page, links it to {requestedKey ?? 'this issue'}, and runs live verification right away.
+              {PRESET_META.find((p) => p.id === preset)?.hint}
             </p>
             <div className="sg-setup-actions">
               <button

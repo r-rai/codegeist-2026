@@ -84,7 +84,21 @@ export function MelangeFold({
       <div className="sg-melange-header">
         <div>
           <h3>Policy vs. ticket check</h3>
-          <p className="sg-melange-caption">{policyTitle}</p>
+          <div className="sg-melange-title-row">
+            <p className="sg-melange-caption">{policyTitle}</p>
+            {policyPageUrl && onOpenAnchor && (
+              <a
+                className="sg-anchor"
+                href={policyPageUrl}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenAnchor(policyPageUrl);
+                }}
+              >
+                Open policy ↗
+              </a>
+            )}
+          </div>
         </div>
         {witnesses.length > 0 && (
           <span className="sg-melange-count">

@@ -25,7 +25,7 @@ modules:
         function: resolver
       viewportSize: large
       title: SignetGate
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
   jira:issueContext:
     - key: signet-context
       resource: main
@@ -33,7 +33,7 @@ modules:
         function: resolver
       title: SignetGate
       label: Policy Gate
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
       dynamicProperties:
         function: context-status-fn
       status:
@@ -48,7 +48,7 @@ modules:
         function: resolver
       title: SignetGate Policy
       tooltip: Inspect policy rules, semantic diff, and affected Jira approvals
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:main;signetgate-icon.svg
   rovo:agent:
     - key: signet-auditor
       name: SignetGate Auditor

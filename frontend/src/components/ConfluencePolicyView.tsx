@@ -67,6 +67,12 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   }
 
   const ins = data?.inspection;
+  const siteOrigin = ins?.pageUrl?.match(/^https:\/\/[^/]+/i)?.[0];
+
+  function openJiraIssue(issueKey: string) {
+    if (!siteOrigin) return;
+    void bridge.router.open(`${siteOrigin}/browse/${encodeURIComponent(issueKey)}`);
+  }
 
   return (
     <div className="sg-shell">
@@ -149,7 +155,20 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                 {data.affectedIssues.map((item) => (
                   <li key={item.key} className={`sg-blast-row is-${item.verdict}`}>
                     <div className="sg-blast-top">
-                      <strong>{item.key}</strong>
+                      {siteOrigin ? (
+                        <a
+                          className="sg-anchor sg-blast-key"
+                          href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            openJiraIssue(item.key);
+                          }}
+                        >
+                          {item.key} ↗
+                        </a>
+                      ) : (
+                        <strong>{item.key}</strong>
+                      )}
                       <span className={`sg-scent-verdict sg-scent-${item.verdict}`}>
                         {VERDICT_LABEL[item.verdict]}
                       </span>

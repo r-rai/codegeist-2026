@@ -1262,3 +1262,45 @@ a.sg-anchor:focus-visible,
 .sg-mt-12 { margin-top: 12px; }
 .sg-mb-8 { margin-bottom: 8px; }
 .sg-copy-staging { position: fixed; opacity: 0; pointer-events: none; }
+
+.sg-melange-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.sg-notice-banner {
+  margin-top: 0;
+  margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.sg-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.sg-link-btn:hover {
+  color: var(--accent-hover);
+}
+
+.sg-link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sg-blast-key {
+  font-weight: 600;
+}

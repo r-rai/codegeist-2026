@@ -15,7 +15,7 @@ import rawSeed from '../../seed/demo-data.json';
 import { MelangeFold } from './components/MelangeFold';
 import { SketchyFrame } from './components/SketchyFrame';
 import { ScentedCounterfactual } from './components/ScentedCounterfactual';
-import { QuickSetupCard, type PolicySearchHit } from './components/QuickSetupCard';
+import { QuickSetupCard, type PolicySearchHit, type SamplePreset } from './components/QuickSetupCard';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
 import { copyTextSafely } from './lib/clipboard';
 import { formatEscalationBrief, formatGroupDisplay } from '../../src/summary';
@@ -37,6 +37,7 @@ export interface PanelPayload {
   policySpaceKey?: string;
   createdSpaceName?: string;
   createdSpaceKey?: string;
+  createdPreset?: SamplePreset;
   selfOverrideSuppressed?: boolean;
   orphanedEscalations?: string[];
   policyPageUrl?: string;
@@ -289,21 +290,26 @@ export default function App() {
     }
   }
 
-  async function handleCreateLivePolicy() {
+  async function handleCreateLivePolicy(preset: SamplePreset = 'finance') {
     const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
     bridgeRef.current = bridge;
     const seq = ++liveSeqRef.current;
     const targetKey = liveIssueKey ?? panelData?.requestedKey;
     const res = (await bridge.invoke('createAndLinkSamplePolicy', {
       issueKey: targetKey,
+      preset,
     })) as PanelPayload;
     if (seq === liveSeqRef.current) {
       setErrorMsg(null);
-      setCreatedNotice(
-        res.createdSpaceName
-          ? `Created and linked sample policy in "${res.createdSpaceName}".`
-          : 'Created and linked sample policy.',
-      );
+      const usedPreset = res.createdPreset ?? preset;
+      const inSpace = res.createdSpaceName ? ` in "${res.createdSpaceName}"` : '';
+      const nextHint =
+        usedPreset === 'hr'
+          ? 'Next: comment Approved on this ticket and click Refresh to verify v1, then fix a typo in Confluence.'
+          : usedPreset === 'support'
+            ? 'Next: comment Approved on this ticket and click Refresh to trigger the v1→v2 retired-rule block.'
+            : 'Next: comment Approved on this ticket and click Refresh to run the live gate.';
+      setCreatedNotice(`Created and linked ${usedPreset.toUpperCase()} sample policy${inSpace}. ${nextHint}`);
       setPanelData(res);
     }
   }
@@ -439,7 +445,9 @@ export default function App() {
                 </p>
               )}
             </div>
-            {(mode === 'demo' || report.fallbackUsed) && (
+            {(mode === 'demo' ||
+              report.fallbackUsed ||
+              (scenario.approvals.length > 0 && (verdict === 'blocked' || verdict === 'stale'))) && (
               <div className="sg-before-after">
                 <div className="sg-ba-box">
                   <span className="sg-ba-label">Before</span>
@@ -820,8 +828,17 @@ export default function App() {
       )}
 
       {createdNotice && (
-        <div className="sg-action-callout is-verified" role="status" aria-live="polite">
-          {createdNotice}
+        <div className="sg-action-callout is-verified sg-notice-banner" role="status" aria-live="polite">
+          <span>{createdNotice}</span>
+          {panelData?.policyPageUrl && (
+            <button
+              type="button"
+              className="sg-link-btn"
+              onClick={() => openPolicy(panelData.policyPageUrl!)}
+            >
+              Open policy in Confluence ↗
+            </button>
+          )}
         </div>
       )}
 
