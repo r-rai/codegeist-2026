@@ -2,6 +2,7 @@
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
+import type { PolicyCache } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
 import { fmtValue, formatActionSummary, formatGroupDisplay } from './summary';
 import {
@@ -183,7 +184,8 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         if (keys.length === 0) {
           return { summary: `No Jira issues found in project ${projectKey}.` };
         }
-        const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
+        const policyCache: PolicyCache = new Map();
+        const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true, policyCache));
         // A fallback row carries the seed scenario's proofs; never attach them to the live key.
         const rows = results.map((r) =>
           r.report.fallbackUsed
@@ -221,9 +223,10 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
 
   // Case B: Confluence page ID/URL or Jira issue key -> inspect policy + dependent Jira issues.
   const client = api.asUser();
+  const policyCache: PolicyCache = new Map();
   let pageId = /^\d+$/.test(raw) ? raw : pageIdFromUrl(raw);
   if (!pageId && ISSUE_KEY_RE.test(raw.toUpperCase())) {
-    const res = await verifyLiveOrRecorded(raw.toUpperCase(), true);
+    const res = await verifyLiveOrRecorded(raw.toUpperCase(), true, policyCache);
     pageId = res.input.policy.pageId;
     if (res.report.fallbackUsed) {
       return {
@@ -236,7 +239,12 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
   }
 
   try {
-    const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(pageId, client, 'policy audit');
+    const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(
+      pageId,
+      client,
+      'policy audit',
+      policyCache,
+    );
     if (!inspection.hasPolicyTable) {
       return {
         summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,

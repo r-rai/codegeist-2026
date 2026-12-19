@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NeedsAuthenticationError } from '@forge/api';
-import { hydrate, HYDRATE_DEADLINE_MS } from '../../src/adapter/hydrate';
+import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS, type PolicyCache } from '../../src/adapter/hydrate';
 import { findTable, parseCites } from '../../src/adapter/parse';
+import { mapWithConcurrency } from '../../src/service';
 
 type Res = { ok: boolean; status: number; json: () => Promise<unknown> };
 const ok = (body: unknown): Promise<Res> => Promise.resolve({ ok: true, status: 200, json: async () => body });
@@ -468,5 +469,261 @@ describe('fail closed (red-team v3.0.0)', () => {
     const hPopulated = await hydrate('SUP-1', cPopulated);
     expect(skipCalls).toHaveLength(0);
     expect('request' in hPopulated && hPopulated.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
+  });
+});
+
+describe('request-scoped policy hydration cache (batch audits)', () => {
+  const cellsRow = (cells: string[]) => ({
+    type: 'tableRow',
+    content: cells.map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })),
+  });
+  const makePolicyPage = (id: string, version: number, limit = '1000') => ({
+    id,
+    title: `Policy ${id}`,
+    version: { number: version, createdAt: `2026-12-${String(Math.min(version, 28)).padStart(2, '0')}T00:00:00Z` },
+    body: {
+      atlas_doc_format: {
+        value: JSON.stringify({
+          type: 'doc',
+          content: [
+            {
+              type: 'table',
+              content: [
+                cellsRow(['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section']),
+                cellsRow([`C-${id}`, 'amount_usd', '<=', limit, '-', 'sec-1']),
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    _links: { webui: `/spaces/SGP/pages/${id}/Policy`, base: 'https://site.test/wiki' },
+  });
+
+  const makeIssue = (key: string, amountUsd: number, approver: string) => ({
+    key,
+    fields: {
+      summary: `Request ${key}`,
+      labels: [],
+      description: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: `amount_usd: ${amountUsd}` }] }],
+      },
+      comment: {
+        total: 1,
+        comments: [
+          {
+            id: `c-${key}`,
+            author: { accountId: `acc-${key}`, displayName: approver },
+            created: '2026-12-25T10:00:00Z',
+            body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+          },
+        ],
+      },
+    },
+  });
+
+  const tick = () => new Promise<void>((r) => setTimeout(r, 2));
+
+  it('reuses hydratePolicyPage fetch and bounds concurrency across an 8-issue blast-radius audit on a 20-version policy', async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let totalConfluenceCalls = 0;
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    const countingClient = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const match = u.match(/\/issue\/(FIN-\d+)/);
+        const key = match?.[1] ?? 'FIN-1';
+        const idx = Number(key.split('-')[1]);
+        if (u.includes('remotelink')) {
+          return { ok: true, status: 200, json: async () => [{ object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } }] };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue(key, idx * 250, `Approver ${idx}`) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        totalConfluenceCalls++;
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await tick();
+          if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: versions }) };
+          const verMatch = u.match(/version=(\d+)/);
+          const ver = verMatch ? Number(verMatch[1]) : 20;
+          return { ok: true, status: 200, json: async () => makePolicyPage('77', ver) };
+        } finally {
+          inFlight--;
+        }
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const inspection = await hydratePolicyPage('77', countingClient, cache);
+    expect(inspection.hasPolicyTable).toBe(true);
+    expect(inspection.version).toBe(20);
+
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, countingClient, cache));
+    expect(totalConfluenceCalls).toBeLessThanOrEqual(21);
+    expect(peakInFlight).toBeLessThanOrEqual(4);
+    expect(results).toHaveLength(8);
+    results.forEach((h, i) => {
+      expect('request' in h).toBe(true);
+      if ('request' in h) {
+        expect(h.request.key).toBe(`FIN-${i + 1}`);
+        expect(h.request.payload.amount_usd).toBe((i + 1) * 250);
+        expect(h.request.approvals[0]?.approver).toBe(`Approver ${i + 1}`);
+        expect(h.policy.versions).toHaveLength(20);
+      }
+    });
+  });
+
+  it('deduplicates concurrent in-flight policy fetches on a cold cache and caps in-flight Confluence requests at 4', async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let totalConfluenceCalls = 0;
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    const countingClient = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? 'FIN-1';
+        const idx = Number(key.split('-')[1]);
+        if (u.includes('remotelink')) {
+          return { ok: true, status: 200, json: async () => [{ object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } }] };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue(key, idx * 100, `Approver ${idx}`) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        totalConfluenceCalls++;
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await tick();
+          if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: versions }) };
+          const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 20);
+          return { ok: true, status: 200, json: async () => makePolicyPage('77', ver) };
+        } finally {
+          inFlight--;
+        }
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, countingClient, cache));
+    expect(totalConfluenceCalls).toBe(21);
+    expect(peakInFlight).toBeLessThanOrEqual(4);
+    expect(results.every((h) => 'request' in h && h.policy.versions.length === 20)).toBe(true);
+  });
+
+  it('fails closed across all dependent issues on HTTP 429 for a historical version and propagates NeedsAuthenticationError', async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = [5, 4, 3, 2, 1].map((number) => ({ number }));
+
+    // 1. HTTP 429 on version=2 fails closed across all 8 issues in the batch.
+    let calls429 = 0;
+    const client429 = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? 'FIN-1';
+        if (u.includes('remotelink')) {
+          return { ok: true, status: 200, json: async () => [{ object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } }] };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue(key, 500, 'Approver') };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        calls429++;
+        await tick();
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        if (u.includes('version=2')) return { ok: false, status: 429, json: async () => ({}) };
+        const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 5);
+        return { ok: true, status: 200, json: async () => makePolicyPage('77', ver) };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache429: PolicyCache = new Map();
+    // Even if hydratePolicyPage ran first and degraded gracefully on 429, it must NOT seed an incomplete history.
+    const inspection = await hydratePolicyPage('77', client429, cache429);
+    expect(inspection.hasPolicyTable).toBe(true);
+    expect(cache429.has('77')).toBe(false);
+
+    calls429 = 0;
+    const batch429 = await mapWithConcurrency(keys, 4, (k) => hydrate(k, client429, cache429));
+    expect(calls429).toBeLessThanOrEqual(6);
+    for (const h of batch429) {
+      expect('request' in h).toBe(false);
+      expect(h).toMatchObject({ fallbackReason: expect.stringContaining('HTTP 429') });
+    }
+
+    // 2. NeedsAuthenticationError propagates across all concurrent batch callers sharing the cache.
+    let authCalls = 0;
+    const authClient = {
+      requestJira: client429.requestJira,
+      requestConfluence: async () => {
+        authCalls++;
+        await tick();
+        throw new NeedsAuthenticationError('Authentication Required', 'confluence');
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cacheAuth: PolicyCache = new Map();
+    const settled = await Promise.allSettled(keys.map((k) => hydrate(k, authClient, cacheAuth)));
+    expect(authCalls).toBe(2); // 1 page + 1 versions request from the single shared fetch
+    for (const outcome of settled) {
+      expect(outcome.status).toBe('rejected');
+      if (outcome.status === 'rejected') {
+        expect(outcome.reason).toBeInstanceOf(NeedsAuthenticationError);
+      }
+    }
+  });
+
+  it('multi-policy project triage (Case A) fetches each distinct policy page only once across 8 issues', async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = [5, 4, 3, 2, 1].map((number) => ({ number }));
+    const callsByPage: Record<string, number> = { '77': 0, '88': 0 };
+
+    const multiClient = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? 'FIN-1';
+        const idx = Number(key.split('-')[1]);
+        const targetPage = idx <= 4 ? '77' : '88';
+        if (u.includes('remotelink')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [{ object: { url: `https://site.test/wiki/spaces/SGP/pages/${targetPage}/Policy` } }],
+          };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue(key, idx * 100, `Approver ${idx}`) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const pageId = u.match(/\/pages\/(\d+)/)?.[1] ?? '77';
+        callsByPage[pageId] = (callsByPage[pageId] ?? 0) + 1;
+        await tick();
+        if (u.includes('/versions')) return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 5);
+        return { ok: true, status: 200, json: async () => makePolicyPage(pageId, ver, pageId === '77' ? '1000' : '2000') };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, multiClient, cache));
+    // Each 5-version policy is fetched once: 1 current + 1 versions + 4 older = 6 calls each (12 total, not 48).
+    expect(callsByPage['77']).toBe(6);
+    expect(callsByPage['88']).toBe(6);
+    expect(results).toHaveLength(8);
+    results.forEach((h, i) => {
+      expect('request' in h).toBe(true);
+      if ('request' in h) {
+        expect(h.policy.pageId).toBe(i < 4 ? '77' : '88');
+      }
+    });
   });
 });

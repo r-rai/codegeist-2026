@@ -23,10 +23,20 @@ import {
 } from './parse';
 import { NO_PAGE_ACCESS } from '../summary';
 import { withDeadline } from '../deadline';
+import { mapWithConcurrency } from '../concurrency';
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
 const MAX_CANDIDATE_LINKS = 3;
+const POLICY_VERSION_CONCURRENCY = 4;
+
+export interface CachedPolicyHistory {
+  pages: ConfluencePage[];
+  versionsTruncated: boolean;
+}
+
+/** Request-scoped cache deduplicating in-flight and completed Confluence policy history fetches per pageId. */
+export type PolicyCache = Map<string, Promise<CachedPolicyHistory>>;
 
 export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'requestConfluence'>;
 export type Hydrated = Assembled & {
@@ -114,11 +124,7 @@ async function resolveMentionNames(
   return names;
 }
 
-async function hydrateSinglePolicy(
-  pageId: string,
-  hydratedIssue: JiraIssue,
-  client: Requester,
-): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
+async function fetchPolicyHistory(pageId: string, client: Requester): Promise<CachedPolicyHistory> {
   const [current, versionList] = await Promise.all([
     getJson<ConfluencePage>(
       'Confluence page',
@@ -138,30 +144,63 @@ async function hydrateSinglePolicy(
     .sort((a, b) => b - a)
     .slice(0, MAX_VERSIONS - 1);
 
-  const historyResults = await Promise.all(
-    older.map((n) =>
-      getJson<ConfluencePage>(
-        `Confluence page v${n}`,
-        client.requestConfluence(
-          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-        ),
-      ).catch((e) => {
-        // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
-        if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) return null;
-        throw e;
-      }),
-    ),
+  const historyResults = await mapWithConcurrency(older, POLICY_VERSION_CONCURRENCY, (n) =>
+    getJson<ConfluencePage>(
+      `Confluence page v${n}`,
+      client.requestConfluence(
+        route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+      ),
+    ).catch((e) => {
+      // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
+      if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) return null;
+      throw e;
+    }),
   );
   const history = historyResults.filter((p): p is ConfluencePage => p !== null);
-  const userNames = await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue);
-
   return {
-    assembled: assemble(hydratedIssue, [...history, current], userNames),
+    pages: [...history, current],
     versionsTruncated: Boolean(versionList._links?.next),
   };
 }
 
-async function fetchAll(issueKey: string, client: Requester, seen: { labels?: string[] }): Promise<Hydrated> {
+function getPolicyHistory(
+  pageId: string,
+  client: Requester,
+  policyCache?: PolicyCache,
+): Promise<CachedPolicyHistory> {
+  if (!policyCache) return fetchPolicyHistory(pageId, client);
+  const existing = policyCache.get(pageId);
+  if (existing) return existing;
+  const pending = fetchPolicyHistory(pageId, client);
+  // Prevent unhandled rejection warnings if a caller's deadline wins before this shared fetch rejects;
+  // awaiting `pending` still propagates the exact rejection to every dependent caller.
+  pending.catch(() => undefined);
+  policyCache.set(pageId, pending);
+  return pending;
+}
+
+async function hydrateSinglePolicy(
+  pageId: string,
+  hydratedIssue: JiraIssue,
+  client: Requester,
+  policyCache?: PolicyCache,
+): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
+  const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
+  const current = pages[pages.length - 1];
+  const userNames = current ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue) : {};
+
+  return {
+    assembled: assemble(hydratedIssue, pages, userNames),
+    versionsTruncated,
+  };
+}
+
+async function fetchAll(
+  issueKey: string,
+  client: Requester,
+  seen: { labels?: string[] },
+  policyCache?: PolicyCache,
+): Promise<Hydrated> {
   const [issue, remotelinks] = await Promise.all([
     getJson<JiraIssue>(
       'Jira issue',
@@ -222,7 +261,7 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
   // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
   const validPolicies: { assembled: Extract<Assembled, { request: unknown }>; versionsTruncated: boolean }[] = [];
   for (const pageId of pageIds) {
-    const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
+    const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client, policyCache);
     if ('request' in assembled) {
       validPolicies.push({ assembled, versionsTruncated });
       continue;
@@ -257,10 +296,16 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
  * Live hydrate under one 10s deadline. Any failure becomes `{ fallbackReason }`, except
  * NeedsAuthenticationError, which is rethrown so Forge can show the user-consent prompt.
  */
-export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
+export async function hydrate(
+  issueKey: string,
+  client: Requester = api.asUser(),
+  policyCache?: PolicyCache,
+): Promise<Hydrated> {
   const seen: { labels?: string[] } = {};
   try {
-    return await withDeadline(HYDRATE_DEADLINE_MS, 'live hydrate', () => fetchAll(issueKey, client, seen));
+    return await withDeadline(HYDRATE_DEADLINE_MS, 'live hydrate', () =>
+      fetchAll(issueKey, client, seen, policyCache),
+    );
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
     return { fallbackReason: e instanceof Error ? e.message : String(e), labels: seen.labels };
@@ -271,20 +316,38 @@ export async function hydrate(issueKey: string, client: Requester = api.asUser()
 export async function hydratePolicyPage(
   pageId: string,
   client: Requester = api.asUser(),
+  policyCache?: PolicyCache,
 ): Promise<PolicyInspection> {
-  const [current, versionList] = await Promise.all([
-    getJson<ConfluencePage>(
-      'Confluence page',
-      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
-    ),
-    getJson<{ results: { number: number }[] }>(
-      'Confluence versions',
-      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`),
-    ).catch((e) => {
-      if (e instanceof NeedsAuthenticationError) throw e;
-      return { results: [] };
-    }),
-  ]);
+  let current: ConfluencePage;
+  let versionList: { results: { number: number }[]; _links?: { next?: string } };
+  let versionListOk = true;
+  let preloadedPriorPages: ConfluencePage[] | null = null;
+
+  const cachedPromise = policyCache?.get(pageId);
+  if (cachedPromise) {
+    const cached = await cachedPromise;
+    current = cached.pages[cached.pages.length - 1];
+    preloadedPriorPages = cached.pages.slice(0, -1);
+    versionList = {
+      results: cached.pages.map((p) => ({ number: p.version.number })),
+      _links: cached.versionsTruncated ? { next: 'cached' } : undefined,
+    };
+  } else {
+    [current, versionList] = await Promise.all([
+      getJson<ConfluencePage>(
+        'Confluence page',
+        client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
+      ),
+      getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
+        'Confluence versions',
+        client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`),
+      ).catch((e) => {
+        if (e instanceof NeedsAuthenticationError) throw e;
+        versionListOk = false;
+        return { results: [] };
+      }),
+    ]);
+  }
 
   const adf = pageAdf(current);
   const webui = current._links?.webui ?? '';
@@ -361,43 +424,57 @@ export async function hydratePolicyPage(
   let previousDigest: string | undefined;
   const retiredSet = new Set<string>();
   const curIds = new Set(clauses.map((c) => c.id));
-  if (priorNums.length > 0) {
-    const priorPages = await Promise.all(
-      priorNums.map((n) =>
-        getJson<ConfluencePage>(
-          `Confluence page v${n}`,
-          client.requestConfluence(
-            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-          ),
-        ).catch((e) => {
-          if (e instanceof NeedsAuthenticationError) throw e;
-          return null;
-        }),
-      ),
+  let priorHistoryComplete = versionListOk;
+  let fetchedPriorPages: (ConfluencePage | null)[] = [];
+  if (preloadedPriorPages) {
+    fetchedPriorPages = preloadedPriorPages;
+  } else if (priorNums.length > 0) {
+    fetchedPriorPages = await mapWithConcurrency(priorNums, POLICY_VERSION_CONCURRENCY, (n) =>
+      getJson<ConfluencePage>(
+        `Confluence page v${n}`,
+        client.requestConfluence(
+          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+        ),
+      ).catch((e) => {
+        if (e instanceof NeedsAuthenticationError) throw e;
+        if (!(e instanceof Error && /HTTP 404\)?$/.test(e.message))) {
+          priorHistoryComplete = false;
+        }
+        return null;
+      }),
     );
-    for (const prevPage of priorPages) {
-      if (!prevPage) continue;
-      const prevAdf = pageAdf(prevPage);
-      let prevClauses: PolicyClause[] = [];
-      try {
-        prevClauses = parseClauses(prevAdf) ?? [];
-      } catch {
-        prevClauses = [];
-      }
-      for (const c of prevClauses) {
-        if (!curIds.has(c.id)) retiredSet.add(c.id);
-      }
-      if (prevPage.version.number === prevNum && prevClauses.length > 0) {
-        const prevCaps = parseCapabilities(prevAdf, userNames);
-        previousDigest = await computePolicyDigest({
-          version: prevPage.version.number,
-          publishedAt: prevPage.version.createdAt,
-          clauses: prevClauses,
-          capabilitySnapshot: snapshotCapabilities(prevCaps),
-          destinationSnapshot: parseDestination(prevAdf),
-          governance: parseGovernance(prevAdf),
-        });
-      }
+  }
+  const history = fetchedPriorPages.filter((p): p is ConfluencePage => p !== null);
+  if (policyCache && priorHistoryComplete && !policyCache.has(pageId)) {
+    policyCache.set(
+      pageId,
+      Promise.resolve({
+        pages: [...history, current],
+        versionsTruncated: Boolean(versionList._links?.next),
+      }),
+    );
+  }
+  for (const prevPage of history) {
+    const prevAdf = pageAdf(prevPage);
+    let prevClauses: PolicyClause[] = [];
+    try {
+      prevClauses = parseClauses(prevAdf) ?? [];
+    } catch {
+      prevClauses = [];
+    }
+    for (const c of prevClauses) {
+      if (!curIds.has(c.id)) retiredSet.add(c.id);
+    }
+    if (prevPage.version.number === prevNum && prevClauses.length > 0) {
+      const prevCaps = parseCapabilities(prevAdf, userNames);
+      previousDigest = await computePolicyDigest({
+        version: prevPage.version.number,
+        publishedAt: prevPage.version.createdAt,
+        clauses: prevClauses,
+        capabilitySnapshot: snapshotCapabilities(prevCaps),
+        destinationSnapshot: parseDestination(prevAdf),
+        governance: parseGovernance(prevAdf),
+      });
     }
   }
   const retiredClauseIds = [...retiredSet];

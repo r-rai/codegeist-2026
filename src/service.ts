@@ -2,8 +2,9 @@
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { computePayloadDigest, verify } from './engine/index';
 import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport } from './engine/contracts';
-import { hydrate, hydratePolicyPage, type PolicyInspection, type Requester } from './adapter/hydrate';
+import { hydrate, hydratePolicyPage, type PolicyCache, type PolicyInspection, type Requester } from './adapter/hydrate';
 import { withDeadline } from './deadline';
+import { mapWithConcurrency } from './concurrency';
 import { formatAuditStampAdf } from './summary';
 import {
   clearPolicyLink,
@@ -27,22 +28,7 @@ export const PAGE_ID_RE = /^\d+$/;
 export const CONSENT_PROMPT =
   'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt';
 
-export async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  });
-  await Promise.all(workers);
-  return out;
-}
+export { mapWithConcurrency };
 
 /** SPEC §3 Tier A fallback: `seed:<ID>` label -> same key -> FIN-408, always by id. */
 export function findSeed(labels: string[] = [], issueKey?: string): Scenario {
@@ -98,13 +84,14 @@ async function sha256Hex(text: string): Promise<string> {
 export async function verifyLiveOrRecorded(
   requestedKey: string | undefined,
   consentFallback = false,
+  policyCache?: PolicyCache,
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
   if (!requestedKey) {
     h = { fallbackReason: 'no issue key in context' };
   } else {
     try {
-      h = await hydrate(requestedKey);
+      h = policyCache ? await hydrate(requestedKey, undefined, policyCache) : await hydrate(requestedKey);
     } catch (e) {
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
       h = {
@@ -274,9 +261,11 @@ export async function auditPolicyBlastRadius(
   pageId: string,
   client: Requester = api.asUser(),
   label = 'policy audit',
+  policyCache?: PolicyCache,
 ): Promise<PolicyBlastRadiusResult> {
   return withDeadline(POLICY_AUDIT_DEADLINE_MS, label, async () => {
-    const inspection = await hydratePolicyPage(pageId, client);
+    const cache: PolicyCache = policyCache ?? new Map();
+    const inspection = await hydratePolicyPage(pageId, client, cache);
     if (!inspection.hasPolicyTable) {
       return { inspection, liveReports: [], totalLinkedCount: 0 };
     }
@@ -287,7 +276,7 @@ export async function auditPolicyBlastRadius(
       POLICY_AUDIT_ISSUE_LIMIT,
     );
     const verifications = await mapWithConcurrency(keys, POLICY_AUDIT_CONCURRENCY, (k) =>
-      verifyLiveOrRecorded(k, true),
+      verifyLiveOrRecorded(k, true, cache),
     );
     // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
     const liveReports = verifications.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);

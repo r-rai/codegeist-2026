@@ -2,7 +2,7 @@ import { makeResolver } from '@forge/resolver';
 import api, { NeedsAuthenticationError, route } from '@forge/api';
 import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
-import { hydrate, hydratePolicyPage } from './adapter/hydrate';
+import { hydrate, hydratePolicyPage, type PolicyCache } from './adapter/hydrate';
 import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
 import {
   buildSamplePolicyTablesAdf,
@@ -365,10 +365,12 @@ export const handler = makeResolver({
     const pageId = contextPageId(req);
     if (!pageId) throw new Error('No Confluence pageId in context');
 
+    const policyCache: PolicyCache = new Map();
     const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(
       pageId,
       api.asUser(),
       'policy inspection',
+      policyCache,
     );
     if (!inspection.hasPolicyTable) {
       return { inspection, affectedIssues: [] };
