@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NeedsAuthenticationError } from '@forge/api';
+import api, { NeedsAuthenticationError } from '@forge/api';
 
 vi.mock('../../src/adapter/hydrate', () => ({
   hydrate: vi.fn(),
@@ -168,5 +168,24 @@ describe('Forge resolver and Rovo action handlers', () => {
     expect(badStamp.ok).toBe(false);
     expect(badStamp.summary).toContain('missing Jira issue key');
     expect(mockedHydrate).not.toHaveBeenCalled();
+  });
+
+  it('project triage never attributes a Recorded Run seed verdict to an unlinked live issue', async () => {
+    const spy = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestJira: async () => ({ ok: true, status: 200, json: async () => ({ issues: [{ key: 'FIN-4' }] }) }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'no Confluence policy page linked from FIN-4', labels: [] });
+    try {
+      const res = (await auditPolicyImpactAction({ target: 'FIN' })) as {
+        summary: string;
+        issues: { key: string; verdict: string; witnesses: string[]; approvers: string[]; source: string }[];
+      };
+      expect(res.issues).toEqual([
+        expect.objectContaining({ key: 'FIN-4', verdict: 'unlinked', witnesses: [], approvers: [], source: 'recorded-run' }),
+      ]);
+      expect(res.summary).toContain('FIN-4: UNLINKED');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -164,14 +164,26 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
           return { summary: `No Jira issues found in project ${projectKey}.` };
         }
         const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true));
-        const rows = results.map((r) => ({
-          key: r.requestedKey ?? r.report.key,
-          verdict: r.report.verdict,
-          source: r.report.source,
-          witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
-          approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
-          reason: r.fallbackReason,
-        }));
+        // A fallback row carries the seed scenario's proofs; never attach them to the live key.
+        const rows = results.map((r) =>
+          r.report.fallbackUsed
+            ? {
+                key: r.requestedKey ?? r.report.key,
+                verdict: 'unlinked' as const,
+                source: r.report.source,
+                witnesses: [] as string[],
+                approvers: [] as string[],
+                reason: r.fallbackReason,
+              }
+            : {
+                key: r.requestedKey ?? r.report.key,
+                verdict: r.report.verdict,
+                source: r.report.source,
+                witnesses: r.report.policyDiffProof.witnesses.map((w) => w.clauseId),
+                approvers: r.report.difcProof.eligibleGroups.map(formatGroupDisplay),
+                reason: r.fallbackReason,
+              },
+        );
         const lines = [
           `Project ${projectKey} SignetGate Triage (${rows.length} issues):`,
           ...rows.map((row) =>

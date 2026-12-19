@@ -21,7 +21,7 @@ export function formatGroupDisplay(name: string): string {
     .join(' ');
 }
 
-function fmtValue(field: string, value: Scalar | null): string {
+export function fmtValue(field: string, value: Scalar | null): string {
   if (value === null) return 'missing';
   if (typeof value === 'number') {
     const formatted = value.toLocaleString('en-US');

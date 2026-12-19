@@ -50,10 +50,7 @@ export async function contextStatusHandler(payload: unknown) {
     return { status: { type: 'lozenge', value: { label: 'Check', type: 'default' } } };
   }
   try {
-    const h = await Promise.race([
-      hydrate(issueKey),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 4500)),
-    ]);
+    const h = await withDeadline(4500, 'lozenge check', () => hydrate(issueKey));
     if (!('request' in h)) {
       return { status: { type: 'lozenge', value: { label: 'Setup', type: 'default' } } };
     }

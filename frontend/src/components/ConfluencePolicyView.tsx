@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PolicyClause, Scalar, Verdict } from '@signet/engine';
 import type { PolicyInspection } from '../../../src/adapter/hydrate';
+import { fmtValue } from '../../../src/summary';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -86,7 +87,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
           {ins?.hasPolicyTable && (
             <span className={`sg-status-badge ${ins.semanticChanged ? 'is-recorded' : 'is-live'}`}>
               {ins.earlyCutoff
-                ? 'Prose edit only'
+                ? `v${ins.previousVersion}→v${ins.version}: prose edit only`
                 : ins.semanticChanged
                   ? `Rules changed in v${ins.version}`
                   : `Policy v${ins.version}`}
@@ -157,7 +158,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                     {item.witnesses.length > 0 && (
                       <div className="sg-blast-detail">
                         {item.witnesses
-                          .map((w) => `${w.clauseId}: ${w.field} is ${String(w.actual ?? 'missing')} (requires ${w.op} ${String(w.expected)})`)
+                          .map((w) => `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (requires ${w.op} ${fmtValue(w.field, w.expected)})`)
                           .join(' · ')}
                       </div>
                     )}
