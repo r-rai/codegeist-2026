@@ -9,6 +9,9 @@ import {
   pageAdf,
   parseCapabilities,
   parseClauses,
+  parseViewMentionNames,
+  unresolvedMentionIds,
+  type AdfNode,
   type Assembled,
   type ConfluencePage,
   type JiraComment,
@@ -62,6 +65,49 @@ async function getJson<T>(
   return (await res.json()) as T;
 }
 
+/**
+ * Best-effort resolution of mention `accountId -> displayName` for Capability-table mentions that omit `attrs.text`.
+ * Zero extra calls when `attrs.text` is already populated. Uses existing `read:page:confluence` scope via `?body-format=view`.
+ */
+async function resolveMentionNames(
+  pageId: string,
+  adf: AdfNode,
+  client: Requester,
+  issue?: JiraIssue,
+): Promise<Record<string, string>> {
+  const missing = unresolvedMentionIds(adf);
+  if (missing.length === 0) return {};
+
+  const missingSet = new Set(missing);
+  const names: Record<string, string> = {};
+  const seedUser = (u?: { accountId?: string; displayName?: string }) => {
+    const id = u?.accountId;
+    const name = u?.displayName?.trim();
+    if (id && name && missingSet.has(id) && !names[id]) names[id] = name;
+  };
+  if (issue) {
+    seedUser(issue.fields.reporter);
+    for (const c of issue.fields.comment?.comments ?? []) seedUser(c.author);
+  }
+  if (missing.every((id) => Boolean(names[id]))) return names;
+
+  try {
+    const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=view`);
+    if (res.ok) {
+      const data = (await res.json()) as { body?: { view?: { value?: string } } };
+      const html = data.body?.view?.value ?? '';
+      const parsed = parseViewMentionNames(html);
+      for (const id of missing) {
+        if (!names[id] && parsed[id]) names[id] = parsed[id];
+      }
+    }
+  } catch (e) {
+    if (e instanceof NeedsAuthenticationError) throw e;
+    // Best-effort only: fall back to "Unknown user" in parse.ts rather than leaking raw accountIds.
+  }
+  return names;
+}
+
 async function hydrateSinglePolicy(
   pageId: string,
   hydratedIssue: JiraIssue,
@@ -101,9 +147,10 @@ async function hydrateSinglePolicy(
     ),
   );
   const history = historyResults.filter((p): p is ConfluencePage => p !== null);
+  const userNames = await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue);
 
   return {
-    assembled: assemble(hydratedIssue, [...history, current]),
+    assembled: assemble(hydratedIssue, [...history, current], userNames),
     versionsTruncated: Boolean(versionList._links?.next),
   };
 }
@@ -301,7 +348,8 @@ export async function hydratePolicyPage(
 
   const earlyCutoff = Boolean(previousDigest && previousDigest === currentDigest);
   const semanticChanged = Boolean(previousDigest && previousDigest !== currentDigest);
-  const caps = parseCapabilities(adf);
+  const userNames = await resolveMentionNames(pageId, adf, client);
+  const caps = parseCapabilities(adf, userNames);
   const capabilityGrants: Record<string, string[]> = {};
   for (const [cap, h] of Object.entries(caps)) {
     capabilityGrants[cap] = h.names;

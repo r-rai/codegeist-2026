@@ -1,5 +1,5 @@
 import { buildSamplePolicyDocAdf, descriptionWithSampleFields } from '../../src/sample-policy';
-import { parseCapabilities, parsePayload } from '../../src/adapter/parse';
+import { parseCapabilities, parsePayload, parseViewMentionNames, unresolvedMentionIds } from '../../src/adapter/parse';
 import { formatActionSummary, formatAuditStampAdf } from '../../src/summary';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -576,5 +576,82 @@ describe('security hardening (prototype pollution, URL spoofing, summary injecti
       report,
     );
     expect(JSON.stringify(adf)).not.toContain('javascript:');
+  });
+
+  it('never leaks raw accountId when a Capability table mention node omits attrs.text', () => {
+    const page: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: ['Capability', 'Holders'].map((t) => ({
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }],
+              })),
+            },
+            {
+              type: 'tableRow',
+              content: [
+                {
+                  type: 'tableCell',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'D+:treasury-override' }] }],
+                },
+                {
+                  type: 'tableCell',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'mention', attrs: { id: '712020:abc-123' } },
+                        { type: 'mention', attrs: { id: '712020:def-456', text: '' } },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const caps = parseCapabilities(page);
+    expect(caps['D+:treasury-override'].ids).toEqual(['712020:abc-123', '712020:def-456']);
+    expect(caps['D+:treasury-override'].names).not.toContain('712020:abc-123');
+    expect(caps['D+:treasury-override'].names).not.toContain('712020:def-456');
+    expect(caps['D+:treasury-override'].names).toEqual(['Unknown user']);
+
+    expect(unresolvedMentionIds(page)).toEqual(['712020:abc-123', '712020:def-456']);
+
+    const resolved = parseCapabilities(page, {
+      '712020:abc-123': 'Kofi Mensah',
+      '712020:def-456': 'Halvard Lindqvist',
+    });
+    expect(resolved['D+:treasury-override'].names).toEqual(['Kofi Mensah', 'Halvard Lindqvist']);
+    expect(resolved['D+:treasury-override'].ids).toEqual(['712020:abc-123', '712020:def-456']);
+
+    const parsedHtml = parseViewMentionNames(
+      '<p><a class="confluence-userlink user-mention" data-account-id="712020:abc-123" href="https://site.test/wiki/people/712020:abc-123">@Kofi&nbsp;Mensah &amp; Co</a> ' +
+        '<span data-account-id=\'712020:def-456\'>Halvard&#39;s Office</span></p>',
+    );
+    expect(parsedHtml).toEqual({
+      '712020:abc-123': 'Kofi Mensah & Co',
+      '712020:def-456': "Halvard's Office",
+    });
+
+    const adf = JSON.parse(current.body?.atlas_doc_format?.value as string);
+    const capTable = adf.content.find((n: AdfNode) => n.type === 'table' && JSON.stringify(n).includes('Capability'));
+    const approverId = issue.fields.comment?.comments?.[0]?.author?.accountId ?? '70121:0f1c2d3e-4b5a-4c6d-8e7f-a0b1c2d3e4f5';
+    capTable.content[1].content[1].content = [
+      { type: 'paragraph', content: [{ type: 'mention', attrs: { id: approverId } }] },
+    ];
+    const noTextPage = { ...current, body: { atlas_doc_format: { value: JSON.stringify(adf) } } };
+    const assembled = assemble(issue, [v1, noTextPage]);
+    if (!('request' in assembled)) throw new Error(assembled.fallbackReason);
+    expect(assembled.policy.capabilityGrants['D+:treasury-interest-release']).toEqual(['Unknown user']);
+    expect(assembled.request.approvals[0].capabilities).toContain('D+:treasury-interest-release');
   });
 });

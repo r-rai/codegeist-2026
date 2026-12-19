@@ -59,14 +59,60 @@ interface MentionInfo {
   name: string;
 }
 
-function extractMentions(n: AdfNode): MentionInfo[] {
+function extractMentions(n: AdfNode, userNames?: Record<string, string>): MentionInfo[] {
   const out: MentionInfo[] = [];
   if (n.type === 'mention' && typeof n.attrs?.id === 'string') {
-    const rawName = typeof n.attrs?.text === 'string' ? n.attrs.text.replace(/^@/, '') : n.attrs.id;
-    out.push({ id: n.attrs.id, name: rawName });
+    const id = n.attrs.id;
+    const textName = typeof n.attrs?.text === 'string' ? n.attrs.text.replace(/^@/, '').trim() : '';
+    const resolved =
+      userNames && Object.prototype.hasOwnProperty.call(userNames, id) ? (userNames[id] ?? '').trim() : '';
+    out.push({ id, name: textName || resolved || 'Unknown user' });
   }
   for (const c of n.content ?? []) {
-    out.push(...extractMentions(c));
+    out.push(...extractMentions(c, userNames));
+  }
+  return out;
+}
+
+/** Deduplicated accountIds from Capability-table mention nodes that lack a non-empty `attrs.text`. */
+export function unresolvedMentionIds(page: AdfNode): string[] {
+  const ids = new Set<string>();
+  const walk = (n: AdfNode) => {
+    if (n.type === 'mention' && typeof n.attrs?.id === 'string' && n.attrs.id) {
+      const textName = typeof n.attrs?.text === 'string' ? n.attrs.text.replace(/^@/, '').trim() : '';
+      if (!textName && !UNSAFE_OBJECT_KEYS.has(n.attrs.id)) ids.add(n.attrs.id);
+    }
+    for (const c of n.content ?? []) walk(c);
+  };
+  for (const r of findTable(page, 'Capability') ?? []) {
+    if (r[1]) walk(r[1]);
+  }
+  return [...ids];
+}
+
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#(?:39|x27);/gi, "'")
+    .replace(/&amp;/gi, '&');
+}
+
+/** Extract `accountId -> displayName` pairs from Confluence Cloud `body-format=view` rendered mention links. */
+export function parseViewMentionNames(html: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /<(?:a|span)\b[^>]*\bdata-account-id=(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/(?:a|span)>/gi;
+  for (const m of html.matchAll(re)) {
+    const id = (m[1] || m[2] || '').trim();
+    if (!id || UNSAFE_OBJECT_KEYS.has(id)) continue;
+    const name = decodeHtmlEntities(m[3].replace(/<[^>]*>/g, ''))
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^@/, '')
+      .trim();
+    if (name && name !== id) out[id] = name;
   }
   return out;
 }
@@ -280,13 +326,16 @@ export interface CapabilityHolders {
  * Only @mentions grant the capability (`ids`); a plain-text cell ("Treasury Principal Committee")
  * just names who to escalate to, so a solo judge's own Approved comment never endorses a violation.
  */
-export function parseCapabilities(page: AdfNode): Record<string, CapabilityHolders> {
+export function parseCapabilities(
+  page: AdfNode,
+  userNames?: Record<string, string>,
+): Record<string, CapabilityHolders> {
   const caps: Record<string, CapabilityHolders> = {};
   for (const r of findTable(page, 'Capability') ?? []) {
     const cap = cell(r, 0);
     if (!cap || UNSAFE_OBJECT_KEYS.has(cap)) continue;
     const holderCell = r[1] ?? {};
-    const mentions = extractMentions(holderCell);
+    const mentions = extractMentions(holderCell, userNames);
     const plain = cell(r, 1)
       .split(/[,\n]/)
       .map((x) => x.trim())
@@ -496,7 +545,11 @@ export type Assembled =
 export const NO_CLAUSE_TABLE =
   'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table (Escalation & Section optional)';
 
-export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
+export function assemble(
+  issue: JiraIssue,
+  pages: ConfluencePage[],
+  userNames?: Record<string, string>,
+): Assembled {
   const description = issue.fields.description ?? {};
   const sorted = [...pages].sort((a, b) => a.version.number - b.version.number);
   const current = sorted[sorted.length - 1];
@@ -522,7 +575,7 @@ export function assemble(issue: JiraIssue, pages: ConfluencePage[]): Assembled {
   }
 
   const currentAdf = pageAdf(current);
-  const caps = parseCapabilities(currentAdf);
+  const caps = parseCapabilities(currentAdf, userNames);
   const capabilityGrants: Record<string, string[]> = {};
   const escalationCaps = escalationCapsOf(versions);
   const reporterId = issue.fields.reporter?.accountId;
