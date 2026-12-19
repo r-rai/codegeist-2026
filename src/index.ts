@@ -4,7 +4,13 @@ import { verify } from './engine/index';
 import type { Verdict } from './engine/contracts';
 import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS } from './adapter/hydrate';
 import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
-import { descriptionWithSampleFields, buildSamplePolicyDocAdf, buildSamplePolicyTablesAdf } from './sample-policy';
+import {
+  buildSamplePolicyTablesAdf,
+  buildSamplePolicyVersionsAdf,
+  descriptionWithSampleFields,
+  normalizeSamplePreset,
+  samplePolicyPageTitle,
+} from './sample-policy';
 import { findLinkedIssuesForPolicy, recordPolicyLink } from './store';
 import {
   ISSUE_KEY_RE,
@@ -74,10 +80,12 @@ export const handler = makeResolver({
     return verifyLiveOrRecorded(key);
   },
 
-  /** 20-second fresh-site launchpad: creates a Confluence sample policy page and links it to the current Jira issue. */
+  /** 20-second fresh-site launchpad: creates a Confluence sample policy page (1- or 2-version preset) and links it to the current Jira issue. */
   createAndLinkSamplePolicy: async (req) => {
     const issueKey = contextIssueKey(req);
     if (!issueKey) throw new Error('No Jira issue key in context');
+    const preset = normalizeSamplePreset((req.payload as { preset?: unknown } | undefined)?.preset);
+    const versions = buildSamplePolicyVersionsAdf(preset);
 
     const projectKey = issueKey.split('-')[0];
     const client = api.asUser();
@@ -117,7 +125,7 @@ export const handler = makeResolver({
       throw new Error('No accessible Confluence space found for your account');
     }
 
-    const title = `SignetGate Sample Policy — ${issueKey} (${new Date().toISOString().slice(11, 19)})`;
+    const title = samplePolicyPageTitle(preset, issueKey, new Date().toISOString().slice(11, 19));
     let createdPage: { id: string; title: string; _links?: { base?: string; webui?: string } } | null = null;
     let createdSpace: SpaceSummary | null = null;
     let lastStatus = 0;
@@ -132,7 +140,7 @@ export const handler = makeResolver({
           title,
           body: {
             representation: 'atlas_doc_format',
-            value: JSON.stringify(buildSamplePolicyDocAdf()),
+            value: JSON.stringify(versions[0].doc),
           },
         }),
       });
@@ -150,6 +158,29 @@ export const handler = makeResolver({
 
     if (!createdPage || !createdSpace) {
       throw new Error(`Could not create Confluence page in available spaces (HTTP ${lastStatus})`);
+    }
+
+    for (let i = 1; i < versions.length; i++) {
+      const putPageRes = await client.requestConfluence(route`/wiki/api/v2/pages/${createdPage.id}`, {
+        method: 'PUT',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: createdPage.id,
+          status: 'current',
+          title: createdPage.title,
+          body: {
+            representation: 'atlas_doc_format',
+            value: JSON.stringify(versions[i].doc),
+          },
+          version: {
+            number: i + 1,
+            message: versions[i].message,
+          },
+        }),
+      });
+      if (!putPageRes.ok) {
+        throw new Error(`Created policy page ${createdPage.id}, but v${i + 1} update returned HTTP ${putPageRes.status}`);
+      }
     }
 
     const webui = createdPage._links?.webui ?? `/spaces/${createdSpace.key}/pages/${createdPage.id}`;
@@ -170,18 +201,18 @@ export const handler = makeResolver({
       throw new Error(`Created policy page ${createdPage.id}, but linking to ${issueKey} returned HTTP ${rlRes.status}`);
     }
 
-    // Append sample fields when the issue has no amount yet; the user's own description is kept.
+    // Append sample fields when the issue lacks the preset's primary field; the user's own description is kept.
     const issueRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}?fields=description`);
     if (issueRes.ok) {
       const issueData = (await issueRes.json()) as JiraIssue;
-      const description = descriptionWithSampleFields(issueData.fields.description, base ? pageUrl : undefined);
+      const description = descriptionWithSampleFields(issueData.fields.description, base ? pageUrl : undefined, preset);
       if (description) {
         const putRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {
           method: 'PUT',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({ fields: { description } }),
         });
-        // Non-fatal: the page is linked; verification will name the missing amount instead.
+        // Non-fatal: the page is linked; verification will name the missing field instead.
         if (!putRes.ok) console.warn(`Sample fields on ${issueKey} returned HTTP ${putRes.status}`);
       }
     }
@@ -192,6 +223,7 @@ export const handler = makeResolver({
       ...verified,
       createdSpaceName: createdSpace.name?.trim() || createdSpace.key,
       createdSpaceKey: createdSpace.key,
+      createdPreset: preset,
     };
   },
 

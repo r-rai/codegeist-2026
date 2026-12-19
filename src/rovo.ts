@@ -4,7 +4,7 @@ import { verify } from './engine/index';
 import type { PolicyClause, VerificationReport } from './engine/contracts';
 import { hydratePolicyPage } from './adapter/hydrate';
 import { normalize, pageIdFromUrl } from './adapter/parse';
-import { formatActionSummary, formatGroupDisplay } from './summary';
+import { fmtValue, formatActionSummary, formatGroupDisplay } from './summary';
 import { findLinkedIssuesForPolicy } from './store';
 import { ISSUE_KEY_RE, mapWithConcurrency, postAuditComment, verifyLiveOrRecorded, withDeadline } from './service';
 
@@ -109,14 +109,14 @@ export async function simulateWhatIfAction(payload: {
       ? [`Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? 'no live issue requested'})`]
       : []),
     `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}):`,
-    `Current: ${targetField}=${String(request.payload[targetField] ?? 'missing')} -> ${result.report.verdict.toUpperCase()}`,
-    `Simulated: ${targetField}=${parsedProposed.toLocaleString('en-US')} -> ${simReport.verdict.toUpperCase()}`,
+    `Current: ${targetField}=${fmtValue(targetField, request.payload[targetField] ?? null)} -> ${result.report.verdict.toUpperCase()}`,
+    `Simulated: ${targetField}=${fmtValue(targetField, parsedProposed)} -> ${simReport.verdict.toUpperCase()}`,
   ];
   if (simReport.verdict === 'stale') {
     lines.push('Note: The simulated value passes active policy rules, but sign-off predates the policy edit so re-approval is still required.');
   } else if (simReport.policyDiffProof.witnesses.length > 0) {
     lines.push(
-      `Remaining violated clauses: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${w.field} ${w.op} ${String(w.expected)})`).join(', ')}`,
+      `Remaining violated clauses: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${w.field} ${w.op} ${fmtValue(w.field, w.expected)})`).join(', ')}`,
     );
   } else if (simReport.honeyReport.tripped) {
     lines.push(`Blocked by retired clause citation: ${simReport.honeyReport.retiredClauseIds.join(', ')}`);

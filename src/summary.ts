@@ -51,7 +51,7 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     const wText = report.policyDiffProof.witnesses
       .map(
         (w) =>
-          `${w.clauseId} (${w.field} ${w.op} ${String(w.expected)}; actual=${String(w.actual)}; anchor=#${w.anchor}; endorsed=${String(w.endorsed)})`,
+          `${w.clauseId} (${w.field} is ${fmtValue(w.field, w.actual)}, requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'override required'})`,
       )
       .join('; ');
     lines.push(`Witnesses: ${wText}`);

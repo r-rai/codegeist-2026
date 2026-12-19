@@ -224,4 +224,15 @@ describe('Top-1% security & verification hardening', () => {
     expect(report.honeyReport.tripped).toBe(false);
     expect(report.verdict).toBe('verified');
   });
+
+  it('formats Rovo action summary witnesses with currency formatting and zero raw debug syntax', async () => {
+    const fin = getScenario('FIN-408');
+    const report = await verify(fin.request, fin.policy);
+    const summary = formatActionSummary({ title: fin.request.title, policyTitle: fin.policy.title }, report);
+    expect(summary).toContain('$894,000,000');
+    expect(summary).toContain('<= $7,800,000');
+    expect(summary).toContain('override required');
+    expect(summary).not.toContain('endorsed=');
+    expect(summary).not.toContain('anchor=#');
+  });
 });
