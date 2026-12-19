@@ -4,6 +4,27 @@ import type { Scalar, VerificationReport } from './engine/contracts';
 /** Fallback reason when the viewer cannot read the linked policy page (Confluence 403/404). */
 export const NO_PAGE_ACCESS = "you can't open the linked Confluence policy page";
 
+export type FallbackKind = 'unlinked_policy' | 'no_access' | 'consent_required' | 'transient_error';
+
+/** Classify an untyped fallback reason string into a typed FallbackKind. */
+export function inferFallbackKind(reason?: string): FallbackKind {
+  if (!reason) return 'transient_error';
+  if (/authenticat|consent|allow access|NEEDS_AUTHENTICATION/i.test(reason)) {
+    return 'consent_required';
+  }
+  if (reason.startsWith(NO_PAGE_ACCESS)) {
+    return 'no_access';
+  }
+  if (
+    /^no Confluence policy page linked|^no linked Confluence policy|^no policy\b|^no linked policy|^policy page has no "Clause/i.test(
+      reason,
+    )
+  ) {
+    return 'unlinked_policy';
+  }
+  return 'transient_error';
+}
+
 export interface SummaryContext {
   title: string;
   policyTitle: string;

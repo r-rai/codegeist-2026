@@ -21,7 +21,8 @@ import {
   type JiraComment,
   type JiraIssue,
 } from './parse';
-import { NO_PAGE_ACCESS } from '../summary';
+import { NO_PAGE_ACCESS, type FallbackKind } from '../summary';
+export type { FallbackKind };
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
@@ -35,6 +36,7 @@ export type Hydrated = Assembled & {
   policySpaceKey?: string;
   labels?: string[];
   issueComments?: { id?: string; text: string }[];
+  fallbackKind?: FallbackKind;
 };
 
 export interface PolicyInspection {
@@ -181,7 +183,11 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
 
   const pageIds = findPageIds(remotelinks, issue.fields.description ?? {}).slice(0, MAX_CANDIDATE_LINKS);
   if (pageIds.length === 0) {
-    return { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
+    return {
+      fallbackReason: `no Confluence policy page linked from ${issueKey}`,
+      fallbackKind: 'unlinked_policy',
+      labels,
+    };
   }
 
   const embeddedComments = issue.fields.comment?.comments ?? [];
@@ -227,13 +233,20 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
       continue;
     }
     if (assembled.fallbackReason !== NO_CLAUSE_TABLE) {
-      return { ...assembled, labels, versionsTruncated, commentsTruncated };
+      return {
+        ...assembled,
+        fallbackKind: 'unlinked_policy',
+        labels,
+        versionsTruncated,
+        commentsTruncated,
+      };
     }
   }
   if (validPolicies.length > 1) {
     const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(', ');
     return {
       fallbackReason: `multiple Confluence policy pages with Clause tables are linked (${ids}); keep only one governing policy link`,
+      fallbackKind: 'unlinked_policy',
       labels,
     };
   }
@@ -249,11 +262,11 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
       issueComments,
     };
   }
-  return { fallbackReason: NO_CLAUSE_TABLE, labels };
+  return { fallbackReason: NO_CLAUSE_TABLE, fallbackKind: 'unlinked_policy', labels };
 }
 
 /**
- * Live hydrate under one 10s deadline. Any failure becomes `{ fallbackReason }`, except
+ * Live hydrate under one 10s deadline. Any failure becomes `{ fallbackReason, fallbackKind }`, except
  * NeedsAuthenticationError, which is rethrown so Forge can show the user-consent prompt.
  */
 export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
@@ -269,7 +282,9 @@ export async function hydrate(issueKey: string, client: Requester = api.asUser()
     return await Promise.race([fetchAll(issueKey, client, seen), deadline]);
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
-    return { fallbackReason: e instanceof Error ? e.message : String(e), labels: seen.labels };
+    const message = e instanceof Error ? e.message : String(e);
+    const fallbackKind: FallbackKind = message.startsWith(NO_PAGE_ACCESS) ? 'no_access' : 'transient_error';
+    return { fallbackReason: message, fallbackKind, labels: seen.labels };
   } finally {
     clearTimeout(timer);
   }

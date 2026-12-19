@@ -117,6 +117,12 @@ export async function contextStatusHandler(payload: unknown) {
   try {
     const h = await withDeadline(4500, 'lozenge check', () => hydrate(issueKey));
     if (!('request' in h)) {
+      if (h.fallbackKind === 'transient_error') {
+        return { status: { type: 'lozenge', value: { label: 'Unavailable', type: 'default' } } };
+      }
+      if (h.fallbackKind === 'no_access') {
+        return { status: { type: 'lozenge', value: { label: 'No access', type: 'default' } } };
+      }
       return { status: { type: 'lozenge', value: { label: 'Setup', type: 'default' } } };
     }
     const report = await verify(h.request, h.policy);

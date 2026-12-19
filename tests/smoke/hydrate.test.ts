@@ -469,4 +469,55 @@ describe('fail closed (red-team v3.0.0)', () => {
     expect(skipCalls).toHaveLength(0);
     expect('request' in hPopulated && hPopulated.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
   });
+
+  it('returns typed fallbackKind for unlinked_policy, no_access, and transient_error', async () => {
+    // 1. Unlinked issue -> unlinked_policy
+    const unlinkedClient = {
+      requestJira: jira([]),
+      requestConfluence: () => ok({}),
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hUnlinked = await hydrate('SUP-1', unlinkedClient);
+    expect(hUnlinked).toMatchObject({
+      fallbackKind: 'unlinked_policy',
+      fallbackReason: expect.stringContaining('no Confluence policy page linked'),
+    });
+
+    // 2. Restricted linked page (403) -> no_access (fail closed, never falls through)
+    const restrictedClient = {
+      requestJira: jira(twoLinks),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes('/pages/55')) return fail(403);
+        return ok(policy('77', 1, [['L-1', 'amount_usd', '<=', '999999999']]));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hNoAccess = await hydrate('SUP-1', restrictedClient);
+    expect(hNoAccess).toMatchObject({
+      fallbackKind: 'no_access',
+      fallbackReason: expect.stringContaining('HTTP 403'),
+    });
+
+    // 3. Confluence HTTP 500 -> transient_error
+    const serverErrClient = {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: () => fail(500),
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    const hTransient = await hydrate('SUP-1', serverErrClient);
+    expect(hTransient).toMatchObject({
+      fallbackKind: 'transient_error',
+      fallbackReason: 'Confluence page returned HTTP 500',
+    });
+
+    // 4. 10s deadline timeout -> transient_error
+    vi.useFakeTimers();
+    const pending = hydrate('SUP-1', {
+      requestJira: jira([twoLinks[1]]),
+      requestConfluence: () => new Promise<Res>(() => undefined),
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>);
+    await vi.advanceTimersByTimeAsync(HYDRATE_DEADLINE_MS);
+    expect(await pending).toMatchObject({
+      fallbackKind: 'transient_error',
+      fallbackReason: 'live hydrate exceeded 10s',
+    });
+  });
 });

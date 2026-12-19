@@ -17,22 +17,33 @@ import { MelangeFold } from './components/MelangeFold';
 import { SketchyFrame } from './components/SketchyFrame';
 import { ScentedCounterfactual } from './components/ScentedCounterfactual';
 import { QuickSetupCard, type PolicySearchHit, type SamplePreset } from './components/QuickSetupCard';
+import { CompactVerdictView } from './components/CompactVerdictView';
+import { LiveRecoveryBanner } from './components/LiveRecoveryBanner';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
 import { GuidedTour, TOUR_STEPS, hasCompletedTour, markTourCompleted } from './components/GuidedTour';
 import { copyTextSafely } from './lib/clipboard';
-import { formatEscalationBrief, formatGroupDisplay } from '../../src/summary';
+import {
+  classifyClientError,
+  detectJiraSurface,
+  pickPrimaryCallout,
+  resolveEffectiveFallbackKind,
+  type ForgeContextLike,
+  type JiraSurface,
+  type LiveClientError,
+} from './lib/surface';
+import { formatEscalationBrief, formatGroupDisplay, type FallbackKind } from '../../src/summary';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
 const seed = rawSeed as unknown as SeedFile;
 
 const FORGE_CONTEXT_TIMEOUT_MS = 10_000;
-const FALLBACK_SCENARIO_ID = 'FIN-408';
 
 export interface PanelPayload {
   report: VerificationReport;
   requestedKey?: string;
   fallbackReason?: string;
+  fallbackKind?: FallbackKind;
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
   candidateLinkCount?: number;
@@ -88,23 +99,6 @@ function currentClausesFor(scenario: Scenario): PolicyClause[] {
   return sorted.length > 0 ? sorted[sorted.length - 1].clauses : [];
 }
 
-function findFallbackScenario(id = FALLBACK_SCENARIO_ID): Scenario {
-  const s = seed.scenarios.find((x) => x.id === id);
-  if (!s) throw new Error(`seed scenario ${id} missing from seed/demo-data.json`);
-  return s;
-}
-
-function fallbackReasonOf(err: unknown): string {
-  const rec = err && typeof err === 'object' ? (err as { name?: unknown; message?: unknown }) : null;
-  const rawName = typeof rec?.name === 'string' ? rec.name : '';
-  const rawMsg =
-    err instanceof Error ? err.message : typeof rec?.message === 'string' ? rec.message : String(err);
-  const combined = `${rawName} ${rawMsg}`.trim();
-  return /authenticat|consent|allow access|NEEDS_AUTHENTICATION/i.test(combined)
-    ? 'SignetGate needs your one-time permission to read Jira and Confluence as you: reload the issue and accept the Allow access prompt if Jira shows one, then click Refresh'
-    : rawMsg || 'Live verification unavailable';
-}
-
 function isEmbeddedIframe(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -117,7 +111,7 @@ function isEmbeddedIframe(): boolean {
 async function getForgeContextWithTimeout(
   bridge: ForgeBridge,
   timeoutMs = FORGE_CONTEXT_TIMEOUT_MS,
-): Promise<{ issueKey?: string; contentId?: string }> {
+): Promise<{ issueKey?: string; contentId?: string; surface: JiraSurface }> {
   let timerId: ReturnType<typeof setTimeout> | undefined;
   try {
     const ctx = await Promise.race([
@@ -131,8 +125,13 @@ async function getForgeContextWithTimeout(
     if (!ctx || typeof ctx !== 'object') {
       throw new Error('Forge view.getContext() returned an empty context');
     }
-    const ext = (ctx as { extension?: { issue?: { key?: string }; content?: { id?: string } } }).extension;
-    return { issueKey: ext?.issue?.key, contentId: ext?.content?.id };
+    const forgeCtx = ctx as ForgeContextLike;
+    const ext = forgeCtx.extension;
+    return {
+      issueKey: ext?.issue?.key,
+      contentId: ext?.content?.id,
+      surface: detectJiraSurface(forgeCtx),
+    };
   } finally {
     if (timerId !== undefined) {
       clearTimeout(timerId);
@@ -142,7 +141,7 @@ async function getForgeContextWithTimeout(
 
 async function buildSeedPayload(
   scenario: Scenario,
-  opts?: { requestedKey?: string; fallbackReason?: string },
+  opts?: { requestedKey?: string; fallbackReason?: string; fallbackKind?: FallbackKind },
 ): Promise<PanelPayload> {
   const [report, payloadDigest] = await Promise.all([
     verify(scenario.request, scenario.policy, { fallbackUsed: true }),
@@ -153,6 +152,7 @@ async function buildSeedPayload(
     payloadDigest,
     requestedKey: opts?.requestedKey,
     fallbackReason: opts?.fallbackReason,
+    fallbackKind: opts?.fallbackKind,
     input: { request: scenario.request, policy: scenario.policy },
     scenario: {
       id: scenario.id,
@@ -168,10 +168,12 @@ async function buildSeedPayload(
 
 export default function App() {
   const [mode, setMode] = useState<'detecting' | 'forge' | 'confluence' | 'demo'>('detecting');
+  const [jiraSurface, setJiraSurface] = useState<JiraSurface>('issue-panel');
   const [confluencePageId, setConfluencePageId] = useState<string | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string>(seed.scenarios[0].id);
   const [liveIssueKey, setLiveIssueKey] = useState<string | undefined>(undefined);
   const [panelData, setPanelData] = useState<PanelPayload | null>(null);
+  const [liveError, setLiveError] = useState<LiveClientError | null>(null);
   const [loadingLive, setLoadingLive] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [postingReceipt, setPostingReceipt] = useState(false);
@@ -202,14 +204,25 @@ export default function App() {
 
   useEffect(() => {
     if (tourAutoStartedRef.current) return;
-    if (mode !== 'confluence' && !loadingLive && panelData?.report && panelData?.scenario) {
+    const isCompact = mode === 'forge' && jiraSurface === 'issue-context';
+    const fallbackKind = resolveEffectiveFallbackKind(mode, liveError, panelData);
+    const hasBlockedFallback =
+      fallbackKind === 'transient_error' || fallbackKind === 'no_access' || fallbackKind === 'consent_required';
+    if (
+      mode !== 'confluence' &&
+      !isCompact &&
+      !hasBlockedFallback &&
+      !loadingLive &&
+      panelData?.report &&
+      panelData?.scenario
+    ) {
       tourAutoStartedRef.current = true;
       if (!hasCompletedTour()) {
         setTourStep(0);
         setTourOpen(true);
       }
     }
-  }, [mode, loadingLive, panelData]);
+  }, [mode, jiraSurface, liveError, loadingLive, panelData]);
 
   useEffect(() => {
     if (tourOpen && TOUR_STEPS[tourStep]?.id === 'proof') {
@@ -251,6 +264,7 @@ export default function App() {
             return;
           }
 
+          setJiraSurface(ctx.surface);
           detectedKey = ctx.issueKey;
           setLiveIssueKey(detectedKey);
 
@@ -258,19 +272,13 @@ export default function App() {
             issueKey: detectedKey,
           })) as PanelPayload;
           if (!cancelled && seq === liveSeqRef.current) {
+            setLiveError(null);
+            setErrorMsg(null);
             setPanelData(res);
           }
         } catch (err) {
           if (cancelled || seq !== liveSeqRef.current) return;
-          const reason = fallbackReasonOf(err);
-          setErrorMsg(reason);
-          const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
-            requestedKey: detectedKey,
-            fallbackReason: reason,
-          });
-          if (!cancelled && seq === liveSeqRef.current) {
-            setPanelData(fallbackPayload);
-          }
+          setLiveError(classifyClientError(err));
         } finally {
           if (!cancelled && seq === liveSeqRef.current) setLoadingLive(false);
         }
@@ -308,6 +316,7 @@ export default function App() {
       if (!targetKey) {
         const ctx = await getForgeContextWithTimeout(bridge, FORGE_CONTEXT_TIMEOUT_MS);
         if (seq !== liveSeqRef.current) return;
+        setJiraSurface(ctx.surface);
         targetKey = ctx.issueKey;
         setLiveIssueKey(targetKey);
       }
@@ -316,17 +325,11 @@ export default function App() {
         issueKey: targetKey,
       })) as PanelPayload;
       if (seq !== liveSeqRef.current) return;
+      setLiveError(null);
       setPanelData(res);
     } catch (err) {
       if (seq !== liveSeqRef.current) return;
-      const reason = fallbackReasonOf(err);
-      setErrorMsg(reason);
-      const fallbackPayload = await buildSeedPayload(findFallbackScenario(), {
-        requestedKey: targetKey,
-        fallbackReason: reason,
-      });
-      if (seq !== liveSeqRef.current) return;
-      setPanelData(fallbackPayload);
+      setLiveError(classifyClientError(err));
     } finally {
       if (seq === liveSeqRef.current) setRefreshing(false);
     }
@@ -342,6 +345,7 @@ export default function App() {
       preset,
     })) as PanelPayload;
     if (seq === liveSeqRef.current) {
+      setLiveError(null);
       setErrorMsg(null);
       const usedPreset = res.createdPreset ?? preset;
       const inSpace = res.createdSpaceName ? ` in "${res.createdSpaceName}"` : '';
@@ -374,6 +378,7 @@ export default function App() {
       pageUrl: hit.url,
     })) as PanelPayload;
     if (seq === liveSeqRef.current) {
+      setLiveError(null);
       setErrorMsg(null);
       setCreatedNotice(null);
       setPanelData(res);
@@ -416,7 +421,11 @@ export default function App() {
     const payload = await buildSeedPayload(
       scenario,
       mode === 'forge'
-        ? { requestedKey: panelData?.requestedKey, fallbackReason: panelData?.fallbackReason }
+        ? {
+            requestedKey: panelData?.requestedKey,
+            fallbackReason: panelData?.fallbackReason,
+            fallbackKind: panelData?.fallbackKind ?? 'unlinked_policy',
+          }
         : undefined,
     );
     if (seq !== seedSeqRef.current) return;
@@ -461,13 +470,32 @@ export default function App() {
   const verdictMeta = VERDICT_META[verdict];
   const isSketchyVerdict = verdict === 'stale' || verdict === 'unverified';
   const isSketchyStaleness = Boolean(report?.stalenessProof.stale) || verdict === 'unverified';
-  const isForgeFallback = mode === 'forge' && Boolean(report?.fallbackUsed);
+  const isCompactSurface = mode === 'forge' && jiraSurface === 'issue-context';
+  const effectiveFallbackKind = resolveEffectiveFallbackKind(mode, liveError, panelData);
+  const isTransientError = effectiveFallbackKind === 'transient_error';
+  const isUnlinkedPolicy = effectiveFallbackKind === 'unlinked_policy';
+  const isAccessOrConsent =
+    effectiveFallbackKind === 'no_access' || effectiveFallbackKind === 'consent_required';
+  const isForgeFallback = mode === 'forge' && effectiveFallbackKind !== null;
+  const activeIssueKey = liveIssueKey ?? panelData?.requestedKey;
+  const effectiveFallbackReason =
+    liveError?.reason ?? panelData?.fallbackReason ?? 'Live verification temporarily unavailable';
   const showRequestedKey = Boolean(
     report && panelData?.requestedKey && panelData.requestedKey !== report.key,
   );
   const currentDigest = report?.stalenessProof.currentDigest ?? '';
   const approvedDigest = report?.stalenessProof.approvedDigest ?? '';
   const activeTourTarget = tourOpen ? TOUR_STEPS[tourStep]?.id : null;
+  const primaryCallout = report
+    ? pickPrimaryCallout({
+        report,
+        receiptTampered: panelData?.receiptTampered,
+        tamperedReceiptDetail: panelData?.tamperedReceiptDetail,
+        tamperedApprovers: panelData?.tamperedApprovers,
+        selfApprovalBlocked: panelData?.selfApprovalBlocked,
+        selfOverrideSuppressed: panelData?.selfOverrideSuppressed,
+      })
+    : null;
 
   const mainContent = report && scenario && (
     <main className="sg-main">
@@ -856,8 +884,29 @@ export default function App() {
     </nav>
   );
 
+  const compactContent = report && scenario && (
+    <CompactVerdictView
+      report={report}
+      approvals={scenario.approvals}
+      verdictLabel={verdictMeta.label}
+      verdictHeadline={verdictMeta.headline}
+      primaryCallout={primaryCallout}
+      isLiveForge={mode === 'forge' && !report.fallbackUsed}
+      copied={copied}
+      postingReceipt={postingReceipt}
+      receiptPosted={receiptPosted}
+      onCopyBrief={() => void copyBrief()}
+      onPostAuditReceipt={() => void handlePostAuditReceipt()}
+    />
+  );
+
+  const activeWorkspaceContent = isCompactSurface ? compactContent : mainContent;
+
   return (
-    <div className={`sg-shell ${tourOpen ? 'has-tour-open' : ''}`}>
+    <div
+      className={`sg-shell ${isCompactSurface ? 'sg-shell-compact' : ''} ${tourOpen ? 'has-tour-open' : ''}`}
+      data-surface={mode === 'forge' ? (isCompactSurface ? 'jira:issueContext' : 'jira:issuePanel') : mode}
+    >
       <header className="sg-topbar">
         <div className="sg-brand">
           <svg className="sg-mark-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -874,15 +923,17 @@ export default function App() {
           </div>
         </div>
         <div className="sg-header-actions">
-          <button
-            type="button"
-            className="sg-btn sg-btn-secondary sg-btn-compact"
-            onClick={startTour}
-            disabled={!panelData}
-          >
-            Tour
-          </button>
-          {report && (
+          {!isCompactSurface && !isTransientError && !isAccessOrConsent && (
+            <button
+              type="button"
+              className="sg-btn sg-btn-secondary sg-btn-compact"
+              onClick={startTour}
+              disabled={!panelData}
+            >
+              Tour
+            </button>
+          )}
+          {report && !isTransientError && !isAccessOrConsent && (
             <span
               className={`sg-status-badge ${report.fallbackUsed ? 'is-recorded' : 'is-live'}`}
               title={
@@ -901,7 +952,7 @@ export default function App() {
               type="button"
               className="sg-btn sg-btn-secondary sg-btn-compact"
               onClick={() => void refreshLiveIssue()}
-              disabled={refreshing || !panelData}
+              disabled={refreshing || loadingLive}
             >
               {refreshing ? 'Checking…' : 'Refresh'}
             </button>
@@ -916,15 +967,25 @@ export default function App() {
         </div>
       )}
 
-      {isForgeFallback && (
+      {isTransientError && (
+        <LiveRecoveryBanner
+          issueKey={activeIssueKey}
+          reason={effectiveFallbackReason}
+          retrying={refreshing || loadingLive}
+          onRetry={() => void refreshLiveIssue()}
+        />
+      )}
+
+      {(isUnlinkedPolicy || isAccessOrConsent) && effectiveFallbackKind && (
         <QuickSetupCard
-          requestedKey={panelData?.requestedKey}
-          fallbackReason={panelData?.fallbackReason}
+          requestedKey={activeIssueKey}
+          fallbackReason={effectiveFallbackReason}
+          fallbackKind={effectiveFallbackKind}
           defaultOpen
           isForgeMode
-          onCreateLivePolicy={handleCreateLivePolicy}
-          onSearchPolicies={handleSearchPolicies}
-          onLinkExistingPolicy={handleLinkExistingPolicy}
+          onCreateLivePolicy={isUnlinkedPolicy ? handleCreateLivePolicy : undefined}
+          onSearchPolicies={isUnlinkedPolicy ? handleSearchPolicies : undefined}
+          onLinkExistingPolicy={isUnlinkedPolicy ? handleLinkExistingPolicy : undefined}
         />
       )}
 
@@ -951,8 +1012,8 @@ export default function App() {
 
       {mode === 'demo' && scenarioTabs}
 
-      {report && scenario ? (
-        isForgeFallback ? (
+      {isTransientError || isAccessOrConsent ? null : report && scenario ? (
+        isUnlinkedPolicy ? (
           <details
             className="sg-samples-drawer"
             open={samplesOpen}
@@ -964,22 +1025,24 @@ export default function App() {
             </summary>
             <div className="sg-mt-12">
               {scenarioTabs}
-              {mainContent}
+              {activeWorkspaceContent}
             </div>
           </details>
         ) : (
-          mainContent
+          activeWorkspaceContent
         )
       ) : (
         <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
       )}
 
-      <GuidedTour
-        open={tourOpen}
-        stepIndex={tourStep}
-        onStepChange={setTourStep}
-        onClose={closeTour}
-      />
+      {!isCompactSurface && (
+        <GuidedTour
+          open={tourOpen}
+          stepIndex={tourStep}
+          onStepChange={setTourStep}
+          onClose={closeTour}
+        />
+      )}
     </div>
   );
 }
