@@ -278,19 +278,42 @@ check "pnpm-lock.yaml routes cleanly through pnpm" "$(v)" 0
 setup; echo '{"scripts":{"build":"exit 1","test:smoke":"exit 0"}}' > package.json
 check "full mode runs build" "$(v)" 1
 check "VERIFY_FAST=1 skips build" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
+setup; echo '{"scripts":{"lint":"exit 1"}}' > package.json
+check "node lint script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node lint script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 1"}}' > package.json
+check "node format:check script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node format:check script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 0"}}' > package.json
+check "node passing lint and format:check passes verify.sh" "$(v)" 0
 setup; mkdir backend; touch backend/requirements.txt; echo 'def f(:' > backend/app.py
 check "python syntax error in backend/ fails" "$(v)" 1
-setup; touch requirements.txt; mkdir -p backend/tests; printf 'def test_x():\n    assert False\n' > backend/tests/test_x.py
-check "root python project with failing (or unrunnable) nested tests fails" "$(v)" 1
 PYTEST_BIN="python3"
 [ -x "$KIT/.venv/bin/python" ] && PYTEST_BIN="$KIT/.venv/bin/python"
-if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
+HAS_RUFF=0
+if command -v ruff >/dev/null 2>&1 || "$PYTEST_BIN" -m ruff --version >/dev/null 2>&1; then
+  HAS_RUFF=1
+fi
+if [ "$HAS_RUFF" = "1" ]; then
+  setup; mkdir backend; touch backend/requirements.txt; printf 'import os\n\nx = 1\n' > backend/app.py
+  check "python ruff lint error (unused import) in backend/ fails" "$(v)" 1
+  setup; mkdir backend; touch backend/requirements.txt; printf 'x=1+2\n' > backend/app.py
+  check "python ruff format error in backend/ fails" "$(v)" 1
+  setup; mkdir backend; touch backend/requirements.txt; printf 'x = 1 + 2\n' > backend/app.py
+  check "python clean formatted file in backend/ passes ruff checks" "$(v)" 0
+  check "VERIFY_FAST=1 passes clean python file with ruff" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
+else
+  echo "SKIP  ruff not installed: python ruff gate cases (CI runs them)"
+fi
+setup; touch requirements.txt; mkdir -p backend/tests; printf 'def test_x():\n    assert False\n' > backend/tests/test_x.py
+check "root python project with failing (or unrunnable) nested tests fails" "$(v)" 1
+if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1 && [ "$HAS_RUFF" = "1" ]; then
   setup; touch requirements.txt; mkdir -p backend/app backend/tests; touch backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
+  printf 'from app.main import health\n\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
   check "pytest: backend/tests can import app from a root project" "$(v)" 0
 else
-  echo "SKIP  pytest not installed: nested-import pass case (CI runs it)"
+  echo "SKIP  pytest or ruff not installed: nested-import pass case (CI runs it)"
 fi
 
 # Worker 3's root tests/ run even without a root Python manifest (frontend/ + backend/ split)
@@ -299,20 +322,20 @@ check "root tests/ without any Python manifest still run (failing test fails)" "
 setup; mkdir -p backend tests frontend; touch backend/requirements.txt; echo '{}' > frontend/package.json
 printf 'def test_contract():\n    assert False\n' > tests/test_contract.py
 check "root tests/ run in frontend/ + backend/ split (failing test fails)" "$(v)" 1
-if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
+if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1 && [ "$HAS_RUFF" = "1" ]; then
   PYDIR="$(dirname "$PYTEST_BIN")"
   setup; mkdir -p backend/app backend/tests tests; touch backend/requirements.txt backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
+  printf 'from app.main import health\n\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
   check "pytest: root tests/ import backend app without a root manifest" "$(PATH="$PYDIR:$PATH" v)" 0
-  setup; printf '[tool.ruff]\nline-length = 100\n' > pyproject.toml
+  setup; printf '[tool.ruff]\ntarget-version = "py312"\n' > pyproject.toml
   mkdir -p backend/tests tests; touch backend/requirements.txt
-  printf 'import pathlib\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
+  printf 'import pathlib\n\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
   printf 'def test_root():\n    assert True\n' > tests/test_root.py
   PATH="$PYDIR:$PATH" v >/dev/null
   check "pytest: root tool-only pyproject does not re-run backend/tests" "$(wc -l < backend/tests/runs.log | tr -d ' ')" 1
 else
-  echo "SKIP  pytest not installed: root tests/ pass cases (CI runs them)"
+  echo "SKIP  pytest or ruff not installed: root tests/ pass cases (CI runs them)"
 fi
 
 # Placeholder path rules (Fix #1): scripts/app/ scanned, tests/fixtures/ excluded, .verify-paths respected
@@ -462,6 +485,8 @@ grep -q 'UserPromptSubmit' "$KIT/.claude/settings.json"; check ".claude/settings
 grep -q 'Read(\*\*/bun.lock)' "$KIT/.claude/settings.json"; check ".claude/settings.json denies reading bun.lock" "$?" 0
 grep -q 'bun install --frozen-lockfile' "$KIT/.github/workflows/verify.yml" && grep -q 'uv pip install --quiet pytest' "$KIT/.github/workflows/verify.yml"
 check "verify.yml installs bun lockfiles and pytest into the uv venv" "$?" 0
+grep -q 'uv pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml" && grep -q 'python -m pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml"
+check "verify.yml installs ruff alongside pytest" "$?" 0
 
 # Diff-aware Stop hooks + hash-based turn-start snapshot (Claude + Antigravity + linked worktree)
 setup; git init -q .; echo '{"scripts":{"typecheck":"exit 1"}}' > package.json

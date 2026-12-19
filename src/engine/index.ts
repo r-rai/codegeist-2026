@@ -6,18 +6,18 @@ import type {
   PolicyDoc,
   PolicyVersion,
   Scalar,
-  VerificationReport,
   Verdict,
-} from './contracts';
+  VerificationReport,
+} from "./contracts";
 
-export * from './contracts';
+export * from "./contracts";
 
 async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
-  const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 /** Compute deterministic Adapton digest over sorted clauses plus optional capability, destination, and governance snapshots. */
@@ -71,7 +71,7 @@ export function evaluateClause(
   clause: PolicyClause,
   payload: Record<string, Scalar>,
 ): { ok: boolean; actual: Scalar | null } {
-  if (!Object.prototype.hasOwnProperty.call(payload, clause.field)) {
+  if (!Object.hasOwn(payload, clause.field)) {
     return { ok: false, actual: null };
   }
   const actual = payload[clause.field];
@@ -80,25 +80,25 @@ export function evaluateClause(
   }
 
   switch (clause.op) {
-    case '<=':
-      return typeof actual === 'number' && typeof clause.value === 'number'
+    case "<=":
+      return typeof actual === "number" && typeof clause.value === "number"
         ? { ok: actual <= clause.value, actual }
         : { ok: false, actual };
-    case '<':
-      return typeof actual === 'number' && typeof clause.value === 'number'
+    case "<":
+      return typeof actual === "number" && typeof clause.value === "number"
         ? { ok: actual < clause.value, actual }
         : { ok: false, actual };
-    case '>=':
-      return typeof actual === 'number' && typeof clause.value === 'number'
+    case ">=":
+      return typeof actual === "number" && typeof clause.value === "number"
         ? { ok: actual >= clause.value, actual }
         : { ok: false, actual };
-    case '>':
-      return typeof actual === 'number' && typeof clause.value === 'number'
+    case ">":
+      return typeof actual === "number" && typeof clause.value === "number"
         ? { ok: actual > clause.value, actual }
         : { ok: false, actual };
-    case '==':
+    case "==":
       return { ok: actual === clause.value, actual };
-    case '!=':
+    case "!=":
       return { ok: actual !== clause.value, actual };
   }
 }
@@ -111,36 +111,36 @@ export function isClauseShadowedBy(tighter: PolicyClause, looser: PolicyClause):
   if (tighter.escalation && tighter.escalation !== looser.escalation) {
     return false;
   }
-  if (typeof tighter.value === 'number' && typeof looser.value === 'number') {
+  if (typeof tighter.value === "number" && typeof looser.value === "number") {
     const tv = tighter.value;
     const lv = looser.value;
     if (
-      (tighter.op === '<=' && looser.op === '<=' && tv < lv) ||
-      (tighter.op === '<' && looser.op === '<' && tv < lv) ||
-      (tighter.op === '<' && looser.op === '<=' && tv <= lv) ||
-      (tighter.op === '<=' && looser.op === '<' && tv < lv)
+      (tighter.op === "<=" && looser.op === "<=" && tv < lv) ||
+      (tighter.op === "<" && looser.op === "<" && tv < lv) ||
+      (tighter.op === "<" && looser.op === "<=" && tv <= lv) ||
+      (tighter.op === "<=" && looser.op === "<" && tv < lv)
     ) {
       return true;
     }
     if (
-      (tighter.op === '>=' && looser.op === '>=' && tv > lv) ||
-      (tighter.op === '>' && looser.op === '>' && tv > lv) ||
-      (tighter.op === '>' && looser.op === '>=' && tv >= lv) ||
-      (tighter.op === '>=' && looser.op === '>' && tv > lv)
+      (tighter.op === ">=" && looser.op === ">=" && tv > lv) ||
+      (tighter.op === ">" && looser.op === ">" && tv > lv) ||
+      (tighter.op === ">" && looser.op === ">=" && tv >= lv) ||
+      (tighter.op === ">=" && looser.op === ">" && tv > lv)
     ) {
       return true;
     }
-    if (tighter.op === '==' && looser.op !== '==') {
+    if (tighter.op === "==" && looser.op !== "==") {
       return evaluateClause(looser, { [looser.field]: tv }).ok;
     }
   }
-  if (tighter.op === '==' && looser.op === '!=' && tighter.value !== looser.value) {
+  if (tighter.op === "==" && looser.op === "!=" && tighter.value !== looser.value) {
     return true;
   }
   return false;
 }
 
-function extractCapabilityTags(capabilities: string[], prefix: 'D+:' | 'D-:'): Set<string> {
+function extractCapabilityTags(capabilities: string[], prefix: "D+:" | "D-:"): Set<string> {
   const tags = new Set<string>();
   for (const cap of capabilities) {
     if (cap.startsWith(prefix)) {
@@ -177,20 +177,20 @@ export async function verify(
 ): Promise<VerificationReport> {
   const t0 = performance.now();
   const fallbackUsed = Boolean(opts?.fallbackUsed);
-  const source: VerificationReport['source'] = fallbackUsed ? 'recorded-run' : 'live-atlassian';
+  const source: VerificationReport["source"] = fallbackUsed ? "recorded-run" : "live-atlassian";
 
   if (policy.versions.length === 0) {
     return {
       key: request.key,
-      verdict: 'unverified',
+      verdict: "unverified",
       difcProof: { ok: true, missingPlus: [], missingMinus: [], eligibleGroups: [] },
       policyDiffProof: { ok: true, witnesses: [], shadowedClauseIds: [] },
       honeyReport: { tripped: false, retiredClauseIds: [] },
       stalenessProof: {
         approvedVersion: 0,
         currentVersion: 0,
-        approvedDigest: '',
-        currentDigest: '',
+        approvedDigest: "",
+        currentDigest: "",
         stale: false,
         earlyCutoff: false,
       },
@@ -204,14 +204,12 @@ export async function verify(
   const currentVer = versions[versions.length - 1];
 
   const allCaps = request.approvals.flatMap((a) => a.capabilities);
-  const heldPlus = extractCapabilityTags(allCaps, 'D+:');
-  const heldMinus = extractCapabilityTags(allCaps, 'D-:');
+  const heldPlus = extractCapabilityTags(allCaps, "D+:");
+  const heldMinus = extractCapabilityTags(allCaps, "D-:");
 
   // 1. Adapton digest & demand-driven staleness check (compares oldest approval version)
   const approvedVersion =
-    request.approvals.length > 0
-      ? Math.min(...request.approvals.map((a) => a.policyVersion))
-      : 0;
+    request.approvals.length > 0 ? Math.min(...request.approvals.map((a) => a.policyVersion)) : 0;
   const approvedVerObj = versions.find((v) => v.version === approvedVersion);
   const digestByVersion = new Map<number, string>();
   const currentDigest = await computePolicyDigest(currentVer);
@@ -221,12 +219,12 @@ export async function verify(
     uniqueApprovalVersions.map(async (pv) => {
       if (digestByVersion.has(pv)) return;
       const vObj = versions.find((v) => v.version === pv);
-      digestByVersion.set(pv, vObj ? await computePolicyDigest(vObj) : '');
+      digestByVersion.set(pv, vObj ? await computePolicyDigest(vObj) : "");
     }),
   );
-  const approvedDigest = approvedVerObj ? (digestByVersion.get(approvedVersion) ?? '') : '';
+  const approvedDigest = approvedVerObj ? (digestByVersion.get(approvedVersion) ?? "") : "";
   const versionChanged = request.approvals.length > 0 && approvedVersion !== currentVer.version;
-  const earlyCutoff = versionChanged && approvedDigest !== '' && approvedDigest === currentDigest;
+  const earlyCutoff = versionChanged && approvedDigest !== "" && approvedDigest === currentDigest;
   const stale = versionChanged && !earlyCutoff;
 
   // Escalation overrides only endorse violations when signed on a policy version matching the current digest.
@@ -234,7 +232,7 @@ export async function verify(
     request.approvals
       .filter((a) => digestByVersion.get(a.policyVersion) === currentDigest)
       .flatMap((a) => a.capabilities),
-    'D+:',
+    "D+:",
   );
 
   // 2. NetPlumber clause evaluation & shadowed clause detection
@@ -309,7 +307,9 @@ export async function verify(
     }
   }
   const citedSet = new Set(request.citedClauseIds);
-  const unendorsedViolatedFields = new Set(witnesses.filter((w) => !w.endorsed).map((w) => w.field));
+  const unendorsedViolatedFields = new Set(
+    witnesses.filter((w) => !w.endorsed).map((w) => w.field),
+  );
   const retiredClauseIds: string[] = [];
   for (const retired of retiredById.values()) {
     const cited = citedSet.has(retired.id);
@@ -336,13 +336,13 @@ export async function verify(
   const quorumProof = { ok: quorumOk, required: requiredApprovers, satisfied: satisfiedApprovers };
 
   // 5. Verdict precedence (docs/SPEC.md §4)
-  let verdict: Verdict = 'verified';
+  let verdict: Verdict = "verified";
   if (request.approvals.length === 0) {
-    verdict = 'unverified'; // precedence #1 (CP1 review ruling); proofs above still render
+    verdict = "unverified"; // precedence #1 (CP1 review ruling); proofs above still render
   } else if (!difcOk || finalHoneyTripped || !quorumOk || witnesses.some((w) => !w.endorsed)) {
-    verdict = 'blocked';
+    verdict = "blocked";
   } else if (stale) {
-    verdict = 'stale';
+    verdict = "stale";
   }
 
   return {

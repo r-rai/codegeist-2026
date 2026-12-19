@@ -1,25 +1,39 @@
 // Shared deterministic verification, fallback, and audit-stamp service for panel resolvers and Rovo actions.
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { computePayloadDigest, verify } from './engine/index';
-import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport } from './engine/contracts';
-import { hydrate, hydratePolicyPage, type PolicyCache, type PolicyInspection, type Requester } from './adapter/hydrate';
-import { withDeadline } from './deadline';
-import { mapWithConcurrency } from './concurrency';
-import { formatAuditStampAdf, inferFallbackKind, type FallbackKind } from './summary';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import {
+  hydrate,
+  hydratePolicyPage,
+  type PolicyCache,
+  type PolicyInspection,
+  type Requester,
+} from "./adapter/hydrate";
+import { mapWithConcurrency } from "./concurrency";
+import { withDeadline } from "./deadline";
+import type {
+  ApprovalRequest,
+  PolicyDoc,
+  Scenario,
+  SeedFile,
+  VerificationReport,
+} from "./engine/contracts";
+import { computePayloadDigest, verify } from "./engine/index";
+import { type FallbackKind, formatAuditStampAdf, inferFallbackKind } from "./summary";
+
 export type { FallbackKind };
+
+import rawSeed from "../seed/demo-data.json";
 import {
   clearPolicyLink,
   loadAuditReceipt,
   recordPolicyLink,
   saveAuditReceipt,
   searchLinkedIssuesForPolicy,
-} from './store';
-import rawSeed from '../seed/demo-data.json';
+} from "./store";
 
-export { withDeadline } from './deadline';
+export { withDeadline } from "./deadline";
 
 const seed = rawSeed as unknown as SeedFile;
-const DEFAULT_SEED_ID = 'FIN-408';
+const DEFAULT_SEED_ID = "FIN-408";
 const POLICY_AUDIT_DEADLINE_MS = 12_000;
 const POLICY_AUDIT_ISSUE_LIMIT = 8;
 const POLICY_AUDIT_CONCURRENCY = 4;
@@ -27,13 +41,13 @@ const POLICY_AUDIT_CONCURRENCY = 4;
 export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 export const PAGE_ID_RE = /^\d+$/;
 export const CONSENT_PROMPT =
-  'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt';
+  "SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt";
 
 export { mapWithConcurrency };
 
 /** SPEC §3 Tier A fallback: `seed:<ID>` label -> same key -> FIN-408, always by id. */
 export function findSeed(labels: string[] = [], issueKey?: string): Scenario {
-  const labelled = labels.find((l) => l.startsWith('seed:'))?.slice(5);
+  const labelled = labels.find((l) => l.startsWith("seed:"))?.slice(5);
   for (const id of [labelled, issueKey, DEFAULT_SEED_ID]) {
     const match = seed.scenarios.find((s) => s.id === id);
     if (match) return match;
@@ -76,10 +90,10 @@ export interface VerifyServiceResult {
 }
 
 async function sha256Hex(text: string): Promise<string> {
-  const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 /** One path for panel and Rovo: hydrate -> verify, else the labelled Recorded Run with its reason. */
@@ -90,19 +104,21 @@ export async function verifyLiveOrRecorded(
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
   if (!requestedKey) {
-    h = { fallbackReason: 'no issue key in context', fallbackKind: 'transient_error' };
+    h = { fallbackReason: "no issue key in context", fallbackKind: "transient_error" };
   } else {
     try {
-      h = policyCache ? await hydrate(requestedKey, undefined, policyCache) : await hydrate(requestedKey);
+      h = policyCache
+        ? await hydrate(requestedKey, undefined, policyCache)
+        : await hydrate(requestedKey);
     } catch (e) {
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
       h = {
         fallbackReason: CONSENT_PROMPT,
-        fallbackKind: 'consent_required',
+        fallbackKind: "consent_required",
       };
     }
   }
-  if ('request' in h) {
+  if ("request" in h) {
     const [report, payloadDigest, savedReceipt] = await Promise.all([
       verify(h.request, h.policy),
       computePayloadDigest(h.request.payload, h.request.citedClauseIds, h.request.labels),
@@ -159,7 +175,7 @@ export async function verifyLiveOrRecorded(
       input: { request: h.request, policy: h.policy },
     };
   }
-  if (requestedKey && /^no Confluence policy page linked/i.test(h.fallbackReason ?? '')) {
+  if (requestedKey && /^no Confluence policy page linked/i.test(h.fallbackReason ?? "")) {
     await clearPolicyLink(requestedKey);
   }
   const s = findSeed(h.labels, requestedKey);
@@ -186,20 +202,29 @@ export async function postAuditComment(
   client: Requester = api.asUser(),
 ): Promise<{ ok: boolean; commentId?: string; verdict?: string; error?: string }> {
   const cleanKey = issueKey.trim().toUpperCase();
-  if (!ISSUE_KEY_RE.test(cleanKey)) return { ok: false, error: 'Invalid or missing issueKey' };
+  if (!ISSUE_KEY_RE.test(cleanKey)) return { ok: false, error: "Invalid or missing issueKey" };
 
   const result = await verifyLiveOrRecorded(cleanKey, true);
   if (result.report.fallbackUsed) {
     return {
       ok: false,
-      error: `Cannot post an audit stamp on Recorded Run fallback (${result.fallbackReason ?? 'no live policy linked'}).`,
+      error: `Cannot post an audit stamp on Recorded Run fallback (${result.fallbackReason ?? "no live policy linked"}).`,
     };
   }
 
-  const safeNote = note ? note.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 280) : undefined;
+  const safeNote = note
+    ? note
+        .replace(/\p{Cc}+/gu, " ")
+        .trim()
+        .slice(0, 280)
+    : undefined;
   const payloadDigest =
     result.payloadDigest ??
-    (await computePayloadDigest(result.input.request.payload, result.input.request.citedClauseIds, result.input.request.labels));
+    (await computePayloadDigest(
+      result.input.request.payload,
+      result.input.request.citedClauseIds,
+      result.input.request.labels,
+    ));
   const stampedAt = new Date().toISOString();
   const receiptHash = await sha256Hex(
     JSON.stringify({
@@ -227,8 +252,8 @@ export async function postAuditComment(
   );
 
   const res = await client.requestJira(route`/rest/api/3/issue/${cleanKey}/comment`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ body }),
   });
   if (!res.ok) {
@@ -265,7 +290,7 @@ export interface PolicyBlastRadiusResult {
 export async function auditPolicyBlastRadius(
   pageId: string,
   client: Requester = api.asUser(),
-  label = 'policy audit',
+  label = "policy audit",
   policyCache?: PolicyCache,
 ): Promise<PolicyBlastRadiusResult> {
   return withDeadline(POLICY_AUDIT_DEADLINE_MS, label, async () => {
@@ -284,7 +309,9 @@ export async function auditPolicyBlastRadius(
       verifyLiveOrRecorded(k, true, cache),
     );
     // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
-    const liveReports = verifications.filter((r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId);
+    const liveReports = verifications.filter(
+      (r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId,
+    );
     return { inspection, liveReports, totalLinkedCount };
   });
 }

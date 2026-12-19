@@ -1,32 +1,32 @@
 // Shared plain-language presentation formatters for Jira panel, Confluence byline, Rovo actions, and audit stamps.
-import type { ClauseOp, Scalar } from './engine/contracts';
+import type { ClauseOp, Scalar } from "./engine/contracts";
 
 const UPPER_ACRONYMS = new Set([
-  'cfo',
-  'dpo',
-  'dpia',
-  'eu',
-  'hr',
-  'id',
-  'it',
-  'pii',
-  'po',
-  'pto',
-  'sla',
-  'sop',
-  'uk',
-  'url',
-  'us',
-  'usd',
+  "cfo",
+  "dpo",
+  "dpia",
+  "eu",
+  "hr",
+  "id",
+  "it",
+  "pii",
+  "po",
+  "pto",
+  "sla",
+  "sop",
+  "uk",
+  "url",
+  "us",
+  "usd",
 ]);
 
 const OPERATOR_PHRASES: Record<ClauseOp, string> = {
-  '<': 'less than',
-  '<=': 'at most',
-  '>': 'greater than',
-  '>=': 'at least',
-  '==': 'equal to',
-  '!=': 'not equal to',
+  "<": "less than",
+  "<=": "at most",
+  ">": "greater than",
+  ">=": "at least",
+  "==": "equal to",
+  "!=": "not equal to",
 };
 
 function formatToken(token: string, capitalizeFirst: boolean): string {
@@ -42,16 +42,17 @@ function formatToken(token: string, capitalizeFirst: boolean): string {
  */
 export function formatFieldLabel(field: string): string {
   const trimmed = field.trim();
-  if (!trimmed) return '';
+  if (!trimmed) return "";
   if (!/[_-]/.test(trimmed) && /\s/.test(trimmed)) {
     return trimmed;
   }
   const rawTokens = trimmed.split(/[_-\s]+/).filter(Boolean);
   if (rawTokens.length === 0) return trimmed;
 
-  const hasTrailingUsd = rawTokens.length > 1 && rawTokens[rawTokens.length - 1].toLowerCase() === 'usd';
+  const hasTrailingUsd =
+    rawTokens.length > 1 && rawTokens[rawTokens.length - 1].toLowerCase() === "usd";
   const mainTokens = hasTrailingUsd ? rawTokens.slice(0, -1) : rawTokens;
-  const formatted = mainTokens.map((tok, i) => formatToken(tok, i === 0)).join(' ');
+  const formatted = mainTokens.map((tok, i) => formatToken(tok, i === 0)).join(" ");
   return hasTrailingUsd ? `${formatted} (USD)` : formatted;
 }
 
@@ -64,19 +65,19 @@ export function formatScalar(
   value: Scalar | null,
   opts?: { maximumFractionDigits?: number },
 ): string {
-  if (value === null) return 'missing';
-  if (typeof value === 'number') {
+  if (value === null) return "missing";
+  if (typeof value === "number") {
     const numberOpts =
       opts?.maximumFractionDigits !== undefined
         ? { maximumFractionDigits: opts.maximumFractionDigits }
         : undefined;
     const isUsd = /(?:^|[_-])usd$/i.test(field.trim());
     if (isUsd) {
-      const sign = value < 0 ? '-' : '';
-      const absFormatted = Math.abs(value).toLocaleString('en-US', numberOpts);
+      const sign = value < 0 ? "-" : "";
+      const absFormatted = Math.abs(value).toLocaleString("en-US", numberOpts);
       return `${sign}$${absFormatted}`;
     }
-    return value.toLocaleString('en-US', numberOpts);
+    return value.toLocaleString("en-US", numberOpts);
   }
   return value;
 }
@@ -97,7 +98,7 @@ export function formatGroupDisplay(name: string): string {
     .split(/[-_]+/)
     .filter(Boolean)
     .map((word) => formatToken(word, true))
-    .join(' ');
+    .join(" ");
 }
 
 /**
@@ -105,8 +106,11 @@ export function formatGroupDisplay(name: string): string {
  * the tag in plain Title Case (e.g. `D+:treasury-principal-override` -> `Treasury Principal Override`).
  */
 export function formatCapabilityLabel(tag: string): string {
-  const stripped = tag.trim().replace(/^(?:D[+-]|sec|int):/i, '').trim();
-  if (!stripped) return '';
+  const stripped = tag
+    .trim()
+    .replace(/^(?:D[+-]|sec|int):/i, "")
+    .trim();
+  if (!stripped) return "";
   if (!/[-_]/.test(stripped)) {
     return formatToken(stripped, true);
   }
@@ -114,5 +118,5 @@ export function formatCapabilityLabel(tag: string): string {
     .split(/[-_]+/)
     .filter(Boolean)
     .map((word) => formatToken(word, true))
-    .join(' ');
+    .join(" ");
 }

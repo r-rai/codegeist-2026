@@ -1,6 +1,6 @@
-import type { Approval, VerificationReport, Verdict } from '@signet/engine';
-import { SketchyFrame } from './SketchyFrame';
-import type { PrimaryCallout } from '../lib/surface';
+import type { Approval, Verdict, VerificationReport } from "@signet/engine";
+import type { PrimaryCallout } from "../lib/surface";
+import { SketchyFrame } from "./SketchyFrame";
 
 interface CompactVerdictViewProps {
   report: VerificationReport;
@@ -35,8 +35,8 @@ export function CompactVerdictView({
   onPostAuditReceipt,
 }: CompactVerdictViewProps) {
   const verdict: Verdict = report.verdict;
-  const isSketchyVerdict = verdict === 'stale' || verdict === 'unverified';
-  const showCopyBrief = verdict === 'blocked' || verdict === 'stale';
+  const isSketchyVerdict = verdict === "stale" || verdict === "unverified";
+  const showCopyBrief = verdict === "blocked" || verdict === "stale";
   const showPostReceipt = !showCopyBrief && isLiveForge;
 
   return (
@@ -45,7 +45,7 @@ export function CompactVerdictView({
         <SketchyFrame
           enabled={isSketchyVerdict}
           seedKey={report.key}
-          tone={verdict === 'unverified' ? 'unverified' : 'stale'}
+          tone={verdict === "unverified" ? "unverified" : "stale"}
           className={`sg-verdict sg-verdict-compact sg-vsup-${verdict}`}
         >
           <div className="sg-compact-head">
@@ -53,7 +53,7 @@ export function CompactVerdictView({
             <span className="sg-compact-meta">
               {approvals.length === 0
                 ? `0 approvals · v${report.stalenessProof.currentVersion}`
-                : `${approvals.length} ${approvals.length === 1 ? 'approval' : 'approvals'} · v${report.stalenessProof.currentVersion}`}
+                : `${approvals.length} ${approvals.length === 1 ? "approval" : "approvals"} · v${report.stalenessProof.currentVersion}`}
             </span>
           </div>
 
@@ -73,7 +73,7 @@ export function CompactVerdictView({
                   className="sg-btn sg-btn-primary sg-compact-primary-btn"
                   onClick={onCopyBrief}
                 >
-                  {copied ? 'Copied to clipboard' : 'Copy escalation brief'}
+                  {copied ? "Copied to clipboard" : "Copy escalation brief"}
                 </button>
               ) : (
                 <button
@@ -83,17 +83,18 @@ export function CompactVerdictView({
                   onClick={onPostAuditReceipt}
                 >
                   {postingReceipt
-                    ? 'Posting receipt…'
+                    ? "Posting receipt…"
                     : receiptPosted
-                      ? 'Audit receipt posted'
-                      : 'Post audit receipt'}
+                      ? "Audit receipt posted"
+                      : "Post audit receipt"}
                 </button>
               )}
             </div>
           )}
 
           <p className="sg-compact-cue">
-            Open the main <strong>SignetGate</strong> issue panel for clause diff, what-if simulator, and proof.
+            Open the main <strong>SignetGate</strong> issue panel for clause diff, what-if
+            simulator, and proof.
           </p>
         </SketchyFrame>
       </section>

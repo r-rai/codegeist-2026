@@ -1,12 +1,12 @@
-import type { ClauseWitness, PolicyClause, Scalar } from '@signet/engine';
-import { SketchyFrame } from './SketchyFrame';
-import { clauseLink } from '../../../src/summary';
+import type { ClauseWitness, PolicyClause, Scalar } from "@signet/engine";
 import {
   formatCapabilityLabel,
   formatFieldLabel,
   formatOperatorPhrase,
   formatScalar,
-} from '../../../src/presentation';
+} from "../../../src/presentation";
+import { clauseLink } from "../../../src/summary";
+import { SketchyFrame } from "./SketchyFrame";
 
 interface MelangeFoldProps {
   witnesses: ClauseWitness[];
@@ -20,30 +20,30 @@ interface MelangeFoldProps {
 
 function describeMismatchDelta(witness: ClauseWitness): string {
   if (witness.actual === null) {
-    return 'Missing field';
+    return "Missing field";
   }
-  if (typeof witness.actual === 'number' && typeof witness.expected === 'number') {
+  if (typeof witness.actual === "number" && typeof witness.expected === "number") {
     const diff = witness.actual - witness.expected;
     const absDiff = formatScalar(witness.field, Math.abs(diff));
-    if (witness.op === '<' && witness.actual === witness.expected) {
-      return `Must be ${formatOperatorPhrase('<')} ${formatScalar(witness.field, witness.expected)}`;
+    if (witness.op === "<" && witness.actual === witness.expected) {
+      return `Must be ${formatOperatorPhrase("<")} ${formatScalar(witness.field, witness.expected)}`;
     }
-    if (witness.op === '>' && witness.actual === witness.expected) {
-      return `Must be ${formatOperatorPhrase('>')} ${formatScalar(witness.field, witness.expected)}`;
+    if (witness.op === ">" && witness.actual === witness.expected) {
+      return `Must be ${formatOperatorPhrase(">")} ${formatScalar(witness.field, witness.expected)}`;
     }
-    if (witness.op === '<=' || witness.op === '<') {
+    if (witness.op === "<=" || witness.op === "<") {
       if (witness.expected > 0 && witness.actual / witness.expected >= 2) {
         return `+${absDiff} over (${(witness.actual / witness.expected).toFixed(1)}×)`;
       }
       return `+${absDiff} over`;
     }
-    if (witness.op === '>=' || witness.op === '>') {
+    if (witness.op === ">=" || witness.op === ">") {
       return `-${absDiff} below`;
     }
-    if (witness.op === '==') {
+    if (witness.op === "==") {
       return diff >= 0 ? `+${absDiff} off` : `-${absDiff} off`;
     }
-    return 'Equal (must differ)';
+    return "Equal (must differ)";
   }
   return `≠ ${formatScalar(witness.field, witness.expected)}`;
 }
@@ -92,7 +92,7 @@ export function MelangeFold({
         </div>
         {witnesses.length > 0 && (
           <span className="sg-melange-count">
-            {witnesses.length} {witnesses.length === 1 ? 'mismatch' : 'mismatches'}
+            {witnesses.length} {witnesses.length === 1 ? "mismatch" : "mismatches"}
           </span>
         )}
       </div>
@@ -113,7 +113,7 @@ export function MelangeFold({
                   enabled={!w.endorsed}
                   seedKey={w.clauseId}
                   tone="blocked"
-                  className={`sg-melange-row ${w.endorsed ? 'is-endorsed' : 'is-unendorsed'}`}
+                  className={`sg-melange-row ${w.endorsed ? "is-endorsed" : "is-unendorsed"}`}
                 >
                   <div className="sg-melange-face sg-melange-policy">
                     <div className="sg-melange-face-top">
@@ -133,11 +133,9 @@ export function MelangeFold({
                         anchor.length > 0 && <span className="sg-anchor">#{anchor}</span>
                       )}
                       <span
-                        className={`sg-endorse ${
-                          w.endorsed ? 'is-endorsed' : 'is-unendorsed'
-                        }`}
+                        className={`sg-endorse ${w.endorsed ? "is-endorsed" : "is-unendorsed"}`}
                       >
-                        {w.endorsed ? 'Override signed' : 'Needs override'}
+                        {w.endorsed ? "Override signed" : "Needs override"}
                       </span>
                     </div>
                     <div className="sg-melange-expr">
@@ -182,7 +180,7 @@ export function MelangeFold({
                     </div>
                     <div className="sg-melange-expr">
                       <span className="sg-plane-label">Ticket</span>
-                      <code className={isMissing ? 'sg-val-missing' : 'sg-val-actual'}>
+                      <code className={isMissing ? "sg-val-missing" : "sg-val-actual"}>
                         {formatScalar(w.field, w.actual)}
                       </code>
                     </div>
@@ -209,8 +207,12 @@ export function MelangeFold({
                 />
               </svg>
               <span>
-                {c.id} · {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)} {formatScalar(c.field, c.value)}{' '}
-                (ticket: {Object.hasOwn(payload, c.field) ? formatScalar(c.field, payload[c.field]) : 'missing'})
+                {c.id} · {formatFieldLabel(c.field)} {formatOperatorPhrase(c.op)}{" "}
+                {formatScalar(c.field, c.value)} (ticket:{" "}
+                {Object.hasOwn(payload, c.field)
+                  ? formatScalar(c.field, payload[c.field])
+                  : "missing"}
+                )
               </span>
             </li>
           ))}
@@ -219,12 +221,14 @@ export function MelangeFold({
 
       {shadowedClauseIds.length > 0 && (
         <div className="sg-shadowed-box">
-          <span className="sg-shadowed-label">Tighter rule supersedes:</span>{' '}
+          <span className="sg-shadowed-label">Tighter rule supersedes:</span>{" "}
           {shadowedClauseIds.map((id) => {
             const c = clauseById.get(id);
             return (
               <span key={id} className="sg-shadowed-chip">
-                {c ? `${id} (${formatFieldLabel(c.field)} ${formatOperatorPhrase(c.op)} ${formatScalar(c.field, c.value)})` : id}
+                {c
+                  ? `${id} (${formatFieldLabel(c.field)} ${formatOperatorPhrase(c.op)} ${formatScalar(c.field, c.value)})`
+                  : id}
               </span>
             );
           })}

@@ -33,8 +33,8 @@ Quota: check `/usage` (5h % and weekly %) before every `opus` run and log it at 
 - Fast / Full / Pre-submit gate: `VERIFY_FAST=1 ./scripts/verify.sh` | `./scripts/verify.sh` | `VERIFY_SUBMIT=1 ./scripts/verify.sh`
 - Pre-submit sanity: `bash scripts/cleanup-for-submit.sh` (`--apply` removes `templates/` once SPEC/GOALS/README exist)
 - Install + offline check: `bash scripts/quickstart.sh`
-- Root (Forge + kernel + tests): `npm run typecheck` · `npm run test:smoke` · `npm run bench -- --check` (from CP2)
-- Frontend: `npm --prefix frontend run dev` (local Demo Mode, `localhost:5173`) · `npm --prefix frontend run build` (builds the `frontend/dist` that Forge serves)
+- Root (Forge + kernel + tests): `npm run lint` · `npm run format:check` · `npm run format` · `npm run typecheck` · `npm run test:smoke` · `npm run bench -- --check` (from CP2)
+- Frontend: `npm --prefix frontend run lint` · `npm --prefix frontend run format:check` · `npm --prefix frontend run format` · `npm --prefix frontend run dev` (local Demo Mode, `localhost:5173`) · `npm --prefix frontend run build` (builds the `frontend/dist` that Forge serves)
 - Forge: `forge lint` · `forge deploy -e development` · `forge install --demo-site` · `forge tunnel` (production deploy + sharing link at CP3)
 
 ## Architecture & Swarm Locks

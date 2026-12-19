@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Politeness = 'polite' | 'assertive';
+export type Politeness = "polite" | "assertive";
 
 export interface LiveAnnouncementState {
   polite: string;
@@ -14,9 +14,9 @@ export interface LiveAnnouncementState {
  * reliably re-announce it without moving keyboard focus.
  */
 export function useLiveAnnouncer() {
-  const [polite, setPolite] = useState('');
-  const [assertive, setAssertive] = useState('');
-  const currentRef = useRef<LiveAnnouncementState>({ polite: '', assertive: '' });
+  const [polite, setPolite] = useState("");
+  const [assertive, setAssertive] = useState("");
+  const currentRef = useRef<LiveAnnouncementState>({ polite: "", assertive: "" });
   const frameRef = useRef<{ polite: number | null; assertive: number | null }>({
     polite: null,
     assertive: null,
@@ -25,7 +25,7 @@ export function useLiveAnnouncer() {
   const cancelPending = useCallback((level: Politeness) => {
     const id = frameRef.current[level];
     if (id !== null) {
-      if (typeof cancelAnimationFrame === 'function') {
+      if (typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(id);
       } else {
         clearTimeout(id);
@@ -36,24 +36,24 @@ export function useLiveAnnouncer() {
 
   useEffect(() => {
     return () => {
-      cancelPending('polite');
-      cancelPending('assertive');
+      cancelPending("polite");
+      cancelPending("assertive");
     };
   }, [cancelPending]);
 
   const announce = useCallback(
-    (message: string, politeness: Politeness = 'polite') => {
+    (message: string, politeness: Politeness = "polite") => {
       const trimmed = message.trim();
       if (!trimmed) return;
 
       cancelPending(politeness);
-      const setter = politeness === 'assertive' ? setAssertive : setPolite;
+      const setter = politeness === "assertive" ? setAssertive : setPolite;
 
       if (currentRef.current[politeness] === trimmed) {
-        currentRef.current[politeness] = '';
-        setter('');
+        currentRef.current[politeness] = "";
+        setter("");
         const schedule =
-          typeof requestAnimationFrame === 'function'
+          typeof requestAnimationFrame === "function"
             ? requestAnimationFrame
             : (cb: () => void) => setTimeout(cb, 0) as unknown as number;
         frameRef.current[politeness] = schedule(() => {

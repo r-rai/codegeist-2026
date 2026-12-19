@@ -6,6 +6,9 @@
   "scripts": {
     "prepare": "if [ -z \"${CI:-}\" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -d \"$(git rev-parse --show-toplevel)/.githooks\" ]; then git config core.hooksPath .githooks || true; fi",
     "dev": "vite",
+    "lint": "biome check .",
+    "format:check": "biome format .",
+    "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "build": "vite build"
   },
@@ -15,6 +18,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

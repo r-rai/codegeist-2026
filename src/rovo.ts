@@ -1,28 +1,28 @@
 // Rovo agent deterministic actions: verify-approval, simulate-what-if, audit-policy-impact, post-audit-stamp.
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { verify } from './engine/index';
-import type { PolicyClause, VerificationReport } from './engine/contracts';
-import type { PolicyCache } from './adapter/hydrate';
-import { normalize, pageIdFromUrl } from './adapter/parse';
-import { formatActionSummary } from './summary';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import type { PolicyCache } from "./adapter/hydrate";
+import { normalize, pageIdFromUrl } from "./adapter/parse";
+import type { PolicyClause, VerificationReport } from "./engine/contracts";
+import { verify } from "./engine/index";
 import {
   formatCapabilityLabel,
   formatFieldLabel,
   formatGroupDisplay,
   formatOperatorPhrase,
   formatScalar,
-} from './presentation';
+} from "./presentation";
 import {
+  auditPolicyBlastRadius,
   CONSENT_PROMPT,
   ISSUE_KEY_RE,
-  auditPolicyBlastRadius,
   mapWithConcurrency,
   postAuditComment,
   verifyLiveOrRecorded,
   withDeadline,
-} from './service';
+} from "./service";
+import { formatActionSummary } from "./summary";
 
-const ORDERING_OPS = new Set(['<', '<=', '>', '>=']);
+const ORDERING_OPS = new Set(["<", "<=", ">", ">="]);
 
 function formatActionError(e: unknown, prefix: string): string {
   if (e instanceof NeedsAuthenticationError) {
@@ -38,15 +38,20 @@ function cleanKey(raw: string | undefined): string | undefined {
 
 /** Compute exact safe numeric boundary for a field across active policy clauses. */
 function computeSafeBoundary(clauses: PolicyClause[], field: string): number | null {
-  const numeric = clauses.filter((c) => c.field === field && ORDERING_OPS.has(c.op) && typeof c.value === 'number');
+  const numeric = clauses.filter(
+    (c) => c.field === field && ORDERING_OPS.has(c.op) && typeof c.value === "number",
+  );
   if (numeric.length === 0) return null;
   let upper: number | null = null;
   let lower: number | null = null;
   for (const c of numeric) {
     const v = c.value as number;
-    const step = Number.isInteger(v) && Math.abs(v) >= 10 ? 1 : Math.max(0.01, Number((Math.abs(v) * 0.01).toFixed(4)));
-    const candidate = c.op === '<' ? v - step : c.op === '>' ? v + step : v;
-    if (c.op === '<=' || c.op === '<') {
+    const step =
+      Number.isInteger(v) && Math.abs(v) >= 10
+        ? 1
+        : Math.max(0.01, Number((Math.abs(v) * 0.01).toFixed(4)));
+    const candidate = c.op === "<" ? v - step : c.op === ">" ? v + step : v;
+    if (c.op === "<=" || c.op === "<") {
       upper = upper === null ? candidate : Math.min(upper, candidate);
     } else {
       lower = lower === null ? candidate : Math.max(lower, candidate);
@@ -96,11 +101,18 @@ export async function simulateWhatIfAction(payload: {
   const numericFields = [
     ...new Set(
       clauses
-        .filter((c) => ORDERING_OPS.has(c.op) && typeof c.value === 'number' && typeof request.payload[c.field] === 'number')
+        .filter(
+          (c) =>
+            ORDERING_OPS.has(c.op) &&
+            typeof c.value === "number" &&
+            typeof request.payload[c.field] === "number",
+        )
         .map((c) => c.field),
     ),
   ];
-  const violatedField = result.report.policyDiffProof.witnesses.find((w) => numericFields.includes(w.field))?.field;
+  const violatedField = result.report.policyDiffProof.witnesses.find((w) =>
+    numericFields.includes(w.field),
+  )?.field;
   const targetField = payload?.field?.trim() || violatedField || numericFields[0];
 
   if (!targetField) {
@@ -113,9 +125,11 @@ export async function simulateWhatIfAction(payload: {
 
   const rawProposed = payload?.proposedValue;
   const parsedProposed =
-    rawProposed !== undefined && rawProposed !== '' ? normalize(String(rawProposed)) : computeSafeBoundary(clauses, targetField);
+    rawProposed !== undefined && rawProposed !== ""
+      ? normalize(String(rawProposed))
+      : computeSafeBoundary(clauses, targetField);
 
-  if (parsedProposed === null || typeof parsedProposed !== 'number') {
+  if (parsedProposed === null || typeof parsedProposed !== "number") {
     return {
       summary: `${result.report.key}: could not determine a numeric counterfactual for ${formatFieldLabel(targetField)}.`,
       currentReport: result.report,
@@ -131,27 +145,35 @@ export async function simulateWhatIfAction(payload: {
 
   const lines = [
     ...(result.report.fallbackUsed
-      ? [`Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? 'no live issue requested'})`]
+      ? [
+          `Recorded Run of ${result.report.key} (live data unavailable for ${result.requestedKey ?? result.report.key}: ${result.fallbackReason ?? "no live issue requested"})`,
+        ]
       : []),
-    `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'}):`,
+    `What-if simulation for ${result.report.key} (${result.report.fallbackUsed ? "Recorded Run" : "Live Atlassian"}):`,
     `Current: ${formatFieldLabel(targetField)} is ${formatScalar(targetField, request.payload[targetField] ?? null)} -> ${result.report.verdict.toUpperCase()}`,
     `Simulated: ${formatFieldLabel(targetField)} is ${formatScalar(targetField, parsedProposed)} -> ${simReport.verdict.toUpperCase()}`,
   ];
-  if (simReport.verdict === 'stale') {
-    lines.push('Note: The simulated value passes active policy rules, but sign-off predates the policy edit so re-approval is still required.');
+  if (simReport.verdict === "stale") {
+    lines.push(
+      "Note: The simulated value passes active policy rules, but sign-off predates the policy edit so re-approval is still required.",
+    );
   } else if (simReport.policyDiffProof.witnesses.length > 0) {
     lines.push(
-      `Remaining broken rules: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${formatFieldLabel(w.field)} ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`).join(', ')}`,
+      `Remaining broken rules: ${simReport.policyDiffProof.witnesses.map((w) => `${w.clauseId} (${formatFieldLabel(w.field)} ${formatOperatorPhrase(w.op)} ${formatScalar(w.field, w.expected)})`).join(", ")}`,
     );
   } else if (simReport.honeyReport.tripped) {
-    lines.push(`Blocked by retired rule citation: ${simReport.honeyReport.retiredClauseIds.join(', ')}`);
+    lines.push(
+      `Blocked by retired rule citation: ${simReport.honeyReport.retiredClauseIds.join(", ")}`,
+    );
   }
   if (simReport.difcProof.eligibleGroups.length > 0) {
-    lines.push(`Eligible approvers: ${simReport.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
+    lines.push(
+      `Eligible approvers: ${simReport.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}`,
+    );
   }
 
   return {
-    summary: lines.join('\n'),
+    summary: lines.join("\n"),
     field: targetField,
     simulatedValue: parsedProposed,
     currentVerdict: result.report.verdict,
@@ -163,24 +185,27 @@ export async function simulateWhatIfAction(payload: {
 
 /** Action 3: audit-policy-impact (GET) — project queue triage OR Confluence policy blast-radius audit. */
 export async function auditPolicyImpactAction(payload: { target?: string }) {
-  const raw = payload?.target?.trim() ?? '';
+  const raw = payload?.target?.trim() ?? "";
   if (!raw) {
-    return { summary: 'Please provide a Jira project key (e.g. FIN), Jira issue key (e.g. FIN-1), or Confluence policy page ID/URL.' };
+    return {
+      summary:
+        "Please provide a Jira project key (e.g. FIN), Jira issue key (e.g. FIN-1), or Confluence policy page ID/URL.",
+    };
   }
 
   // Case A: Jira project key (e.g., "FIN") -> triage latest issues in that project under asUser().
-  if (/^[A-Z][A-Z0-9_]{0,19}$/i.test(raw) && !raw.includes('-')) {
+  if (/^[A-Z][A-Z0-9_]{0,19}$/i.test(raw) && !raw.includes("-")) {
     const projectKey = raw.toUpperCase();
     const client = api.asUser();
     try {
       return await withDeadline(12_000, `project ${projectKey} audit`, async () => {
         const res = await client.requestJira(route`/rest/api/3/search/jql`, {
-          method: 'POST',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
           body: JSON.stringify({
             jql: `project = "${projectKey}" ORDER BY updated DESC`,
             maxResults: 8,
-            fields: ['key'],
+            fields: ["key"],
           }),
         });
         if (!res.ok) {
@@ -192,13 +217,15 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
           return { summary: `No Jira issues found in project ${projectKey}.` };
         }
         const policyCache: PolicyCache = new Map();
-        const results = await mapWithConcurrency(keys, 4, (k) => verifyLiveOrRecorded(k, true, policyCache));
+        const results = await mapWithConcurrency(keys, 4, (k) =>
+          verifyLiveOrRecorded(k, true, policyCache),
+        );
         // A fallback row carries the seed scenario's proofs; never attach them to the live key.
         const rows = results.map((r) =>
           r.report.fallbackUsed
             ? {
                 key: r.requestedKey ?? r.report.key,
-                verdict: 'unlinked' as const,
+                verdict: "unlinked" as const,
                 source: r.report.source,
                 witnesses: [] as string[],
                 approvers: [] as string[],
@@ -216,15 +243,15 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         const lines = [
           `Project ${projectKey} SignetGate Triage (${rows.length} issues):`,
           ...rows.map((row) =>
-            row.source === 'recorded-run'
-              ? `- ${row.key}: UNLINKED/FALLBACK (${row.reason ?? 'no policy linked'})`
-              : `- ${row.key}: ${row.verdict.toUpperCase()}${row.witnesses.length ? ` [${row.witnesses.join(', ')}]` : ''}${row.approvers.length ? ` -> escalate to ${row.approvers.join(', ')}` : ''}`,
+            row.source === "recorded-run"
+              ? `- ${row.key}: UNLINKED/FALLBACK (${row.reason ?? "no policy linked"})`
+              : `- ${row.key}: ${row.verdict.toUpperCase()}${row.witnesses.length ? ` [${row.witnesses.join(", ")}]` : ""}${row.approvers.length ? ` -> escalate to ${row.approvers.join(", ")}` : ""}`,
           ),
         ];
-        return { summary: lines.join('\n'), projectKey, issues: rows };
+        return { summary: lines.join("\n"), projectKey, issues: rows };
       });
     } catch (e) {
-      return { summary: formatActionError(e, 'Project triage failed') };
+      return { summary: formatActionError(e, "Project triage failed") };
     }
   }
 
@@ -237,7 +264,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     pageId = res.input.policy.pageId;
     if (res.report.fallbackUsed) {
       return {
-        summary: `No live Confluence policy linked to ${raw.toUpperCase()} (${res.fallbackReason ?? 'unlinked'}).`,
+        summary: `No live Confluence policy linked to ${raw.toUpperCase()} (${res.fallbackReason ?? "unlinked"}).`,
       };
     }
   }
@@ -249,12 +276,12 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
     const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(
       pageId,
       client,
-      'policy audit',
+      "policy audit",
       policyCache,
     );
     if (!inspection.hasPolicyTable) {
       return {
-        summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ''}.`,
+        summary: `Policy "${inspection.title}" (v${inspection.version}) has no SignetGate Clause table${inspection.error ? `: ${inspection.error}` : ""}.`,
         inspection,
       };
     }
@@ -265,32 +292,37 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         ? `Policy change vs v${inspection.previousVersion}: text edit only (existing approvals stay valid)`
         : inspection.semanticChanged
           ? `Policy change vs v${inspection.previousVersion}: rules changed (prior approvals require re-check)`
-          : 'Initial analyzed policy revision',
+          : "Initial analyzed policy revision",
     ];
     if (inspection.shadowedClauseIds.length > 0) {
-      lines.push(`Superseded rules (covered by a stricter rule): ${inspection.shadowedClauseIds.join(', ')}`);
+      lines.push(
+        `Superseded rules (covered by a stricter rule): ${inspection.shadowedClauseIds.join(", ")}`,
+      );
     }
     if (inspection.orphanedEscalations.length > 0) {
       lines.push(
-        `Unassigned override rules (no approver group listed): ${inspection.orphanedEscalations.map(formatCapabilityLabel).join(', ')}`,
+        `Unassigned override rules (no approver group listed): ${inspection.orphanedEscalations.map(formatCapabilityLabel).join(", ")}`,
       );
     }
     if (inspection.retiredClauseIds.length > 0) {
-      lines.push(`Retired rules from prior versions: ${inspection.retiredClauseIds.join(', ')}`);
+      lines.push(`Retired rules from prior versions: ${inspection.retiredClauseIds.join(", ")}`);
     }
     if (liveReports.length === 0) {
-      lines.push('Linked Jira issues: none linked to this policy yet.');
+      lines.push("Linked Jira issues: none linked to this policy yet.");
     } else {
-      const suffix = totalLinkedCount > liveReports.length ? ` (showing ${liveReports.length} of ${totalLinkedCount})` : '';
+      const suffix =
+        totalLinkedCount > liveReports.length
+          ? ` (showing ${liveReports.length} of ${totalLinkedCount})`
+          : "";
       lines.push(`Linked Jira blast radius (${liveReports.length} issues${suffix}):`);
       for (const r of liveReports) {
-        const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(', ');
-        lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ''}`);
+        const w = r.report.policyDiffProof.witnesses.map((x) => x.clauseId).join(", ");
+        lines.push(`- ${r.report.key}: ${r.report.verdict.toUpperCase()}${w ? ` (${w})` : ""}`);
       }
     }
 
     return {
-      summary: lines.join('\n'),
+      summary: lines.join("\n"),
       inspection,
       totalLinkedCount,
       affectedIssues: liveReports.map((r) => ({
@@ -300,7 +332,7 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
       })),
     };
   } catch (e) {
-    return { summary: formatActionError(e, 'Policy audit failed') };
+    return { summary: formatActionError(e, "Policy audit failed") };
   }
 }
 
@@ -308,21 +340,21 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
 export async function postAuditStampAction(payload: { issueKey?: string; note?: string }) {
   const issueKey = cleanKey(payload?.issueKey);
   if (!issueKey) {
-    return { ok: false, summary: 'Cannot post audit stamp: missing Jira issue key.' };
+    return { ok: false, summary: "Cannot post audit stamp: missing Jira issue key." };
   }
   try {
     const res = await postAuditComment(issueKey, payload?.note);
     if (!res.ok) {
-      return { ok: false, summary: res.error ?? 'Failed to post audit stamp.' };
+      return { ok: false, summary: res.error ?? "Failed to post audit stamp." };
     }
     return {
       ok: true,
       issueKey,
       commentId: res.commentId,
       verdict: res.verdict,
-      summary: `Posted SignetGate Audit Stamp (${String(res.verdict).toUpperCase()}) on ${issueKey} (comment ${res.commentId ?? 'created'}).`,
+      summary: `Posted SignetGate Audit Stamp (${String(res.verdict).toUpperCase()}) on ${issueKey} (comment ${res.commentId ?? "created"}).`,
     };
   } catch (e) {
-    return { ok: false, summary: formatActionError(e, 'Failed to post audit stamp') };
+    return { ok: false, summary: formatActionError(e, "Failed to post audit stamp") };
   }
 }

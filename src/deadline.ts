@@ -1,6 +1,10 @@
 // Zero-dependency deadline helper shared by the live adapter, service, and Forge handlers.
 
-export async function withDeadline<T>(ms: number, label: string, work: () => Promise<T>): Promise<T> {
+export async function withDeadline<T>(
+  ms: number,
+  label: string,
+  work: () => Promise<T>,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {

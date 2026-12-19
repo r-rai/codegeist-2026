@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
-import { inferFallbackKind, NO_PAGE_ACCESS, type FallbackKind } from '../../../src/summary';
-import { isConsentError as isConsentErrorCheck, toUserError } from '../lib/errorRecovery';
-import type { Politeness } from './LiveAnnouncer';
+import { useEffect, useRef, useState } from "react";
+import { type FallbackKind, inferFallbackKind, NO_PAGE_ACCESS } from "../../../src/summary";
+import { copyTextSafely, markdownTablesToHtml } from "../lib/clipboard";
+import { isConsentError as isConsentErrorCheck, toUserError } from "../lib/errorRecovery";
+import type { Politeness } from "./LiveAnnouncer";
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -21,23 +21,23 @@ payment_type: interest
 currency: USD
 Cites: T-4.2`;
 
-export type SamplePreset = 'finance' | 'support' | 'hr';
+export type SamplePreset = "finance" | "support" | "hr";
 
 const PRESET_META: { id: SamplePreset; label: string; hint: string }[] = [
   {
-    id: 'finance',
-    label: 'Finance: Wire Cap',
-    hint: 'Creates a $7.8M Treasury cap vs. a $12M ticket so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) triggers Blocked + override routing.',
+    id: "finance",
+    label: "Finance: Wire Cap",
+    hint: "Creates a $7.8M Treasury cap vs. a $12M ticket so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) triggers Blocked + override routing.",
   },
   {
-    id: 'support',
-    label: 'Support: Retired Rule (v1→v2)',
-    hint: 'Publishes v1 then v2 retiring clause B-2.1-r3 so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) trips the retired-rule check live.',
+    id: "support",
+    label: "Support: Retired Rule (v1→v2)",
+    hint: "Publishes v1 then v2 retiring clause B-2.1-r3 so commenting Approved from a second Jira account (strict Maker-Checker rejects reporter self-approvals) trips the retired-rule check live.",
   },
   {
-    id: 'hr',
-    label: 'HR: Typo-Safe Edit',
-    hint: 'Publishes v1 PTO rules with prose typos: approve from a second Jira account (strict Maker-Checker rejects reporter self-approvals) for Verified, then fix a typo in Confluence to verify zero false alarms.',
+    id: "hr",
+    label: "HR: Typo-Safe Edit",
+    hint: "Publishes v1 PTO rules with prose typos: approve from a second Jira account (strict Maker-Checker rejects reporter self-approvals) for Verified, then fix a typo in Confluence to verify zero false alarms.",
   },
 ];
 
@@ -74,17 +74,17 @@ export function QuickSetupCard({
   onLinkExistingPolicy,
   onAnnounce,
 }: QuickSetupCardProps) {
-  const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
+  const [copiedWhich, setCopiedWhich] = useState<"policy" | "fields" | null>(null);
   const [manualCopy, setManualCopy] = useState<{
-    which: 'policy' | 'fields';
+    which: "policy" | "fields";
     label: string;
     text: string;
   } | null>(null);
-  const [preset, setPreset] = useState<SamplePreset>('finance');
+  const [preset, setPreset] = useState<SamplePreset>("finance");
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [hits, setHits] = useState<PolicySearchHit[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,13 +99,14 @@ export function QuickSetupCard({
     ? (fallbackKind ?? inferFallbackKind(fallbackReason))
     : fallbackKind;
   const isConsentError =
-    resolvedKind === 'consent_required' || Boolean(fallbackReason && isConsentErrorCheck(fallbackReason));
+    resolvedKind === "consent_required" ||
+    Boolean(fallbackReason && isConsentErrorCheck(fallbackReason));
   const isNoAccessError =
-    resolvedKind === 'no_access' || Boolean(fallbackReason?.startsWith(NO_PAGE_ACCESS));
-  const isUnlinkedPolicy = resolvedKind === 'unlinked_policy';
+    resolvedKind === "no_access" || Boolean(fallbackReason?.startsWith(NO_PAGE_ACCESS));
+  const isUnlinkedPolicy = resolvedKind === "unlinked_policy";
   const canCreateOrLink = isForgeMode && isUnlinkedPolicy && Boolean(onCreateLivePolicy);
 
-  async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
+  async function handleCopy(which: "policy" | "fields", text: string, html?: string) {
     const ok = await copyTextSafely(text, html);
     if (!ok) {
       if (timerRef.current !== null) {
@@ -115,19 +116,19 @@ export function QuickSetupCard({
       setCopiedWhich(null);
       setManualCopy({
         which,
-        label: which === 'policy' ? 'Confluence policy table' : 'Jira fields',
+        label: which === "policy" ? "Confluence policy table" : "Jira fields",
         text,
       });
-      onAnnounce?.('Unable to copy template to clipboard.', 'assertive');
+      onAnnounce?.("Unable to copy template to clipboard.", "assertive");
       return;
     }
     setManualCopy(null);
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setCopiedWhich(which);
     onAnnounce?.(
-      which === 'policy'
-        ? 'Confluence policy table copied to clipboard.'
-        : 'Jira fields template copied to clipboard.',
+      which === "policy"
+        ? "Confluence policy table copied to clipboard."
+        : "Jira fields template copied to clipboard.",
     );
     timerRef.current = setTimeout(() => {
       setCopiedWhich(null);
@@ -142,7 +143,7 @@ export function QuickSetupCard({
     try {
       await onCreateLivePolicy(preset);
     } catch (e) {
-      setActionError(toUserError(e, 'policy_setup').message);
+      setActionError(toUserError(e, "policy_setup").message);
     } finally {
       setCreating(false);
     }
@@ -158,11 +159,11 @@ export function QuickSetupCard({
       setHits(res);
       onAnnounce?.(
         res.length === 0
-          ? 'No matching Confluence policy pages found.'
-          : `Found ${res.length} matching Confluence policy ${res.length === 1 ? 'page' : 'pages'}.`,
+          ? "No matching Confluence policy pages found."
+          : `Found ${res.length} matching Confluence policy ${res.length === 1 ? "page" : "pages"}.`,
       );
     } catch (err) {
-      setActionError(toUserError(err, 'policy_setup').message);
+      setActionError(toUserError(err, "policy_setup").message);
     } finally {
       setSearching(false);
     }
@@ -175,7 +176,7 @@ export function QuickSetupCard({
     try {
       await onLinkExistingPolicy(hit);
     } catch (err) {
-      setActionError(toUserError(err, 'policy_setup').message);
+      setActionError(toUserError(err, "policy_setup").message);
     } finally {
       setLinkingId(null);
     }
@@ -185,7 +186,8 @@ export function QuickSetupCard({
     <div className="sg-manual-copy-box sg-mt-8" role="alert">
       <div className="sg-manual-copy-head">
         <span>
-          Automatic copying is blocked in this browser frame. Select the {manualCopy.label} below and press Ctrl+C / Cmd+C to copy manually.
+          Automatic copying is blocked in this browser frame. Select the {manualCopy.label} below
+          and press Ctrl+C / Cmd+C to copy manually.
         </span>
         <button
           type="button"
@@ -212,21 +214,21 @@ export function QuickSetupCard({
       <summary className="sg-setup-summary">
         <span>
           {isConsentError
-            ? 'One-time Jira & Confluence permission needed'
+            ? "One-time Jira & Confluence permission needed"
             : isNoAccessError
-              ? `Policy page restricted for ${requestedKey ?? 'this ticket'}`
+              ? `Policy page restricted for ${requestedKey ?? "this ticket"}`
               : requestedKey
                 ? `Link a policy to verify ${requestedKey} live`
-                : 'Live setup template'}
+                : "Live setup template"}
         </span>
         <span className="sg-setup-cta">
           {isConsentError
-            ? 'Allow access'
+            ? "Allow access"
             : isNoAccessError
-              ? 'Access required'
+              ? "Access required"
               : isForgeMode
-                ? 'Live setup'
-                : 'Test live in <60s'}
+                ? "Live setup"
+                : "Test live in <60s"}
         </span>
       </summary>
       <div className="sg-setup-body">
@@ -239,33 +241,43 @@ export function QuickSetupCard({
 
         {isConsentError ? (
           <ol className="sg-setup-steps">
-            <li>Reload this Jira issue once and click <strong>Allow access</strong> on the Forge consent prompt.</li>
-            <li>Then click <strong>Refresh</strong> above to verify against your live Confluence policy.</li>
+            <li>
+              Reload this Jira issue once and click <strong>Allow access</strong> on the Forge
+              consent prompt.
+            </li>
+            <li>
+              Then click <strong>Refresh</strong> above to verify against your live Confluence
+              policy.
+            </li>
           </ol>
         ) : isNoAccessError ? (
           <ol className="sg-setup-steps">
-            <li>Ask the Confluence page owner for view access to the linked policy page, then click <strong>Refresh</strong> above.</li>
-            <li>SignetGate fails closed on restricted policy pages and will not create a replacement policy.</li>
+            <li>
+              Ask the Confluence page owner for view access to the linked policy page, then click{" "}
+              <strong>Refresh</strong> above.
+            </li>
+            <li>
+              SignetGate fails closed on restricted policy pages and will not create a replacement
+              policy.
+            </li>
           </ol>
         ) : canCreateOrLink ? (
           <>
-            <div className="sg-field-tabs" role="group" aria-label="Sample policy team preset">
+            <fieldset className="sg-field-tabs" aria-label="Sample policy team preset">
               {PRESET_META.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   aria-pressed={preset === p.id}
-                  className={`sg-field-tab ${preset === p.id ? 'is-active' : ''}`}
+                  className={`sg-field-tab ${preset === p.id ? "is-active" : ""}`}
                   disabled={creating || linkingId !== null}
                   onClick={() => setPreset(p.id)}
                 >
                   {p.label}
                 </button>
               ))}
-            </div>
-            <p className="sg-muted sg-mb-8">
-              {PRESET_META.find((p) => p.id === preset)?.hint}
-            </p>
+            </fieldset>
+            <p className="sg-muted sg-mb-8">{PRESET_META.find((p) => p.id === preset)?.hint}</p>
             <div className="sg-setup-actions">
               <button
                 type="button"
@@ -273,7 +285,7 @@ export function QuickSetupCard({
                 onClick={() => void handleCreate()}
                 disabled={creating || linkingId !== null}
               >
-                {creating ? 'Creating & linking policy…' : 'Create & link live policy'}
+                {creating ? "Creating & linking policy…" : "Create & link live policy"}
               </button>
             </div>
 
@@ -287,8 +299,12 @@ export function QuickSetupCard({
                   placeholder="Or search existing Confluence policy…"
                   aria-label="Search Confluence policy pages"
                 />
-                <button type="submit" className="sg-btn sg-btn-secondary sg-btn-compact" disabled={searching}>
-                  {searching ? 'Searching…' : 'Find'}
+                <button
+                  type="submit"
+                  className="sg-btn sg-btn-secondary sg-btn-compact"
+                  disabled={searching}
+                >
+                  {searching ? "Searching…" : "Find"}
                 </button>
               </form>
             )}
@@ -307,7 +323,9 @@ export function QuickSetupCard({
                         onClick={() => void handlePick(h)}
                       >
                         <span>{h.title}</span>
-                        <span className="sg-setup-cta">{linkingId === h.id ? 'Linking…' : 'Link'}</span>
+                        <span className="sg-setup-cta">
+                          {linkingId === h.id ? "Linking…" : "Link"}
+                        </span>
                       </button>
                     </li>
                   ))
@@ -321,16 +339,20 @@ export function QuickSetupCard({
                 <button
                   type="button"
                   className="sg-btn sg-btn-secondary"
-                  onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
+                  onClick={() =>
+                    void handleCopy("policy", CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)
+                  }
                 >
-                  {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
+                  {copiedWhich === "policy"
+                    ? "Copied policy table"
+                    : "Copy Confluence policy table"}
                 </button>
                 <button
                   type="button"
                   className="sg-btn sg-btn-secondary"
-                  onClick={() => void handleCopy('fields', JIRA_FIELDS_TEMPLATE)}
+                  onClick={() => void handleCopy("fields", JIRA_FIELDS_TEMPLATE)}
                 >
-                  {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
+                  {copiedWhich === "fields" ? "Copied Jira fields" : "Copy Jira fields"}
                 </button>
               </div>
               {manualCopyFallback}
@@ -340,22 +362,28 @@ export function QuickSetupCard({
           <>
             <ol className="sg-setup-steps">
               <li>Paste the sample table into any Confluence page and publish.</li>
-              <li>Paste the fields + Confluence page URL into this Jira issue, comment <code>Approved</code> from a second Jira account (strict Maker-Checker rejects reporter self-approvals), and click <strong>Refresh</strong>.</li>
+              <li>
+                Paste the fields + Confluence page URL into this Jira issue, comment{" "}
+                <code>Approved</code> from a second Jira account (strict Maker-Checker rejects
+                reporter self-approvals), and click <strong>Refresh</strong>.
+              </li>
             </ol>
             <div className="sg-setup-actions">
               <button
                 type="button"
                 className="sg-btn sg-btn-secondary"
-                onClick={() => void handleCopy('policy', CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)}
+                onClick={() =>
+                  void handleCopy("policy", CONFLUENCE_POLICY_TEMPLATE, POLICY_TEMPLATE_HTML)
+                }
               >
-                {copiedWhich === 'policy' ? 'Copied policy table' : 'Copy Confluence policy table'}
+                {copiedWhich === "policy" ? "Copied policy table" : "Copy Confluence policy table"}
               </button>
               <button
                 type="button"
                 className="sg-btn sg-btn-secondary"
-                onClick={() => void handleCopy('fields', JIRA_FIELDS_TEMPLATE)}
+                onClick={() => void handleCopy("fields", JIRA_FIELDS_TEMPLATE)}
               >
-                {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
+                {copiedWhich === "fields" ? "Copied Jira fields" : "Copy Jira fields"}
               </button>
             </div>
             {manualCopyFallback}

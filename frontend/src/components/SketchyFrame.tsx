@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { buildSketchyRectPaths } from '../lib/sketchy';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { buildSketchyRectPaths } from "../lib/sketchy";
 
-export type SketchyTone = 'stale' | 'unverified' | 'blocked';
+export type SketchyTone = "stale" | "unverified" | "blocked";
 
 interface SketchyFrameProps {
   seedKey: string;
@@ -18,8 +18,8 @@ interface SketchyFrameProps {
 export function SketchyFrame({
   seedKey,
   enabled,
-  tone = 'stale',
-  className = '',
+  tone = "stale",
+  className = "",
   children,
 }: SketchyFrameProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -43,17 +43,14 @@ export function SketchyFrame({
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
   }, [enabled]);
 
   const [pass1, pass2] = useMemo(
-    () =>
-      enabled
-        ? buildSketchyRectPaths(size.width, size.height, seedKey)
-        : ['', ''],
+    () => (enabled ? buildSketchyRectPaths(size.width, size.height, seedKey) : ["", ""]),
     [enabled, size.width, size.height, seedKey],
   );
 

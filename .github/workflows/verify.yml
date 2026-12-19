@@ -24,6 +24,9 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: oven-sh/setup-bun@v2
         if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
       - name: Install dependencies
@@ -44,7 +47,7 @@ jobs:
             fi
             if [ -f "$d/uv.lock" ]; then
               python -m pip install --quiet uv
-              (cd "$d" && uv sync --frozen && uv pip install --quiet pytest)  # verify.sh runs $d/.venv/bin/python
+              (cd "$d" && uv sync --frozen && uv pip install --quiet pytest ruff)  # verify.sh runs $d/.venv/bin/python
             elif [ -f "$d/requirements.txt" ]; then
               python -m pip install -r "$d/requirements.txt"
             elif [ -f "$d/pyproject.toml" ]; then
@@ -53,6 +56,7 @@ jobs:
               fi
             fi
           done
+          python -m pip install --quiet pytest ruff
       - name: Gate self-test
         run: bash scripts/test-gate.sh
       - name: Full verification gate
@@ -65,6 +69,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: oven-sh/setup-bun@v2
         if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
       - name: Run scripts/quickstart.sh on clean checkout (no caches)

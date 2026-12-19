@@ -1,38 +1,48 @@
-import { makeResolver } from '@forge/resolver';
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { verify } from './engine/index';
-import type { Verdict } from './engine/contracts';
-import { hydrate, hydratePolicyPage, type PolicyCache } from './adapter/hydrate';
-import { isConfluenceUrl, pageAdf, pageIdFromUrl, parseClauses, type ConfluencePage, type JiraIssue } from './adapter/parse';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import { makeResolver } from "@forge/resolver";
+import { hydrate, hydratePolicyPage, type PolicyCache } from "./adapter/hydrate";
+import {
+  type ConfluencePage,
+  isConfluenceUrl,
+  type JiraIssue,
+  pageAdf,
+  pageIdFromUrl,
+  parseClauses,
+} from "./adapter/parse";
+import type { Verdict } from "./engine/contracts";
+import { verify } from "./engine/index";
 import {
   buildSamplePolicyTablesAdf,
   buildSamplePolicyVersionsAdf,
   descriptionWithSampleFields,
   normalizeSamplePreset,
   samplePolicyPageTitle,
-} from './sample-policy';
-import { recordPolicyLink } from './store';
+} from "./sample-policy";
 import {
+  auditPolicyBlastRadius,
   ISSUE_KEY_RE,
   PAGE_ID_RE,
-  auditPolicyBlastRadius,
   postAuditComment,
   verifyLiveOrRecorded,
   withDeadline,
-} from './service';
+} from "./service";
+import { recordPolicyLink } from "./store";
 
 export {
-  verifyApprovalAction,
-  simulateWhatIfAction,
   auditPolicyImpactAction,
   postAuditStampAction,
-} from './rovo';
+  simulateWhatIfAction,
+  verifyApprovalAction,
+} from "./rovo";
 
-const LOZENGE_APPEARANCE: Record<Verdict, { label: string; type: 'success' | 'removed' | 'moved' | 'default' }> = {
-  verified: { label: 'Verified', type: 'success' },
-  blocked: { label: 'Blocked', type: 'removed' },
-  stale: { label: 'Stale', type: 'moved' },
-  unverified: { label: 'Unverified', type: 'default' },
+const LOZENGE_APPEARANCE: Record<
+  Verdict,
+  { label: string; type: "success" | "removed" | "moved" | "default" }
+> = {
+  verified: { label: "Verified", type: "success" },
+  blocked: { label: "Blocked", type: "removed" },
+  stale: { label: "Stale", type: "moved" },
+  unverified: { label: "Unverified", type: "default" },
 };
 
 function contextIssueKey(req: { context?: { extension?: unknown } }): string | undefined {
@@ -55,24 +65,24 @@ export async function workflowValidatorHandler(payload: { issue?: { key?: string
   const rawKey = payload?.issue?.key?.trim().toUpperCase();
   const issueKey = rawKey && ISSUE_KEY_RE.test(rawKey) ? rawKey : undefined;
   if (!issueKey) {
-    return { result: false, errorMessage: 'SignetGate: missing or invalid Jira issue key.' };
+    return { result: false, errorMessage: "SignetGate: missing or invalid Jira issue key." };
   }
   try {
     let h: Awaited<ReturnType<typeof hydrate>>;
     try {
-      h = await withDeadline(8000, 'workflow validation', () => hydrate(issueKey, api.asUser()));
+      h = await withDeadline(8000, "workflow validation", () => hydrate(issueKey, api.asUser()));
     } catch (e) {
       if (!(e instanceof NeedsAuthenticationError)) throw e;
-      h = await withDeadline(8000, 'workflow validation', () => hydrate(issueKey, api.asApp()));
+      h = await withDeadline(8000, "workflow validation", () => hydrate(issueKey, api.asApp()));
     }
-    if (!('request' in h)) {
+    if (!("request" in h)) {
       return {
         result: false,
-        errorMessage: `SignetGate Policy Gate: ${h.fallbackReason ?? 'no linked Confluence policy'}.`,
+        errorMessage: `SignetGate Policy Gate: ${h.fallbackReason ?? "no linked Confluence policy"}.`,
       };
     }
     const report = await verify(h.request, h.policy);
-    if (report.verdict === 'verified') {
+    if (report.verdict === "verified") {
       return { result: true };
     }
     const unendorsed = report.policyDiffProof.witnesses.filter((w) => !w.endorsed);
@@ -81,19 +91,19 @@ export async function workflowValidatorHandler(payload: { issue?: { key?: string
       ...report.difcProof.missingMinus.map((t) => `D-:${t}`),
     ];
     const reason =
-      report.verdict === 'unverified'
-        ? 'independent approval required'
+      report.verdict === "unverified"
+        ? "independent approval required"
         : unendorsed.length > 0
-          ? unendorsed.map((w) => w.clauseId).join(', ')
+          ? unendorsed.map((w) => w.clauseId).join(", ")
           : report.honeyReport.tripped
-            ? `retired rule ${report.honeyReport.retiredClauseIds.join(', ')}`
+            ? `retired rule ${report.honeyReport.retiredClauseIds.join(", ")}`
             : !report.difcProof.ok && missingCaps.length > 0
-              ? `missing capability ${missingCaps.join(', ')}`
+              ? `missing capability ${missingCaps.join(", ")}`
               : report.quorumProof && !report.quorumProof.ok
                 ? `quorum ${report.quorumProof.satisfied}/${report.quorumProof.required}`
                 : report.stalenessProof.stale
-                  ? 'policy changed after sign-off'
-                  : 'independent approval required';
+                  ? "policy changed after sign-off"
+                  : "independent approval required";
     return {
       result: false,
       errorMessage: `SignetGate Policy Gate (${report.verdict.toUpperCase()}): ${reason}.`,
@@ -108,32 +118,35 @@ export async function workflowValidatorHandler(payload: { issue?: { key?: string
 
 /** `jira:issueContext` dynamicProperties handler: always-visible lozenge in Jira Details pane. */
 export async function contextStatusHandler(payload: unknown) {
-  const rec = (payload ?? {}) as { extension?: { issue?: { key?: string } }; issue?: { key?: string } };
+  const rec = (payload ?? {}) as {
+    extension?: { issue?: { key?: string } };
+    issue?: { key?: string };
+  };
   const rawKey = (rec.extension?.issue?.key ?? rec.issue?.key)?.trim().toUpperCase();
   const issueKey = rawKey && ISSUE_KEY_RE.test(rawKey) ? rawKey : undefined;
   if (!issueKey) {
-    return { status: { type: 'lozenge', value: { label: 'Check', type: 'default' } } };
+    return { status: { type: "lozenge", value: { label: "Check", type: "default" } } };
   }
   try {
-    const h = await withDeadline(4500, 'lozenge check', () => hydrate(issueKey));
-    if (!('request' in h)) {
-      if (h.fallbackKind === 'transient_error') {
-        return { status: { type: 'lozenge', value: { label: 'Unavailable', type: 'default' } } };
+    const h = await withDeadline(4500, "lozenge check", () => hydrate(issueKey));
+    if (!("request" in h)) {
+      if (h.fallbackKind === "transient_error") {
+        return { status: { type: "lozenge", value: { label: "Unavailable", type: "default" } } };
       }
-      if (h.fallbackKind === 'no_access') {
-        return { status: { type: 'lozenge', value: { label: 'No access', type: 'default' } } };
+      if (h.fallbackKind === "no_access") {
+        return { status: { type: "lozenge", value: { label: "No access", type: "default" } } };
       }
-      return { status: { type: 'lozenge', value: { label: 'Setup', type: 'default' } } };
+      return { status: { type: "lozenge", value: { label: "Setup", type: "default" } } };
     }
     const report = await verify(h.request, h.policy);
     await recordPolicyLink(h.policy.pageId, h.request.key);
     const meta = LOZENGE_APPEARANCE[report.verdict];
-    return { status: { type: 'lozenge', value: { label: meta.label, type: meta.type } } };
+    return { status: { type: "lozenge", value: { label: meta.label, type: meta.type } } };
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) {
-      return { status: { type: 'lozenge', value: { label: 'Allow access', type: 'inprogress' } } };
+      return { status: { type: "lozenge", value: { label: "Allow access", type: "inprogress" } } };
     }
-    return { status: { type: 'lozenge', value: { label: 'Unavailable', type: 'default' } } };
+    return { status: { type: "lozenge", value: { label: "Unavailable", type: "default" } } };
   }
 }
 
@@ -148,11 +161,11 @@ export const handler = makeResolver({
   /** 20-second fresh-site launchpad: creates a Confluence sample policy page (1- or 2-version preset) and links it to the current Jira issue. */
   createAndLinkSamplePolicy: async (req) => {
     const issueKey = contextIssueKey(req);
-    if (!issueKey) throw new Error('No Jira issue key in context');
+    if (!issueKey) throw new Error("No Jira issue key in context");
     const preset = normalizeSamplePreset((req.payload as { preset?: unknown } | undefined)?.preset);
     const versions = buildSamplePolicyVersionsAdf(preset);
 
-    const projectKey = issueKey.split('-')[0];
+    const projectKey = issueKey.split("-")[0];
     const client = api.asUser();
     const [matchedRes, listRes] = await Promise.all([
       client
@@ -165,8 +178,12 @@ export const handler = makeResolver({
     ]);
 
     type SpaceSummary = { id: string; key: string; name?: string; type?: string };
-    const matchedSpaces = matchedRes?.ok ? (((await matchedRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
-    const listedSpaces = listRes.ok ? (((await listRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
+    const matchedSpaces = matchedRes?.ok
+      ? (((await matchedRes.json()) as { results?: SpaceSummary[] }).results ?? [])
+      : [];
+    const listedSpaces = listRes.ok
+      ? (((await listRes.json()) as { results?: SpaceSummary[] }).results ?? [])
+      : [];
 
     if (!matchedRes?.ok && !listRes.ok) {
       throw new Error(`Could not list Confluence spaces (HTTP ${listRes.status})`);
@@ -175,7 +192,13 @@ export const handler = makeResolver({
     const seenSpaceIds = new Set<string>();
     const candidateSpaces: SpaceSummary[] = [];
     const pushSpace = (sp: SpaceSummary) => {
-      if (sp.id && sp.key && !sp.key.startsWith('~') && sp.type !== 'personal' && !seenSpaceIds.has(sp.id)) {
+      if (
+        sp.id &&
+        sp.key &&
+        !sp.key.startsWith("~") &&
+        sp.type !== "personal" &&
+        !seenSpaceIds.has(sp.id)
+      ) {
         seenSpaceIds.add(sp.id);
         candidateSpaces.push(sp);
       }
@@ -187,24 +210,30 @@ export const handler = makeResolver({
     for (const sp of listedSpaces) pushSpace(sp);
 
     if (candidateSpaces.length === 0) {
-      throw new Error('No accessible shared (non-personal) Confluence space found for your account');
+      throw new Error(
+        "No accessible shared (non-personal) Confluence space found for your account",
+      );
     }
 
     const title = samplePolicyPageTitle(preset, issueKey, new Date().toISOString().slice(11, 19));
-    let createdPage: { id: string; title: string; _links?: { base?: string; webui?: string } } | null = null;
+    let createdPage: {
+      id: string;
+      title: string;
+      _links?: { base?: string; webui?: string };
+    } | null = null;
     let createdSpace: SpaceSummary | null = null;
     let lastStatus = 0;
 
     for (const sp of candidateSpaces) {
       const createRes = await client.requestConfluence(route`/wiki/api/v2/pages`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({
           spaceId: sp.id,
-          status: 'current',
+          status: "current",
           title,
           body: {
-            representation: 'atlas_doc_format',
+            representation: "atlas_doc_format",
             value: JSON.stringify(versions[0].doc),
           },
         }),
@@ -226,35 +255,41 @@ export const handler = makeResolver({
     }
 
     for (let i = 1; i < versions.length; i++) {
-      const putPageRes = await client.requestConfluence(route`/wiki/api/v2/pages/${createdPage.id}`, {
-        method: 'PUT',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: createdPage.id,
-          status: 'current',
-          title: createdPage.title,
-          body: {
-            representation: 'atlas_doc_format',
-            value: JSON.stringify(versions[i].doc),
-          },
-          version: {
-            number: i + 1,
-            message: versions[i].message,
-          },
-        }),
-      });
+      const putPageRes = await client.requestConfluence(
+        route`/wiki/api/v2/pages/${createdPage.id}`,
+        {
+          method: "PUT",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: createdPage.id,
+            status: "current",
+            title: createdPage.title,
+            body: {
+              representation: "atlas_doc_format",
+              value: JSON.stringify(versions[i].doc),
+            },
+            version: {
+              number: i + 1,
+              message: versions[i].message,
+            },
+          }),
+        },
+      );
       if (!putPageRes.ok) {
-        throw new Error(`Created policy page ${createdPage.id}, but v${i + 1} update returned HTTP ${putPageRes.status}`);
+        throw new Error(
+          `Created policy page ${createdPage.id}, but v${i + 1} update returned HTTP ${putPageRes.status}`,
+        );
       }
     }
 
-    const webui = createdPage._links?.webui ?? `/spaces/${createdSpace.key}/pages/${createdPage.id}`;
-    const base = createdPage._links?.base ?? '';
+    const webui =
+      createdPage._links?.webui ?? `/spaces/${createdSpace.key}/pages/${createdPage.id}`;
+    const base = createdPage._links?.base ?? "";
     const pageUrl = base ? `${base}${webui}` : webui;
 
     const rlRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({
         object: {
           url: pageUrl,
@@ -263,18 +298,26 @@ export const handler = makeResolver({
       }),
     });
     if (!rlRes.ok) {
-      throw new Error(`Created policy page ${createdPage.id}, but linking to ${issueKey} returned HTTP ${rlRes.status}`);
+      throw new Error(
+        `Created policy page ${createdPage.id}, but linking to ${issueKey} returned HTTP ${rlRes.status}`,
+      );
     }
 
     // Append sample fields when the issue lacks the preset's primary field; the user's own description is kept.
-    const issueRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}?fields=description`);
+    const issueRes = await client.requestJira(
+      route`/rest/api/3/issue/${issueKey}?fields=description`,
+    );
     if (issueRes.ok) {
       const issueData = (await issueRes.json()) as JiraIssue;
-      const description = descriptionWithSampleFields(issueData.fields.description, base ? pageUrl : undefined, preset);
+      const description = descriptionWithSampleFields(
+        issueData.fields.description,
+        base ? pageUrl : undefined,
+        preset,
+      );
       if (description) {
         const putRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {
-          method: 'PUT',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          method: "PUT",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
           body: JSON.stringify({ fields: { description } }),
         });
         // Non-fatal: the page is linked; verification will name the missing field instead.
@@ -295,23 +338,33 @@ export const handler = makeResolver({
   /** CQL search for Confluence pages so users can link any existing policy in one click. */
   searchConfluencePolicies: async (req) => {
     const payload = (req.payload ?? {}) as { query?: string };
-    const q = (payload.query ?? '').replace(/["\\*?~\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const q = (payload.query ?? "")
+      .replace(/["\\*?~\p{Cc}]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 100);
     const client = api.asUser();
-    const cql = q ? `type = page AND title ~ "${q}" ORDER BY lastmodified DESC` : 'type = page ORDER BY lastmodified DESC';
+    const cql = q
+      ? `type = page AND title ~ "${q}" ORDER BY lastmodified DESC`
+      : "type = page ORDER BY lastmodified DESC";
     const res = await client.requestConfluence(route`/wiki/rest/api/search?cql=${cql}&limit=8`);
     if (!res.ok) {
       throw new Error(`Confluence search returned HTTP ${res.status}`);
     }
     const data = (await res.json()) as {
-      results?: { content?: { id?: string; title?: string; _links?: { webui?: string } }; title?: string; url?: string }[];
+      results?: {
+        content?: { id?: string; title?: string; _links?: { webui?: string } };
+        title?: string;
+        url?: string;
+      }[];
       _links?: { base?: string };
     };
-    const base = data._links?.base ?? '';
+    const base = data._links?.base ?? "";
     return (data.results ?? [])
       .map((r) => {
-        const id = r.content?.id ?? '';
-        const title = r.content?.title ?? r.title ?? 'Untitled policy';
-        const webui = r.content?._links?.webui ?? r.url ?? '';
+        const id = r.content?.id ?? "";
+        const title = r.content?.title ?? r.title ?? "Untitled policy";
+        const webui = r.content?._links?.webui ?? r.url ?? "";
         return { id, title, url: webui && base ? `${base}${webui}` : webui };
       })
       .filter((r) => Boolean(r.id && r.url));
@@ -321,10 +374,10 @@ export const handler = makeResolver({
   linkExistingPolicy: async (req) => {
     const payload = (req.payload ?? {}) as { pageUrl?: string };
     const issueKey = contextIssueKey(req);
-    const rawUrl = payload.pageUrl?.trim() ?? '';
+    const rawUrl = payload.pageUrl?.trim() ?? "";
     const pageId = rawUrl && isConfluenceUrl(rawUrl) ? pageIdFromUrl(rawUrl) : null;
     if (!issueKey || !pageId || !PAGE_ID_RE.test(pageId)) {
-      throw new Error('Missing issueKey, or pageUrl is not a valid HTTPS Confluence page link');
+      throw new Error("Missing issueKey, or pageUrl is not a valid HTTPS Confluence page link");
     }
     const client = api.asUser();
     const pageRes = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}`);
@@ -335,16 +388,16 @@ export const handler = makeResolver({
       title?: string;
       _links?: { base?: string; webui?: string };
     };
-    const webui = pageData._links?.webui ?? '';
-    const base = pageData._links?.base ?? '';
+    const webui = pageData._links?.webui ?? "";
+    const base = pageData._links?.base ?? "";
     const canonicalUrl = base && webui ? `${base}${webui}` : rawUrl;
     if (!isConfluenceUrl(canonicalUrl)) {
-      throw new Error('Confluence page did not resolve to a valid HTTPS /wiki/ URL');
+      throw new Error("Confluence page did not resolve to a valid HTTPS /wiki/ URL");
     }
     const canonicalTitle = pageData.title?.trim() || `Confluence Policy ${pageId}`;
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({
         object: {
           url: canonicalUrl,
@@ -362,20 +415,20 @@ export const handler = makeResolver({
   postAuditReceipt: async (req) => {
     const payload = (req.payload ?? {}) as { note?: string };
     const issueKey = contextIssueKey(req);
-    if (!issueKey) return { ok: false, error: 'No Jira issue key in context' };
+    if (!issueKey) return { ok: false, error: "No Jira issue key in context" };
     return postAuditComment(issueKey, payload.note);
   },
 
   /** Confluence byline inspector: policy health + Adapton diff + live Jira blast radius. */
   inspectPolicyPage: async (req) => {
     const pageId = contextPageId(req);
-    if (!pageId) throw new Error('No Confluence pageId in context');
+    if (!pageId) throw new Error("No Confluence pageId in context");
 
     const policyCache: PolicyCache = new Map();
     const { inspection, liveReports, totalLinkedCount } = await auditPolicyBlastRadius(
       pageId,
       api.asUser(),
-      'policy inspection',
+      "policy inspection",
       policyCache,
     );
     if (!inspection.hasPolicyTable) {
@@ -401,7 +454,7 @@ export const handler = makeResolver({
   /** Confluence byline 1-click bootstrap: append SignetGate Clause/Capability tables to an empty page. */
   insertSamplePolicyTables: async (req) => {
     const pageId = contextPageId(req);
-    if (!pageId) throw new Error('No Confluence pageId in context');
+    if (!pageId) throw new Error("No Confluence pageId in context");
 
     const client = api.asUser();
     const curRes = await client.requestConfluence(
@@ -411,28 +464,28 @@ export const handler = makeResolver({
     const cur = (await curRes.json()) as ConfluencePage;
     const adf = pageAdf(cur);
     if (parseClauses(adf)) {
-      throw new Error('This page already contains a SignetGate Clause table');
+      throw new Error("This page already contains a SignetGate Clause table");
     }
 
     const updatedDoc = {
-      type: 'doc',
+      type: "doc",
       version: 1,
       content: [...(adf.content ?? []), ...buildSamplePolicyTablesAdf()],
     };
     const putRes = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}`, {
-      method: 'PUT',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      method: "PUT",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({
         id: cur.id,
-        status: 'current',
+        status: "current",
         title: cur.title,
         body: {
-          representation: 'atlas_doc_format',
+          representation: "atlas_doc_format",
           value: JSON.stringify(updatedDoc),
         },
         version: {
           number: cur.version.number + 1,
-          message: 'Added SignetGate policy tables',
+          message: "Added SignetGate policy tables",
         },
       }),
     });

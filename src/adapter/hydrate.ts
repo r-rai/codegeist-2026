@@ -1,13 +1,21 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { computePolicyDigest, evaluateClause, findShadowedClauseIds } from '../engine/index';
-import type { PolicyClause, PolicyVersion } from '../engine/contracts';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import { mapWithConcurrency } from "../concurrency";
+import { withDeadline } from "../deadline";
+import type { PolicyClause, PolicyVersion } from "../engine/contracts";
+import { computePolicyDigest, evaluateClause, findShadowedClauseIds } from "../engine/index";
+import { type FallbackKind, NO_PAGE_ACCESS } from "../summary";
 import {
+  type AdfNode,
+  type Assembled,
   assemble,
   buildIssuePayload,
-  NO_CLAUSE_TABLE,
+  type ConfluencePage,
   findPageIds,
+  type JiraComment,
+  type JiraIssue,
   latestPayloadEditMs,
+  NO_CLAUSE_TABLE,
   nodeText,
   pageAdf,
   parseApprovals,
@@ -19,15 +27,8 @@ import {
   parseViewMentionNames,
   snapshotCapabilities,
   unresolvedMentionIds,
-  type AdfNode,
-  type Assembled,
-  type ConfluencePage,
-  type JiraComment,
-  type JiraIssue,
-} from './parse';
-import { NO_PAGE_ACCESS, type FallbackKind } from '../summary';
-import { withDeadline } from '../deadline';
-import { mapWithConcurrency } from '../concurrency';
+} from "./parse";
+
 export type { FallbackKind };
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
@@ -43,7 +44,7 @@ export interface CachedPolicyHistory {
 /** Request-scoped cache deduplicating in-flight and completed Confluence policy history fetches per pageId. */
 export type PolicyCache = Map<string, Promise<CachedPolicyHistory>>;
 
-export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'requestConfluence'>;
+export type Requester = Pick<ReturnType<typeof api.asUser>, "requestJira" | "requestConfluence">;
 export type Hydrated = Assembled & {
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
@@ -80,7 +81,7 @@ async function getJson<T>(
 ): Promise<T> {
   const res = await p;
   // asUser: Confluence hides pages the viewer may not read behind 403/404
-  if (!res.ok && label.startsWith('Confluence') && (res.status === 403 || res.status === 404)) {
+  if (!res.ok && label.startsWith("Confluence") && (res.status === 403 || res.status === 404)) {
     throw new Error(`${NO_PAGE_ACCESS} (restricted or deleted; HTTP ${res.status})`);
   }
   if (!res.ok) throw new Error(`${label} returned HTTP ${res.status}`);
@@ -114,10 +115,12 @@ async function resolveMentionNames(
   if (missing.every((id) => Boolean(names[id]))) return names;
 
   try {
-    const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=view`);
+    const res = await client.requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}?body-format=view`,
+    );
     if (res.ok) {
       const data = (await res.json()) as { body?: { view?: { value?: string } } };
-      const html = data.body?.view?.value ?? '';
+      const html = data.body?.view?.value ?? "";
       const parsed = parseViewMentionNames(html);
       for (const id of missing) {
         if (!names[id] && parsed[id]) names[id] = parsed[id];
@@ -133,11 +136,11 @@ async function resolveMentionNames(
 async function fetchPolicyHistory(pageId: string, client: Requester): Promise<CachedPolicyHistory> {
   const [current, versionList] = await Promise.all([
     getJson<ConfluencePage>(
-      'Confluence page',
+      "Confluence page",
       client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
     ),
     getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
-      'Confluence versions',
+      "Confluence versions",
       client.requestConfluence(
         route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
       ),
@@ -194,7 +197,9 @@ async function hydrateSinglePolicy(
   if (policyCache) {
     const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
     const current = pages[pages.length - 1];
-    const userNames = current ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue) : {};
+    const userNames = current
+      ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue)
+      : {};
     return {
       assembled: assemble(hydratedIssue, pages, userNames),
       versionsTruncated,
@@ -203,17 +208,17 @@ async function hydrateSinglePolicy(
 
   // Single-issue mode — Phase 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
   const current = await getJson<ConfluencePage>(
-    'Confluence page',
+    "Confluence page",
     client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
   );
 
-  const webui = current._links?.webui ?? '';
-  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
-  if (spaceKey.startsWith('~')) {
+  const webui = current._links?.webui ?? "";
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
+  if (spaceKey.startsWith("~")) {
     return {
       assembled: {
         fallbackReason:
-          'personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space',
+          "personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space",
       },
       versionsTruncated: false,
     };
@@ -239,7 +244,7 @@ async function hydrateSinglePolicy(
     results: { number: number; createdAt?: string }[];
     _links?: { next?: string };
   }>(
-    'Confluence versions',
+    "Confluence versions",
     client.requestConfluence(
       route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
     ),
@@ -250,7 +255,7 @@ async function hydrateSinglePolicy(
   for (const v of versionList.results) {
     if (v.number < current.version.number && !seenOlder.has(v.number)) {
       seenOlder.add(v.number);
-      olderMeta.push({ number: v.number, createdAt: v.createdAt ?? '' });
+      olderMeta.push({ number: v.number, createdAt: v.createdAt ?? "" });
     }
   }
   olderMeta.sort((a, b) => b.number - a.number);
@@ -264,8 +269,16 @@ async function hydrateSinglePolicy(
     const clauseFields = new Set(currentClauses.map((c) => c.field));
     const latestEditMs = latestPayloadEditMs(hydratedIssue, clauseFields);
     const metaVersions: PolicyVersion[] = [
-      ...windowOlder.map((v) => ({ version: v.number, publishedAt: v.createdAt, clauses: [] as PolicyClause[] })),
-      { version: current.version.number, publishedAt: current.version.createdAt, clauses: currentClauses },
+      ...windowOlder.map((v) => ({
+        version: v.number,
+        publishedAt: v.createdAt,
+        clauses: [] as PolicyClause[],
+      })),
+      {
+        version: current.version.number,
+        publishedAt: current.version.createdAt,
+        clauses: currentClauses,
+      },
     ].sort((a, b) => a.version - b.version);
 
     const approvals = parseApprovals(hydratedIssue, metaVersions, caps, latestEditMs);
@@ -277,7 +290,7 @@ async function hydrateSinglePolicy(
       approvals
         .filter((a) => a.policyVersion === current.version.number)
         .flatMap((a) => a.capabilities)
-        .filter((cap) => cap.startsWith('D+:'))
+        .filter((cap) => cap.startsWith("D+:"))
         .map((cap) => cap.slice(3)),
     );
     const hasUnendorsedViolation = currentClauses.some((clause) => {
@@ -304,20 +317,23 @@ async function hydrateSinglePolicy(
   const fetchedHistory: ConfluencePage[] = [];
   const purgedVersions = new Set<number>();
   if (versionsToFetch.length > 0) {
-    const historyResults = await mapWithConcurrency(versionsToFetch, POLICY_VERSION_CONCURRENCY, (n) =>
-      getJson<ConfluencePage>(
-        `Confluence page v${n}`,
-        client.requestConfluence(
-          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-        ),
-      ).catch((e) => {
-        // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
-        if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
-          purgedVersions.add(n);
-          return null;
-        }
-        throw e;
-      }),
+    const historyResults = await mapWithConcurrency(
+      versionsToFetch,
+      POLICY_VERSION_CONCURRENCY,
+      (n) =>
+        getJson<ConfluencePage>(
+          `Confluence page v${n}`,
+          client.requestConfluence(
+            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+          ),
+        ).catch((e) => {
+          // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
+          if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
+            purgedVersions.add(n);
+            return null;
+          }
+          throw e;
+        }),
     );
     for (const p of historyResults) {
       if (p !== null) fetchedHistory.push(p);
@@ -350,13 +366,13 @@ async function fetchAll(
 ): Promise<Hydrated> {
   const [issue, remotelinks] = await Promise.all([
     getJson<JiraIssue>(
-      'Jira issue',
+      "Jira issue",
       client.requestJira(
         route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable,-attachment,-issuelinks,-subtasks,-worklog,-watches,-votes,-timetracking,-aggregateprogress,-progress,-environment&expand=names,changelog`,
       ),
     ),
     getJson<unknown>(
-      'Jira remote links',
+      "Jira remote links",
       client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`),
     ).catch((e) => {
       if (e instanceof NeedsAuthenticationError) throw e;
@@ -366,11 +382,14 @@ async function fetchAll(
   const labels = issue.fields.labels ?? [];
   seen.labels = labels; // later failures still pick the seed by `seed:<ID>` label (SPEC §3)
 
-  const pageIds = findPageIds(remotelinks, issue.fields.description ?? {}).slice(0, MAX_CANDIDATE_LINKS);
+  const pageIds = findPageIds(remotelinks, issue.fields.description ?? {}).slice(
+    0,
+    MAX_CANDIDATE_LINKS,
+  );
   if (pageIds.length === 0) {
     return {
       fallbackReason: `no Confluence policy page linked from ${issueKey}`,
-      fallbackKind: 'unlinked_policy',
+      fallbackKind: "unlinked_policy",
       labels,
     };
   }
@@ -384,21 +403,28 @@ async function fetchAll(
   if (needsAllComments) {
     // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
     const page1 = await getJson<{ comments?: JiraComment[] }>(
-      'Jira comments',
-      client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`),
+      "Jira comments",
+      client.requestJira(
+        route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
+      ),
     );
     const page2 =
       totalComments > 100
         ? await getJson<{ comments?: JiraComment[] }>(
-            'Jira comments page 2',
-            client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`),
+            "Jira comments page 2",
+            client.requestJira(
+              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+            ),
           )
         : { comments: [] };
     hydratedIssue = {
       ...issue,
       fields: {
         ...issue.fields,
-        comment: { ...issue.fields.comment, comments: [...(page1.comments ?? []), ...(page2.comments ?? [])] },
+        comment: {
+          ...issue.fields.comment,
+          comments: [...(page1.comments ?? []), ...(page2.comments ?? [])],
+        },
       },
     };
   }
@@ -410,17 +436,25 @@ async function fetchAll(
 
   // Fail closed: evaluate all candidate links (skipping only pages without a Clause table).
   // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
-  const validPolicies: { assembled: Extract<Assembled, { request: unknown }>; versionsTruncated: boolean }[] = [];
+  const validPolicies: {
+    assembled: Extract<Assembled, { request: unknown }>;
+    versionsTruncated: boolean;
+  }[] = [];
   for (const pageId of pageIds) {
-    const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client, policyCache);
-    if ('request' in assembled) {
+    const { assembled, versionsTruncated } = await hydrateSinglePolicy(
+      pageId,
+      hydratedIssue,
+      client,
+      policyCache,
+    );
+    if ("request" in assembled) {
       validPolicies.push({ assembled, versionsTruncated });
       continue;
     }
     if (assembled.fallbackReason !== NO_CLAUSE_TABLE) {
       return {
         ...assembled,
-        fallbackKind: 'unlinked_policy',
+        fallbackKind: "unlinked_policy",
         labels,
         versionsTruncated,
         commentsTruncated,
@@ -428,10 +462,10 @@ async function fetchAll(
     }
   }
   if (validPolicies.length > 1) {
-    const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(', ');
+    const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(", ");
     return {
       fallbackReason: `multiple Confluence policy pages with Clause tables are linked (${ids}); keep only one governing policy link`,
-      fallbackKind: 'unlinked_policy',
+      fallbackKind: "unlinked_policy",
       labels,
     };
   }
@@ -447,7 +481,7 @@ async function fetchAll(
       issueComments,
     };
   }
-  return { fallbackReason: NO_CLAUSE_TABLE, fallbackKind: 'unlinked_policy', labels };
+  return { fallbackReason: NO_CLAUSE_TABLE, fallbackKind: "unlinked_policy", labels };
 }
 
 /**
@@ -461,13 +495,15 @@ export async function hydrate(
 ): Promise<Hydrated> {
   const seen: { labels?: string[] } = {};
   try {
-    return await withDeadline(HYDRATE_DEADLINE_MS, 'live hydrate', () =>
+    return await withDeadline(HYDRATE_DEADLINE_MS, "live hydrate", () =>
       fetchAll(issueKey, client, seen, policyCache),
     );
   } catch (e) {
     if (e instanceof NeedsAuthenticationError) throw e;
     const message = e instanceof Error ? e.message : String(e);
-    const fallbackKind: FallbackKind = message.startsWith(NO_PAGE_ACCESS) ? 'no_access' : 'transient_error';
+    const fallbackKind: FallbackKind = message.startsWith(NO_PAGE_ACCESS)
+      ? "no_access"
+      : "transient_error";
     return { fallbackReason: message, fallbackKind, labels: seen.labels };
   }
 }
@@ -490,17 +526,19 @@ export async function hydratePolicyPage(
     preloadedPriorPages = cached.pages.slice(0, -1);
     versionList = {
       results: cached.pages.map((p) => ({ number: p.version.number })),
-      _links: cached.versionsTruncated ? { next: 'cached' } : undefined,
+      _links: cached.versionsTruncated ? { next: "cached" } : undefined,
     };
   } else {
     [current, versionList] = await Promise.all([
       getJson<ConfluencePage>(
-        'Confluence page',
+        "Confluence page",
         client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
       ),
       getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
-        'Confluence versions',
-        client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`),
+        "Confluence versions",
+        client.requestConfluence(
+          route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
+        ),
       ).catch((e) => {
         if (e instanceof NeedsAuthenticationError) throw e;
         versionListOk = false;
@@ -510,18 +548,18 @@ export async function hydratePolicyPage(
   }
 
   const adf = pageAdf(current);
-  const webui = current._links?.webui ?? '';
-  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
+  const webui = current._links?.webui ?? "";
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
   const pageUrl = current._links?.base && webui ? `${current._links.base}${webui}` : undefined;
 
-  if (spaceKey.startsWith('~')) {
+  if (spaceKey.startsWith("~")) {
     return {
       pageId: current.id,
       title: current.title,
       spaceKey,
       pageUrl,
       version: current.version.number,
-      currentDigest: '',
+      currentDigest: "",
       earlyCutoff: false,
       semanticChanged: false,
       clauses: [],
@@ -530,7 +568,8 @@ export async function hydratePolicyPage(
       retiredClauseIds: [],
       capabilityGrants: {},
       hasPolicyTable: false,
-      error: 'Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.',
+      error:
+        "Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.",
     };
   }
 
@@ -549,7 +588,7 @@ export async function hydratePolicyPage(
       spaceKey,
       pageUrl,
       version: current.version.number,
-      currentDigest: '',
+      currentDigest: "",
       earlyCutoff: false,
       semanticChanged: false,
       clauses: [],

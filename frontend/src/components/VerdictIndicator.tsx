@@ -1,24 +1,24 @@
-import { useId } from 'react';
-import type { Verdict } from '@signet/engine';
+import type { Verdict } from "@signet/engine";
+import { useId } from "react";
 
 export const VERDICT_LABEL: Record<Verdict, string> = {
-  verified: 'Verified',
-  blocked: 'Blocked',
-  stale: 'Stale',
-  unverified: 'Unverified',
+  verified: "Verified",
+  blocked: "Blocked",
+  stale: "Stale",
+  unverified: "Unverified",
 };
 
 export const VERDICT_ORDER: readonly Verdict[] = [
-  'verified',
-  'blocked',
-  'stale',
-  'unverified',
+  "verified",
+  "blocked",
+  "stale",
+  "unverified",
 ] as const;
 
 interface VerdictIndicatorProps {
   verdict: Verdict;
   /** 'glyph' renders a distinct geometric icon per verdict; 'swatch' renders the matching sparkline pattern swatch. */
-  variant?: 'glyph' | 'swatch';
+  variant?: "glyph" | "swatch";
   /** Render a visible text label next to the graphic instead of visually hidden screen-reader text. */
   showLabel?: boolean;
   /** Optional prefix prepended to the screen-reader-only text (e.g., ", " inside a compact button). */
@@ -28,7 +28,7 @@ interface VerdictIndicatorProps {
 
 function VerdictGlyph({ verdict }: { verdict: Verdict }) {
   switch (verdict) {
-    case 'verified':
+    case "verified":
       return (
         <svg className="sg-verdict-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path
@@ -41,7 +41,7 @@ function VerdictGlyph({ verdict }: { verdict: Verdict }) {
           />
         </svg>
       );
-    case 'blocked':
+    case "blocked":
       return (
         <svg className="sg-verdict-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path
@@ -53,7 +53,7 @@ function VerdictGlyph({ verdict }: { verdict: Verdict }) {
           />
         </svg>
       );
-    case 'stale':
+    case "stale":
       return (
         <svg className="sg-verdict-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path
@@ -72,7 +72,7 @@ function VerdictGlyph({ verdict }: { verdict: Verdict }) {
           />
         </svg>
       );
-    case 'unverified':
+    case "unverified":
       return (
         <svg className="sg-verdict-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <circle
@@ -91,13 +91,13 @@ function VerdictGlyph({ verdict }: { verdict: Verdict }) {
 
 function VerdictSwatch({ verdict }: { verdict: Verdict }) {
   const rawId = useId();
-  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
   const blockedId = `sg-swatch-blocked-${safeId}`;
   const staleId = `sg-swatch-stale-${safeId}`;
 
   return (
     <svg className="sg-verdict-swatch" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-      {verdict === 'blocked' && (
+      {verdict === "blocked" && (
         <defs>
           <pattern id={blockedId} width="4" height="4" patternUnits="userSpaceOnUse">
             <path
@@ -108,10 +108,15 @@ function VerdictSwatch({ verdict }: { verdict: Verdict }) {
           </pattern>
         </defs>
       )}
-      {verdict === 'stale' && (
+      {verdict === "stale" && (
         <defs>
           <pattern id={staleId} width="4" height="4" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.15" className="sg-scent-pattern-fill sg-scent-pattern-stale" />
+            <circle
+              cx="2"
+              cy="2"
+              r="1.15"
+              className="sg-scent-pattern-fill sg-scent-pattern-stale"
+            />
           </pattern>
         </defs>
       )}
@@ -123,9 +128,9 @@ function VerdictSwatch({ verdict }: { verdict: Verdict }) {
         rx="1.5"
         className={`sg-scent-bar sg-scent-${verdict}`}
         fill={
-          verdict === 'blocked'
+          verdict === "blocked"
             ? `url(#${blockedId})`
-            : verdict === 'stale'
+            : verdict === "stale"
               ? `url(#${staleId})`
               : undefined
         }
@@ -140,15 +145,21 @@ function VerdictSwatch({ verdict }: { verdict: Verdict }) {
  */
 export function VerdictIndicator({
   verdict,
-  variant = 'glyph',
+  variant = "glyph",
   showLabel = false,
-  srPrefix = '',
-  className = '',
+  srPrefix = "",
+  className = "",
 }: VerdictIndicatorProps) {
   const label = VERDICT_LABEL[verdict];
   return (
-    <span className={`sg-verdict-indicator sg-verdict-${verdict}${className ? ` ${className}` : ''}`}>
-      {variant === 'swatch' ? <VerdictSwatch verdict={verdict} /> : <VerdictGlyph verdict={verdict} />}
+    <span
+      className={`sg-verdict-indicator sg-verdict-${verdict}${className ? ` ${className}` : ""}`}
+    >
+      {variant === "swatch" ? (
+        <VerdictSwatch verdict={verdict} />
+      ) : (
+        <VerdictGlyph verdict={verdict} />
+      )}
       {showLabel ? (
         <span className="sg-verdict-indicator-label">{label}</span>
       ) : (

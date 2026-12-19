@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
 
-const ROOT = resolve(import.meta.dirname, '../..');
-const stylesCss = readFileSync(resolve(ROOT, 'frontend/src/styles.css'), 'utf8');
-const appTsx = readFileSync(resolve(ROOT, 'frontend/src/App.tsx'), 'utf8');
-const scentedTsx = readFileSync(resolve(ROOT, 'frontend/src/components/ScentedCounterfactual.tsx'), 'utf8');
+const ROOT = resolve(import.meta.dirname, "../..");
+const stylesCss = readFileSync(resolve(ROOT, "frontend/src/styles.css"), "utf8");
+const appTsx = readFileSync(resolve(ROOT, "frontend/src/App.tsx"), "utf8");
+const scentedTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ScentedCounterfactual.tsx"),
+  "utf8",
+);
 
 function parseHexToken(css: string, tokenName: string): string {
   const re = new RegExp(`${tokenName}:\\s*(#[0-9a-fA-F]{6})\\s*;`);
@@ -33,26 +36,29 @@ function contrastRatio(hexA: string, hexB: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe('WCAG 2.2 accessibility tokens and verdict indicators', () => {
-  it('defines --border-control and VSUP border tokens at >= 3:1 contrast against --surface and --bg', () => {
-    const surface = parseHexToken(stylesCss, '--surface');
-    const bg = parseHexToken(stylesCss, '--bg');
+describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
+  it("defines --border-control and VSUP border tokens at >= 3:1 contrast against --surface and --bg", () => {
+    const surface = parseHexToken(stylesCss, "--surface");
+    const bg = parseHexToken(stylesCss, "--bg");
     const tokens = [
-      '--border-control',
-      '--vsup-verified-border',
-      '--vsup-blocked-border',
-      '--vsup-stale-border',
-      '--vsup-unverified-border',
+      "--border-control",
+      "--vsup-verified-border",
+      "--vsup-blocked-border",
+      "--vsup-stale-border",
+      "--vsup-unverified-border",
     ];
 
     for (const token of tokens) {
       const hex = parseHexToken(stylesCss, token);
-      expect(contrastRatio(hex, surface), `${token} vs --surface (${surface})`).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(hex, surface),
+        `${token} vs --surface (${surface})`,
+      ).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(hex, bg), `${token} vs --bg (${bg})`).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it('applies --border-control to all interactive controls while keeping --border for decorative dividers', () => {
+  it("applies --border-control to all interactive controls while keeping --border for decorative dividers", () => {
     const interactiveSelectors = [
       /\.sg-btn-secondary\s*\{[^}]*border-color:\s*var\(--border-control\)/,
       /\.sg-tab\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
@@ -68,24 +74,26 @@ describe('WCAG 2.2 accessibility tokens and verdict indicators', () => {
     expect(stylesCss).toMatch(/\.sg-card\s*\{[^}]*border:\s*1px solid var\(--border\)/);
   });
 
-  it('includes forced-colors media query mapping controls, icons, and sparkline bars to system colors', () => {
+  it("includes forced-colors media query mapping controls, icons, and sparkline bars to system colors", () => {
     const fcMatch = stylesCss.match(/@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*$/);
     expect(fcMatch).not.toBeNull();
     const block = fcMatch![0];
-    expect(block).toContain('ButtonBorder');
-    expect(block).toContain('CanvasText');
-    expect(block).toContain('Highlight');
-    expect(block).toContain('.sg-scent-bar');
+    expect(block).toContain("ButtonBorder");
+    expect(block).toContain("CanvasText");
+    expect(block).toContain("Highlight");
+    expect(block).toContain(".sg-scent-bar");
   });
 
-  it('uses shared VerdictIndicator in scenario tabs and sparkline legend, and adds sr-only prefixes to approval chips', () => {
-    expect(appTsx).toContain("import { VerdictIndicator } from './components/VerdictIndicator'");
-    expect(appTsx).toContain('<VerdictIndicator verdict={s.expectedVerdict}');
-    expect(appTsx).toContain('Outdated approval: ');
-    expect(appTsx).toContain('Current approval: ');
-    expect(scentedTsx).toContain("from './VerdictIndicator'");
+  it("uses shared VerdictIndicator in scenario tabs and sparkline legend, and adds sr-only prefixes to approval chips", () => {
+    expect(appTsx).toMatch(
+      /import \{ VerdictIndicator \} from ['"]\.\/components\/VerdictIndicator['"]/,
+    );
+    expect(appTsx).toContain("<VerdictIndicator verdict={s.expectedVerdict}");
+    expect(appTsx).toContain("Outdated approval: ");
+    expect(appTsx).toContain("Current approval: ");
+    expect(scentedTsx).toMatch(/from ['"]\.\/VerdictIndicator['"]/);
     expect(scentedTsx).toContain('<VerdictIndicator verdict={v} variant="swatch" showLabel />');
-    expect(scentedTsx).toContain('<defs>');
-    expect(scentedTsx).toContain('<pattern');
+    expect(scentedTsx).toContain("<defs>");
+    expect(scentedTsx).toContain("<pattern");
   });
 });
