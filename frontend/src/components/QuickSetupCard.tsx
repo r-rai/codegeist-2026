@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
+import type { Politeness } from './LiveAnnouncer';
 import { NO_PAGE_ACCESS } from '../../../src/summary';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
@@ -53,6 +54,7 @@ interface QuickSetupCardProps {
   onCreateLivePolicy?: (preset: SamplePreset) => Promise<void>;
   onSearchPolicies?: (query: string) => Promise<PolicySearchHit[]>;
   onLinkExistingPolicy?: (hit: PolicySearchHit) => Promise<void>;
+  onAnnounce?: (message: string, politeness?: Politeness) => void;
 }
 
 /**
@@ -67,6 +69,7 @@ export function QuickSetupCard({
   onCreateLivePolicy,
   onSearchPolicies,
   onLinkExistingPolicy,
+  onAnnounce,
 }: QuickSetupCardProps) {
   const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
   const [preset, setPreset] = useState<SamplePreset>('finance');
@@ -89,9 +92,17 @@ export function QuickSetupCard({
 
   async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
     const ok = await copyTextSafely(text, html);
-    if (!ok) return;
+    if (!ok) {
+      onAnnounce?.('Unable to copy template to clipboard.', 'assertive');
+      return;
+    }
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setCopiedWhich(which);
+    onAnnounce?.(
+      which === 'policy'
+        ? 'Confluence policy table copied to clipboard.'
+        : 'Jira fields template copied to clipboard.',
+    );
     timerRef.current = setTimeout(() => {
       setCopiedWhich(null);
       timerRef.current = null;
@@ -119,6 +130,11 @@ export function QuickSetupCard({
     try {
       const res = await onSearchPolicies(query);
       setHits(res);
+      onAnnounce?.(
+        res.length === 0
+          ? 'No matching Confluence policy pages found.'
+          : `Found ${res.length} matching Confluence policy ${res.length === 1 ? 'page' : 'pages'}.`,
+      );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -157,7 +173,11 @@ export function QuickSetupCard({
       </summary>
       <div className="sg-setup-body">
         {fallbackReason && <p className="sg-setup-reason">{fallbackReason}</p>}
-        {actionError && <p className="sg-setup-reason">{actionError}</p>}
+        {actionError && (
+          <p className="sg-setup-reason" role="alert">
+            {actionError}
+          </p>
+        )}
 
         {isConsentError ? (
           <ol className="sg-setup-steps">

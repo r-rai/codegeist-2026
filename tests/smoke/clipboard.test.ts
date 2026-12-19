@@ -29,4 +29,55 @@ describe('setup-card clipboard HTML', () => {
     expect(writeText).toHaveBeenCalledWith('plain text');
     vi.unstubAllGlobals();
   });
+
+  it('restores keyboard focus with preventScroll after synchronous copy', async () => {
+    const focus = vi.fn();
+    const triggerButton = { isConnected: true, focus };
+    vi.stubGlobal('document', {
+      activeElement: triggerButton,
+      createElement: () => ({ value: '', setAttribute: () => {}, className: '', select: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      execCommand: () => true,
+    });
+
+    const ok = await copyTextSafely('brief text');
+    expect(ok).toBe(true);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to focus() if preventScroll throws and skips disconnected elements', async () => {
+    const focus = vi.fn((opts?: { preventScroll?: boolean }) => {
+      if (opts) throw new Error('options unsupported');
+    });
+    vi.stubGlobal('document', {
+      activeElement: { isConnected: true, focus },
+      createElement: () => ({ value: '', setAttribute: () => {}, className: '', select: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      execCommand: () => true,
+    });
+
+    await copyTextSafely('brief text');
+    expect(focus).toHaveBeenCalledTimes(2);
+    expect(focus).toHaveBeenLastCalledWith();
+
+    const detachedFocus = vi.fn();
+    vi.stubGlobal('document', {
+      activeElement: { isConnected: false, focus: detachedFocus },
+      createElement: () => ({ value: '', setAttribute: () => {}, className: '', select: () => {}, remove: () => {} }),
+      body: { appendChild: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      execCommand: () => true,
+    });
+
+    await copyTextSafely('brief text');
+    expect(detachedFocus).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });

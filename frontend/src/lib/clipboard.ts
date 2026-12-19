@@ -10,6 +10,14 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
     e.clipboardData.setData('text/html', html);
     e.preventDefault();
   };
+  const active = document.activeElement as
+    | { focus?: (options?: FocusOptions) => void; isConnected?: boolean }
+    | null
+    | undefined;
+  const previousFocus: { focus: (options?: FocusOptions) => void; isConnected?: boolean } | null =
+    active && typeof active.focus === 'function'
+      ? (active as { focus: (options?: FocusOptions) => void; isConnected?: boolean })
+      : null;
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
@@ -23,6 +31,13 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
   } finally {
     document.removeEventListener('copy', onCopy);
     ta.remove();
+    if (previousFocus && previousFocus.isConnected) {
+      try {
+        previousFocus.focus({ preventScroll: true });
+      } catch {
+        previousFocus.focus();
+      }
+    }
   }
   if (ok) return true;
 

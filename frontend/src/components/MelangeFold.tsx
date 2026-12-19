@@ -168,7 +168,7 @@ export function MelangeFold({
                     )}
                   </div>
 
-                  <div className="sg-melange-crease" aria-label={`Mismatch delta: ${delta}`}>
+                  <div className="sg-melange-crease">
                     <svg
                       className="sg-crease-svg"
                       viewBox="0 0 36 68"
@@ -180,7 +180,10 @@ export function MelangeFold({
                       <line x1="18" y1="6" x2="18" y2="62" className="sg-crease-spine" />
                       <line x1="0" y1="34" x2="36" y2="34" className="sg-crease-bridge" />
                     </svg>
-                    <span className="sg-delta-pill">{delta}</span>
+                    <span className="sg-delta-pill">
+                      <span className="sr-only">Mismatch delta: </span>
+                      {delta}
+                    </span>
                   </div>
 
                   <div className="sg-melange-face sg-melange-payload">

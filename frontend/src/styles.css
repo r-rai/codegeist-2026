@@ -72,7 +72,8 @@ code {
   }
 }
 
-.sg-main {
+.sg-main,
+.sg-main-stack {
   width: 100%;
   min-width: 0;
   display: flex;
@@ -386,13 +387,13 @@ code {
 
 .sg-verdict-tag {
   display: inline-block;
+  margin: 0 0 4px;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
-  margin-bottom: 4px;
 }
 
-.sg-verdict h2 {
+.sg-verdict h2:not(.sg-verdict-tag) {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -528,6 +529,7 @@ code {
   min-width: 0;
 }
 
+.sg-card h2,
 .sg-card h3 {
   margin: 0 0 8px;
   font-size: 14px;
@@ -551,6 +553,7 @@ code {
   margin-bottom: 12px;
 }
 
+.sg-melange-header h2,
 .sg-melange-header h3 {
   margin: 0 0 2px;
 }
@@ -1262,6 +1265,17 @@ a.sg-anchor:focus-visible,
 .sg-mt-12 { margin-top: 12px; }
 .sg-mb-8 { margin-bottom: 8px; }
 .sg-copy-staging { position: fixed; opacity: 0; pointer-events: none; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 .sg-melange-title-row {
   display: flex;

@@ -19,6 +19,7 @@ import { ScentedCounterfactual } from './components/ScentedCounterfactual';
 import { QuickSetupCard, type PolicySearchHit, type SamplePreset } from './components/QuickSetupCard';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
 import { GuidedTour, TOUR_STEPS, hasCompletedTour, markTourCompleted } from './components/GuidedTour';
+import { LiveAnnouncer, useLiveAnnouncer } from './components/LiveAnnouncer';
 import { copyTextSafely } from './lib/clipboard';
 import { formatEscalationBrief, formatGroupDisplay } from '../../src/summary';
 
@@ -188,12 +189,20 @@ export default function App() {
   const seedSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copied, setCopied] = useState(false);
+  const { polite, assertive, announce } = useLiveAnnouncer();
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (mode === 'confluence') return;
+    if (loadingLive || refreshing) {
+      announce('Checking Jira issue against linked Confluence policy…');
+    }
+  }, [mode, loadingLive, refreshing, announce]);
 
   const activeSeedScenario = useMemo(
     () => seed.scenarios.find((s) => s.id === selectedId) ?? seed.scenarios[0],
@@ -384,6 +393,7 @@ export default function App() {
     if (mode !== 'forge' || !panelData || panelData.report.fallbackUsed) return;
     setPostingReceipt(true);
     setErrorMsg(null);
+    announce('Posting audit receipt to Jira.');
     try {
       const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
       bridgeRef.current = bridge;
@@ -391,12 +401,17 @@ export default function App() {
         issueKey: panelData.requestedKey ?? panelData.report.key,
       })) as { ok: boolean; error?: string };
       if (!res.ok) {
-        setErrorMsg(res.error ?? 'Failed to post audit receipt');
+        const msg = res.error ?? 'Failed to post audit receipt';
+        setErrorMsg(msg);
+        announce(msg, 'assertive');
       } else {
         setReceiptPosted(true);
+        announce('Audit receipt posted to Jira.');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      announce(msg, 'assertive');
     } finally {
       setPostingReceipt(false);
     }
@@ -442,9 +457,13 @@ export default function App() {
       panelData.report,
     );
     const ok = await copyTextSafely(text);
-    if (!ok) return;
+    if (!ok) {
+      announce('Unable to copy escalation brief to clipboard.', 'assertive');
+      return;
+    }
     if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     setCopied(true);
+    announce('Escalation brief copied to clipboard.');
     copyTimerRef.current = setTimeout(() => {
       setCopied(false);
       copyTimerRef.current = null;
@@ -469,8 +488,8 @@ export default function App() {
   const approvedDigest = report?.stalenessProof.approvedDigest ?? '';
   const activeTourTarget = tourOpen ? TOUR_STEPS[tourStep]?.id : null;
 
-  const mainContent = report && scenario && (
-    <main className="sg-main">
+  const mainSections = report && scenario && (
+    <>
       <section
         aria-label="Verification verdict"
         data-tour="verdict"
@@ -484,17 +503,22 @@ export default function App() {
         >
           <div className="sg-verdict-head">
             <div>
-              <span className="sg-verdict-tag">{verdictMeta.label}</span>
               {mode === 'demo' || report.fallbackUsed ? (
-                <h2>
-                  {report.key}: {scenario.title}
-                </h2>
+                <>
+                  <span className="sg-verdict-tag">{verdictMeta.label}</span>
+                  <h2>
+                    {report.key}: {scenario.title}
+                  </h2>
+                </>
               ) : (
-                <p className="sg-verdict-meta-line">
-                  {scenario.approvals.length === 0
-                    ? `No approvals yet · Policy v${report.stalenessProof.currentVersion}`
-                    : `${scenario.approvals.length} ${scenario.approvals.length === 1 ? 'approval' : 'approvals'} · Approved v${report.stalenessProof.approvedVersion > 0 ? report.stalenessProof.approvedVersion : '?'} · Current v${report.stalenessProof.currentVersion}`}
-                </p>
+                <>
+                  <h2 className="sg-verdict-tag">{verdictMeta.label}</h2>
+                  <p className="sg-verdict-meta-line">
+                    {scenario.approvals.length === 0
+                      ? `No approvals yet · Policy v${report.stalenessProof.currentVersion}`
+                      : `${scenario.approvals.length} ${scenario.approvals.length === 1 ? 'approval' : 'approvals'} · Approved v${report.stalenessProof.approvedVersion > 0 ? report.stalenessProof.approvedVersion : '?'} · Current v${report.stalenessProof.currentVersion}`}
+                  </p>
+                </>
               )}
             </div>
             {(mode === 'demo' ||
@@ -832,8 +856,8 @@ export default function App() {
         </p>
       </details>
 
-      {mode === 'demo' && <QuickSetupCard defaultOpen={false} />}
-    </main>
+      {mode === 'demo' && <QuickSetupCard defaultOpen={false} onAnnounce={announce} />}
+    </>
   );
 
   const scenarioTabs = (
@@ -910,22 +934,10 @@ export default function App() {
       </header>
 
       {(loadingLive || refreshing) && (
-        <div className="sg-loading-bar" role="status" aria-live="polite">
+        <div className="sg-loading-bar">
           <span className="sg-loading-dot" aria-hidden="true" />
           <span>Checking Jira issue against linked Confluence policy…</span>
         </div>
-      )}
-
-      {isForgeFallback && (
-        <QuickSetupCard
-          requestedKey={panelData?.requestedKey}
-          fallbackReason={panelData?.fallbackReason}
-          defaultOpen
-          isForgeMode
-          onCreateLivePolicy={handleCreateLivePolicy}
-          onSearchPolicies={handleSearchPolicies}
-          onLinkExistingPolicy={handleLinkExistingPolicy}
-        />
       )}
 
       {errorMsg && !isForgeFallback && (
@@ -951,28 +963,45 @@ export default function App() {
 
       {mode === 'demo' && scenarioTabs}
 
-      {report && scenario ? (
-        isForgeFallback ? (
-          <details
-            className="sg-samples-drawer"
-            open={samplesOpen}
-            onToggle={(e) => setSamplesOpen(e.currentTarget.open)}
-          >
-            <summary className="sg-setup-summary">
-              <span>Preview 5 interactive sample scenarios</span>
-              <span className="sg-readonly-note">Recorded Run</span>
-            </summary>
-            <div className="sg-mt-12">
-              {scenarioTabs}
-              {mainContent}
-            </div>
-          </details>
+      <main className="sg-main">
+        {isForgeFallback && (
+          <QuickSetupCard
+            requestedKey={panelData?.requestedKey}
+            fallbackReason={panelData?.fallbackReason}
+            defaultOpen
+            isForgeMode
+            onCreateLivePolicy={handleCreateLivePolicy}
+            onSearchPolicies={handleSearchPolicies}
+            onLinkExistingPolicy={handleLinkExistingPolicy}
+            onAnnounce={announce}
+          />
+        )}
+
+        {report && scenario ? (
+          isForgeFallback ? (
+            <details
+              className="sg-samples-drawer"
+              open={samplesOpen}
+              onToggle={(e) => setSamplesOpen(e.currentTarget.open)}
+            >
+              <summary className="sg-setup-summary">
+                <span>Preview 5 interactive sample scenarios</span>
+                <span className="sg-readonly-note">Recorded Run</span>
+              </summary>
+              <div className="sg-mt-12">
+                {scenarioTabs}
+                <div className="sg-main-stack">{mainSections}</div>
+              </div>
+            </details>
+          ) : (
+            mainSections
+          )
         ) : (
-          mainContent
-        )
-      ) : (
-        <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
-      )}
+          <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
+        )}
+      </main>
+
+      <LiveAnnouncer polite={polite} assertive={assertive} />
 
       <GuidedTour
         open={tourOpen}
