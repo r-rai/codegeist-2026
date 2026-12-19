@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PolicyClause, Scalar, Verdict } from '@signet/engine';
 import type { PolicyInspection } from '../../../src/adapter/hydrate';
 import { fmtValue } from '../../../src/summary';
+import { toUserError, validateHttpsUrl, type UserErrorInfo } from '../lib/errorRecovery';
 
 type ForgeBridge = typeof import('@forge/bridge');
 
@@ -35,16 +36,18 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const [data, setData] = useState<InspectResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [inserting, setInserting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UserErrorInfo | null>(null);
+  const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
+    setLinkError(null);
     try {
       const res = (await bridge.invoke('inspectPolicyPage', { pageId })) as InspectResponse;
       setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(toUserError(e, 'confluence_inspect'));
     } finally {
       setLoading(false);
     }
@@ -61,7 +64,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
       const res = (await bridge.invoke('insertSamplePolicyTables', { pageId })) as InspectResponse;
       setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(toUserError(e, 'confluence_insert'));
     } finally {
       setInserting(false);
     }
@@ -70,9 +73,23 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const ins = data?.inspection;
   const siteOrigin = ins?.pageUrl?.match(/^https:\/\/[^/]+/i)?.[0];
 
-  function openJiraIssue(issueKey: string) {
+  async function openJiraIssue(issueKey: string) {
     if (!siteOrigin) return;
-    void bridge.router.open(`${siteOrigin}/browse/${encodeURIComponent(issueKey)}`);
+    const rawUrl = `${siteOrigin}/browse/${encodeURIComponent(issueKey)}`;
+    const validated = validateHttpsUrl(rawUrl);
+    if (!validated.ok) {
+      setLinkError({ message: validated.message, url: validated.url });
+      return;
+    }
+    setLinkError(null);
+    try {
+      await bridge.router.open(validated.url);
+    } catch {
+      setLinkError({
+        message: toUserError('router.open failed', 'policy_link').message,
+        url: validated.url,
+      });
+    }
   }
 
   return (
@@ -111,14 +128,62 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
         </div>
       </header>
 
-      {error && (
-        <div className="sg-alert" role="alert">
-          {error}
+      {error && data && (
+        <div className="sg-alert sg-alert-row" role="alert">
+          <span>{error.message}</span>
+          <button
+            type="button"
+            className="sg-btn sg-btn-secondary sg-btn-compact"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {linkError && (
+        <div className="sg-alert sg-alert-row" role="alert">
+          <div className="sg-alert-body">
+            <span>{linkError.message}</span>
+            {linkError.url && <code className="sg-link-error-url">{linkError.url}</code>}
+          </div>
+          <button
+            type="button"
+            className="sg-btn sg-btn-secondary sg-btn-compact"
+            onClick={() => setLinkError(null)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
       {loading && !data ? (
-        <div className="sg-loading">Analyzing Confluence policy rules and Jira blast radius…</div>
+        <div className="sg-loading" role="status" aria-live="polite">
+          Analyzing Confluence policy rules and Jira blast radius…
+        </div>
+      ) : error && !data ? (
+        <section className="sg-card sg-recovery-card" role="alert">
+          <h3>{error.title}</h3>
+          <p className="sg-muted">{error.message}</p>
+          {error.kind === 'consent' && error.steps && error.steps.length > 0 && (
+            <ol className="sg-setup-steps sg-mt-12">
+              {error.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+          <div className="sg-setup-actions sg-mt-12">
+            <button
+              type="button"
+              className="sg-btn sg-btn-primary"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Retry
+            </button>
+          </div>
+        </section>
       ) : ins && !ins.hasPolicyTable ? (() => {
         const isPersonalSpace =
           ins.spaceKey.startsWith('~') || /personal Confluence space/i.test(ins.error ?? '');
@@ -176,7 +241,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                           href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
                           onClick={(e) => {
                             e.preventDefault();
-                            openJiraIssue(item.key);
+                            void openJiraIssue(item.key);
                           }}
                         >
                           {item.key} ↗

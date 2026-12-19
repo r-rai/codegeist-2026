@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextSafely, markdownTablesToHtml } from '../lib/clipboard';
+import { isConsentError as isConsentErrorCheck, toUserError } from '../lib/errorRecovery';
 import { NO_PAGE_ACCESS } from '../../../src/summary';
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
@@ -69,6 +70,11 @@ export function QuickSetupCard({
   onLinkExistingPolicy,
 }: QuickSetupCardProps) {
   const [copiedWhich, setCopiedWhich] = useState<'policy' | 'fields' | null>(null);
+  const [manualCopy, setManualCopy] = useState<{
+    which: 'policy' | 'fields';
+    label: string;
+    text: string;
+  } | null>(null);
   const [preset, setPreset] = useState<SamplePreset>('finance');
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -84,12 +90,25 @@ export function QuickSetupCard({
     };
   }, []);
 
-  const isConsentError = Boolean(fallbackReason && /authenticat|consent|allow access/i.test(fallbackReason));
+  const isConsentError = Boolean(fallbackReason && isConsentErrorCheck(fallbackReason));
   const isNoAccessError = Boolean(fallbackReason?.startsWith(NO_PAGE_ACCESS));
 
   async function handleCopy(which: 'policy' | 'fields', text: string, html?: string) {
     const ok = await copyTextSafely(text, html);
-    if (!ok) return;
+    if (!ok) {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setCopiedWhich(null);
+      setManualCopy({
+        which,
+        label: which === 'policy' ? 'Confluence policy table' : 'Jira fields',
+        text,
+      });
+      return;
+    }
+    setManualCopy(null);
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setCopiedWhich(which);
     timerRef.current = setTimeout(() => {
@@ -105,7 +124,7 @@ export function QuickSetupCard({
     try {
       await onCreateLivePolicy(preset);
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
+      setActionError(toUserError(e, 'policy_setup').message);
     } finally {
       setCreating(false);
     }
@@ -120,7 +139,7 @@ export function QuickSetupCard({
       const res = await onSearchPolicies(query);
       setHits(res);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(toUserError(err, 'policy_setup').message);
     } finally {
       setSearching(false);
     }
@@ -133,11 +152,37 @@ export function QuickSetupCard({
     try {
       await onLinkExistingPolicy(hit);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(toUserError(err, 'policy_setup').message);
     } finally {
       setLinkingId(null);
     }
   }
+
+  const manualCopyFallback = manualCopy && (
+    <div className="sg-manual-copy-box sg-mt-8" role="alert">
+      <div className="sg-manual-copy-head">
+        <span>
+          Automatic copying is blocked in this browser frame. Select the {manualCopy.label} below and press Ctrl+C / Cmd+C to copy manually.
+        </span>
+        <button
+          type="button"
+          className="sg-btn sg-btn-secondary sg-btn-compact"
+          onClick={() => setManualCopy(null)}
+        >
+          Dismiss
+        </button>
+      </div>
+      <textarea
+        readOnly
+        className="sg-manual-copy-textarea"
+        aria-label={`${manualCopy.label} for manual copy`}
+        value={manualCopy.text}
+        rows={6}
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={(e) => e.currentTarget.select()}
+      />
+    </div>
+  );
 
   return (
     <details className="sg-setup-card" open={defaultOpen}>
@@ -254,6 +299,7 @@ export function QuickSetupCard({
                   {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
                 </button>
               </div>
+              {manualCopyFallback}
             </details>
           </>
         ) : (
@@ -278,6 +324,7 @@ export function QuickSetupCard({
                 {copiedWhich === 'fields' ? 'Copied Jira fields' : 'Copy Jira fields'}
               </button>
             </div>
+            {manualCopyFallback}
           </>
         )}
       </div>
