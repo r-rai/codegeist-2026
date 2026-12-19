@@ -31,6 +31,11 @@ import {
   type JiraSurface,
   type LiveClientError,
 } from './lib/surface';
+import {
+  toUserError,
+  validateHttpsUrl,
+  verificationStateKey,
+} from './lib/errorRecovery';
 import { formatEscalationBrief, type FallbackKind } from '../../src/summary';
 import {
   formatCapabilityLabel,
@@ -179,19 +184,25 @@ export default function App() {
   const [loadingLive, setLoadingLive] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [postingReceipt, setPostingReceipt] = useState(false);
-  const [receiptPosted, setReceiptPosted] = useState(false);
+  const [postedStateKey, setPostedStateKey] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const tourAutoStartedRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
   const liveSeqRef = useRef(0);
   const seedSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copied, setCopied] = useState(false);
+  const [manualCopyText, setManualCopyText] = useState<string | null>(null);
+
+  const currentStateKey = verificationStateKey(panelData);
+  const receiptPosted = Boolean(postedStateKey && currentStateKey && postedStateKey === currentStateKey);
 
   useEffect(() => {
     return () => {
@@ -306,8 +317,10 @@ export default function App() {
     const seq = ++liveSeqRef.current;
     setRefreshing(true);
     setErrorMsg(null);
+    setReceiptError(null);
+    setLinkError(null);
+    setManualCopyText(null);
     setCreatedNotice(null);
-    setReceiptPosted(false);
 
     let targetKey = liveIssueKey ?? panelData?.requestedKey;
     try {
@@ -328,6 +341,8 @@ export default function App() {
       })) as PanelPayload;
       if (seq !== liveSeqRef.current) return;
       setLiveError(null);
+      const nextStateKey = verificationStateKey(res);
+      setPostedStateKey((prev) => (prev && nextStateKey === prev ? prev : null));
       setPanelData(res);
     } catch (err) {
       if (seq !== liveSeqRef.current) return;
@@ -349,6 +364,10 @@ export default function App() {
     if (seq === liveSeqRef.current) {
       setLiveError(null);
       setErrorMsg(null);
+      setReceiptError(null);
+      setLinkError(null);
+      const nextStateKey = verificationStateKey(res);
+      setPostedStateKey((prev) => (prev && nextStateKey === prev ? prev : null));
       const usedPreset = res.createdPreset ?? preset;
       const inSpace = res.createdSpaceName ? ` in "${res.createdSpaceName}"` : '';
       const nextHint =
@@ -382,15 +401,21 @@ export default function App() {
     if (seq === liveSeqRef.current) {
       setLiveError(null);
       setErrorMsg(null);
+      setReceiptError(null);
+      setLinkError(null);
       setCreatedNotice(null);
+      const nextStateKey = verificationStateKey(res);
+      setPostedStateKey((prev) => (prev && nextStateKey === prev ? prev : null));
       setPanelData(res);
     }
   }
 
   async function handlePostAuditReceipt() {
-    if (mode !== 'forge' || !panelData || panelData.report.fallbackUsed) return;
+    if (mode !== 'forge' || !panelData || panelData.report.fallbackUsed || postingReceipt || receiptPosted) return;
     setPostingReceipt(true);
+    setReceiptError(null);
     setErrorMsg(null);
+    const stateKey = verificationStateKey(panelData);
     try {
       const bridge = bridgeRef.current ?? (await import('@forge/bridge'));
       bridgeRef.current = bridge;
@@ -398,12 +423,12 @@ export default function App() {
         issueKey: panelData.requestedKey ?? panelData.report.key,
       })) as { ok: boolean; error?: string };
       if (!res.ok) {
-        setErrorMsg(res.error ?? 'Failed to post audit receipt');
+        setReceiptError(toUserError(res.error ?? 'Failed to post audit receipt', 'audit_receipt').message);
       } else {
-        setReceiptPosted(true);
+        setPostedStateKey(stateKey);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setReceiptError(toUserError(err, 'audit_receipt').message);
     } finally {
       setPostingReceipt(false);
     }
@@ -416,6 +441,8 @@ export default function App() {
       copyTimerRef.current = null;
     }
     setCopied(false);
+    setManualCopyText(null);
+    setLinkError(null);
     const seq = ++seedSeqRef.current;
     setSelectedId(scenario.id);
     setSamplesOpen(true);
@@ -434,10 +461,38 @@ export default function App() {
     setPanelData(payload);
   }
 
-  function openPolicy(url: string) {
-    if (!/^https:\/\//i.test(url)) return;
-    if (bridgeRef.current) void bridgeRef.current.router.open(url);
-    else window.open(url, '_blank', 'noopener,noreferrer');
+  async function openPolicy(url: string) {
+    const validated = validateHttpsUrl(url);
+    if (!validated.ok) {
+      setLinkError({ message: validated.message, url: validated.url });
+      return;
+    }
+    setLinkError(null);
+    if (bridgeRef.current) {
+      try {
+        await bridgeRef.current.router.open(validated.url);
+      } catch {
+        setLinkError({
+          message: toUserError('router.open failed', 'policy_link').message,
+          url: validated.url,
+        });
+      }
+      return;
+    }
+    try {
+      const opened = window.open(validated.url, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        setLinkError({
+          message: 'Your browser blocked opening this policy link. You can open it manually using the URL below.',
+          url: validated.url,
+        });
+      }
+    } catch {
+      setLinkError({
+        message: toUserError('window.open failed', 'policy_link').message,
+        url: validated.url,
+      });
+    }
   }
 
   async function copyBrief() {
@@ -453,7 +508,16 @@ export default function App() {
       panelData.report,
     );
     const ok = await copyTextSafely(text);
-    if (!ok) return;
+    if (!ok) {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      setCopied(false);
+      setManualCopyText(text);
+      return;
+    }
+    setManualCopyText(null);
     if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     setCopied(true);
     copyTimerRef.current = setTimeout(() => {
@@ -701,7 +765,7 @@ export default function App() {
                 <button
                   type="button"
                   className="sg-btn sg-btn-secondary"
-                  disabled={postingReceipt}
+                  disabled={postingReceipt || receiptPosted}
                   onClick={() => void handlePostAuditReceipt()}
                 >
                   {postingReceipt
@@ -711,6 +775,46 @@ export default function App() {
                       : 'Post audit receipt'}
                 </button>
               )}
+            </div>
+          )}
+
+          {receiptError && (
+            <div className="sg-alert sg-alert-row sg-mt-12" role="alert">
+              <span>{receiptError}</span>
+              <button
+                type="button"
+                className="sg-btn sg-btn-secondary sg-btn-compact"
+                disabled={postingReceipt}
+                onClick={() => void handlePostAuditReceipt()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {manualCopyText !== null && (
+            <div className="sg-manual-copy-box sg-mt-12" role="alert">
+              <div className="sg-manual-copy-head">
+                <span>
+                  Automatic copying is blocked in this browser frame. Select the escalation brief below and press Ctrl+C / Cmd+C to copy manually.
+                </span>
+                <button
+                  type="button"
+                  className="sg-btn sg-btn-secondary sg-btn-compact"
+                  onClick={() => setManualCopyText(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+              <textarea
+                readOnly
+                className="sg-manual-copy-textarea"
+                aria-label="Escalation brief for manual copy"
+                value={manualCopyText}
+                rows={6}
+                onFocus={(e) => e.currentTarget.select()}
+                onClick={(e) => e.currentTarget.select()}
+              />
             </div>
           )}
         </SketchyFrame>
@@ -728,7 +832,7 @@ export default function App() {
             policyTitle={scenario.policyTitle}
             payload={scenario.payload}
             policyPageUrl={panelData?.policyPageUrl}
-            onOpenAnchor={openPolicy}
+            onOpenAnchor={(url) => void openPolicy(url)}
           />
         </div>
 
@@ -977,7 +1081,7 @@ export default function App() {
         </div>
       </header>
 
-      {(loadingLive || refreshing) && (
+      {Boolean(report && scenario) && (loadingLive || refreshing) && (
         <div className="sg-loading-bar" role="status" aria-live="polite">
           <span className="sg-loading-dot" aria-hidden="true" />
           <span>Checking Jira issue against linked Confluence policy…</span>
@@ -1012,6 +1116,22 @@ export default function App() {
         </div>
       )}
 
+      {linkError && (
+        <div className="sg-alert sg-alert-row" role="alert">
+          <div className="sg-alert-body">
+            <span>{linkError.message}</span>
+            {linkError.url && <code className="sg-link-error-url">{linkError.url}</code>}
+          </div>
+          <button
+            type="button"
+            className="sg-btn sg-btn-secondary sg-btn-compact"
+            onClick={() => setLinkError(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {createdNotice && (
         <div className="sg-action-callout is-verified sg-notice-banner" role="status" aria-live="polite">
           <span>{createdNotice}</span>
@@ -1019,7 +1139,7 @@ export default function App() {
             <button
               type="button"
               className="sg-link-btn"
-              onClick={() => openPolicy(panelData.policyPageUrl!)}
+              onClick={() => void openPolicy(panelData.policyPageUrl!)}
             >
               Open policy in Confluence ↗
             </button>
@@ -1049,7 +1169,9 @@ export default function App() {
           activeWorkspaceContent
         )
       ) : (
-        <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
+        <div className="sg-loading" role="status" aria-live="polite">
+          Checking Jira issue against linked Confluence policy…
+        </div>
       )}
 
       {!isCompactSurface && (

@@ -1548,3 +1548,70 @@ a.sg-anchor:focus-visible,
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Shared error recovery & manual-copy fallback */
+.sg-recovery-card {
+  border-left: 3px solid var(--vsup-blocked-border);
+}
+
+.sg-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.sg-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.sg-link-error-url {
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+}
+
+.sg-manual-copy-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vsup-stale-border);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.sg-manual-copy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--vsup-stale-fg);
+}
+
+.sg-manual-copy-textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.sg-manual-copy-textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
