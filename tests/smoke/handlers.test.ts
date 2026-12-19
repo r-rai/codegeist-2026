@@ -189,4 +189,119 @@ describe('Forge resolver and Rovo action handlers', () => {
       spy.mockRestore();
     }
   });
+
+  it('createAndLinkSamplePolicy prefers the space matching the Jira project key and falls back cleanly', async () => {
+    const invokeCreate = (issueKey: string) =>
+      handler(
+        {
+          call: { functionKey: 'createAndLinkSamplePolicy', payload: {} },
+          context: { extension: { issue: { key: issueKey } } },
+        } as never,
+        {} as never,
+      ) as Promise<{ createdSpaceName?: string; createdSpaceKey?: string }>;
+
+    // Case 1: FIN space exists alongside earlier EO space -> FIN wins.
+    const createdSpaceIds1: string[] = [];
+    const spy1 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+          const body = JSON.parse(opts.body ?? '{}') as { spaceId: string; title: string };
+          createdSpaceIds1.push(body.spaceId);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: '501',
+              title: body.title,
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/FIN/pages/501/Sample' },
+            }),
+          };
+        }
+        if (u.includes('keys=FIN')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [{ id: '2', key: 'FIN', name: 'Finance Policies' }] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              { id: '1', key: 'EO', name: 'Employee Onboarding' },
+              { id: '2', key: 'FIN', name: 'Finance Policies' },
+            ],
+          }),
+        };
+      },
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify after create', labels: [] });
+    try {
+      const res = await invokeCreate('FIN-42');
+      expect(createdSpaceIds1).toEqual(['2']);
+      expect(res.createdSpaceKey).toBe('FIN');
+      expect(res.createdSpaceName).toBe('Finance Policies');
+    } finally {
+      spy1.mockRestore();
+    }
+
+    // Case 2: matching space returns 403 on POST -> falls back to EO.
+    const createdSpaceIds2: string[] = [];
+    const spy2 = vi.spyOn(api, 'asUser').mockReturnValue({
+      requestConfluence: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (opts?.method === 'POST' && u.includes('/wiki/api/v2/pages')) {
+          const body = JSON.parse(opts.body ?? '{}') as { spaceId: string; title: string };
+          createdSpaceIds2.push(body.spaceId);
+          if (body.spaceId === '2') {
+            return { ok: false, status: 403, json: async () => ({}) };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: '502',
+              title: body.title,
+              _links: { base: 'https://site.test/wiki', webui: '/spaces/EO/pages/502/Sample' },
+            }),
+          };
+        }
+        if (u.includes('keys=FIN')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ results: [{ id: '2', key: 'FIN', name: 'Finance Policies' }] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{ id: '1', key: 'EO', name: 'Employee Onboarding' }],
+          }),
+        };
+      },
+      requestJira: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ fields: { description: null } }),
+      }),
+    } as never);
+    mockedHydrate.mockResolvedValueOnce({ fallbackReason: 'stub verify after fallback', labels: [] });
+    try {
+      const res = await invokeCreate('FIN-43');
+      expect(createdSpaceIds2).toEqual(['2', '1']);
+      expect(res.createdSpaceKey).toBe('EO');
+      expect(res.createdSpaceName).toBe('Employee Onboarding');
+    } finally {
+      spy2.mockRestore();
+    }
+  });
 });

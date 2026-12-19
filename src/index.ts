@@ -79,22 +79,50 @@ export const handler = makeResolver({
     const issueKey = contextIssueKey(req);
     if (!issueKey) throw new Error('No Jira issue key in context');
 
+    const projectKey = issueKey.split('-')[0];
     const client = api.asUser();
-    const spacesRes = await client.requestConfluence(route`/wiki/api/v2/spaces?limit=10&status=current`);
-    if (!spacesRes.ok) {
-      throw new Error(`Could not list Confluence spaces (HTTP ${spacesRes.status})`);
+    const [matchedRes, listRes] = await Promise.all([
+      client
+        .requestConfluence(route`/wiki/api/v2/spaces?keys=${projectKey}&status=current&limit=5`)
+        .catch((e) => {
+          if (e instanceof NeedsAuthenticationError) throw e;
+          return null;
+        }),
+      client.requestConfluence(route`/wiki/api/v2/spaces?limit=10&status=current`),
+    ]);
+
+    type SpaceSummary = { id: string; key: string; name?: string };
+    const matchedSpaces = matchedRes?.ok ? (((await matchedRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
+    const listedSpaces = listRes.ok ? (((await listRes.json()) as { results?: SpaceSummary[] }).results ?? []) : [];
+
+    if (!matchedRes?.ok && !listRes.ok) {
+      throw new Error(`Could not list Confluence spaces (HTTP ${listRes.status})`);
     }
-    const spacesData = (await spacesRes.json()) as { results?: { id: string; key: string; name?: string }[] };
-    const spaces = spacesData.results ?? [];
-    if (spaces.length === 0) {
+
+    const seenSpaceIds = new Set<string>();
+    const candidateSpaces: SpaceSummary[] = [];
+    const pushSpace = (sp: SpaceSummary) => {
+      if (sp.id && !seenSpaceIds.has(sp.id)) {
+        seenSpaceIds.add(sp.id);
+        candidateSpaces.push(sp);
+      }
+    };
+    const upperProject = projectKey.toUpperCase();
+    for (const sp of [...matchedSpaces, ...listedSpaces]) {
+      if (sp.key?.toUpperCase() === upperProject) pushSpace(sp);
+    }
+    for (const sp of listedSpaces) pushSpace(sp);
+
+    if (candidateSpaces.length === 0) {
       throw new Error('No accessible Confluence space found for your account');
     }
 
     const title = `SignetGate Sample Policy — ${issueKey} (${new Date().toISOString().slice(11, 19)})`;
     let createdPage: { id: string; title: string; _links?: { base?: string; webui?: string } } | null = null;
+    let createdSpace: SpaceSummary | null = null;
     let lastStatus = 0;
 
-    for (const sp of spaces) {
+    for (const sp of candidateSpaces) {
       const createRes = await client.requestConfluence(route`/wiki/api/v2/pages`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -114,16 +142,17 @@ export const handler = makeResolver({
           title: string;
           _links?: { base?: string; webui?: string };
         };
+        createdSpace = sp;
         break;
       }
       lastStatus = createRes.status;
     }
 
-    if (!createdPage) {
+    if (!createdPage || !createdSpace) {
       throw new Error(`Could not create Confluence page in available spaces (HTTP ${lastStatus})`);
     }
 
-    const webui = createdPage._links?.webui ?? `/spaces/${spaces[0].key}/pages/${createdPage.id}`;
+    const webui = createdPage._links?.webui ?? `/spaces/${createdSpace.key}/pages/${createdPage.id}`;
     const base = createdPage._links?.base ?? '';
     const pageUrl = base ? `${base}${webui}` : webui;
 
@@ -158,7 +187,12 @@ export const handler = makeResolver({
     }
 
     await recordPolicyLink(createdPage.id, issueKey);
-    return verifyLiveOrRecorded(issueKey);
+    const verified = await verifyLiveOrRecorded(issueKey);
+    return {
+      ...verified,
+      createdSpaceName: createdSpace.name?.trim() || createdSpace.key,
+      createdSpaceKey: createdSpace.key,
+    };
   },
 
   /** CQL search for Confluence pages so users can link any existing policy in one click. */

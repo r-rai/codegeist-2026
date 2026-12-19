@@ -35,6 +35,8 @@ export interface PanelPayload {
   commentsTruncated?: boolean;
   candidateLinkCount?: number;
   policySpaceKey?: string;
+  createdSpaceName?: string;
+  createdSpaceKey?: string;
   selfOverrideSuppressed?: boolean;
   orphanedEscalations?: string[];
   policyPageUrl?: string;
@@ -164,6 +166,7 @@ export default function App() {
   const [receiptPosted, setReceiptPosted] = useState(false);
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
   const liveSeqRef = useRef(0);
   const seedSeqRef = useRef(0);
@@ -250,6 +253,7 @@ export default function App() {
     const seq = ++liveSeqRef.current;
     setRefreshing(true);
     setErrorMsg(null);
+    setCreatedNotice(null);
     setReceiptPosted(false);
 
     let targetKey = liveIssueKey ?? panelData?.requestedKey;
@@ -295,6 +299,11 @@ export default function App() {
     })) as PanelPayload;
     if (seq === liveSeqRef.current) {
       setErrorMsg(null);
+      setCreatedNotice(
+        res.createdSpaceName
+          ? `Created and linked sample policy in "${res.createdSpaceName}".`
+          : 'Created and linked sample policy.',
+      );
       setPanelData(res);
     }
   }
@@ -318,6 +327,7 @@ export default function App() {
     })) as PanelPayload;
     if (seq === liveSeqRef.current) {
       setErrorMsg(null);
+      setCreatedNotice(null);
       setPanelData(res);
     }
   }
@@ -806,6 +816,12 @@ export default function App() {
       {errorMsg && !isForgeFallback && (
         <div className="sg-alert" role="alert">
           Notice: {errorMsg}
+        </div>
+      )}
+
+      {createdNotice && (
+        <div className="sg-action-callout is-verified" role="status" aria-live="polite">
+          {createdNotice}
         </div>
       )}
 
