@@ -67,7 +67,7 @@ export async function computePayloadDigest(
   return sha256Hex(JSON.stringify({ payload: entries, citedClauseIds: cites, labels: normLabels }));
 }
 
-function evaluateClause(
+export function evaluateClause(
   clause: PolicyClause,
   payload: Record<string, Scalar>,
 ): { ok: boolean; actual: Scalar | null } {

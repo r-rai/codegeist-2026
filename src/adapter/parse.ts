@@ -666,10 +666,44 @@ export type Assembled =
 export const NO_CLAUSE_TABLE =
   'policy page has no "Clause | Field | Operator | Value | Escalation | Section" table (Escalation & Section optional)';
 
+/**
+ * Build the effective issue payload: description key-values overridden by native Jira fields,
+ * with non-USD currency guard preventing raw EUR/GBP numbers from matching `*_usd` caps.
+ */
+export function buildIssuePayload(issue: JiraIssue, clauseFields: Set<string>): Record<string, Scalar> {
+  const description = issue.fields.description ?? {};
+  // native Jira fields win: a free-text description line must not override the structured value approvers see
+  const payload: Record<string, Scalar> = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
+
+  // Non-USD currency guard: prevent raw EUR/GBP amounts from being compared numerically against *_usd caps.
+  const rawCurrency = payload.currency;
+  if (rawCurrency !== undefined) {
+    const code = String(rawCurrency).trim().toUpperCase();
+    if (code && code !== 'USD') {
+      for (const [k, v] of Object.entries(payload)) {
+        if (/_usd$/i.test(k) && typeof v === 'number') {
+          payload[k] = `${code} ${v}`;
+        }
+      }
+    }
+  }
+  return payload;
+}
+
+export interface AssembleOptions {
+  /** Pre-parsed ADF for the current (highest-version) page so pageAdf(current) is not parsed twice. */
+  currentAdf?: AdfNode;
+  /** Pre-parsed clauses for the current page when already validated before calling assemble. */
+  currentClauses?: PolicyClause[];
+  /** Metadata-only stubs for unfetched older versions so policy.versions ordering and approval mapping stay intact. */
+  versionStubs?: { version: number; publishedAt: string }[];
+}
+
 export function assemble(
   issue: JiraIssue,
   pages: ConfluencePage[],
   userNames?: Record<string, string>,
+  opts?: AssembleOptions,
 ): Assembled {
   const description = issue.fields.description ?? {};
   const sorted = [...pages].sort((a, b) => a.version.number - b.version.number);
@@ -685,36 +719,57 @@ export function assemble(
   }
 
   const versions: PolicyVersion[] = [];
+  let caps: Record<string, CapabilityHolders> = {};
+  let destination: LabelSet = { secrecy: [], integrity: [] };
   for (const p of sorted) {
+    const isCurrent = p === current;
     let adf: AdfNode;
     let clauses: PolicyClause[] | null;
     try {
-      adf = pageAdf(p);
-      clauses = parseClauses(adf);
+      adf = isCurrent && opts?.currentAdf ? opts.currentAdf : pageAdf(p);
+      clauses = isCurrent && opts?.currentClauses !== undefined ? opts.currentClauses : parseClauses(adf);
     } catch (e) {
-      if (p !== current) {
+      if (!isCurrent) {
         // a malformed historical version is kept with no clauses (never fatal), so approvals on it still map to it
         versions.push({ version: p.version.number, publishedAt: p.version.createdAt, clauses: [] });
         continue;
       }
       return { fallbackReason: e instanceof Error ? e.message : String(e) };
     }
-    if (clauses === null && p === current) {
+    if (clauses === null && isCurrent) {
       return { fallbackReason: NO_CLAUSE_TABLE };
     }
     const verCaps = parseCapabilities(adf, userNames);
+    const verDest = parseDestination(adf);
+    if (isCurrent) {
+      caps = verCaps;
+      destination = verDest;
+    }
     versions.push({
       version: p.version.number,
       publishedAt: p.version.createdAt,
       clauses: clauses ?? [],
       capabilitySnapshot: snapshotCapabilities(verCaps),
-      destinationSnapshot: parseDestination(adf),
+      destinationSnapshot: verDest,
       governance: parseGovernance(adf),
     });
   }
 
-  const currentAdf = pageAdf(current);
-  const caps = parseCapabilities(currentAdf, userNames);
+  if (opts?.versionStubs && opts.versionStubs.length > 0) {
+    const existingNums = new Set(versions.map((v) => v.version));
+    for (const stub of opts.versionStubs) {
+      if (!existingNums.has(stub.version) && stub.version < current.version.number) {
+        existingNums.add(stub.version);
+        versions.push({
+          version: stub.version,
+          publishedAt: stub.publishedAt,
+          clauses: [],
+        });
+      }
+    }
+    versions.sort((a, b) => a.version - b.version);
+  }
+
   const capabilityGrants: Record<string, string[]> = {};
   const escalationCaps = escalationCapsOf(versions);
   const reporterId = issue.fields.reporter?.accountId;
@@ -760,23 +815,7 @@ export function assemble(
     }
   }
 
-  // native Jira fields win: a free-text description line must not override the structured value approvers see
-  const payload: Record<string, Scalar> = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
-
-  // Non-USD currency guard: prevent raw EUR/GBP amounts from being compared numerically against *_usd caps.
-  const rawCurrency = payload.currency;
-  if (rawCurrency !== undefined) {
-    const code = String(rawCurrency).trim().toUpperCase();
-    if (code && code !== 'USD') {
-      for (const [k, v] of Object.entries(payload)) {
-        if (/_usd$/i.test(k) && typeof v === 'number') {
-          payload[k] = `${code} ${v}`;
-        }
-      }
-    }
-  }
-
-  const destination = parseDestination(currentAdf);
+  const payload = buildIssuePayload(issue, clauseFields);
 
   const isJsm =
     issue.fields.project?.projectTypeKey === 'service_desk' ||
