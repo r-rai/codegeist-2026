@@ -1,2 +1,4 @@
-# forge eligibility -e production --non-interactive (2026-12-18, Antigravity)
-The version of your app [4.1.0] that's deployed to [production] is eligible for the Runs on Atlassian program.
+Checking eligibility...
+✔ Checking eligibility...
+
+ℹ The version of your app [4.4.0] that's deployed to [production] is eligible for the Runs on Atlassian program.

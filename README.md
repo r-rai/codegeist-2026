@@ -10,10 +10,10 @@ SignetGate is for finance controllers, support leads, and HR ops teams who relea
 The app asks for read/write access to Jira and Confluence plus Forge storage. It makes no external network calls.
 
 1. **Allow access once:** open any Jira issue, then **••• / Apps → SignetGate**, and accept **Allow access** if prompted. The issue's Details sidebar shows a **Policy Gate: Setup** lozenge.
-2. **Create a live policy in one click:** on the unlinked issue, click **Create & link live policy** (or search for and link an existing Confluence page). SignetGate creates a Confluence SOP page with a rule table, links it to the issue, and adds a sample wire amount if the issue has none. Verification then runs live.
-3. **Watch an approval go stale:**
-   - Comment `Approved`, then click **Refresh**. The result is **Blocked**: `$12,000,000` against a `$7,800,000` ceiling, with **Treasury Principal Committee** named as the escalation.
-   - Open the clause link. In Confluence, **SignetGate Policy** in the page byline lists the Jira issues this page governs.
+2. **Create a live policy in one click:** on the unlinked issue, choose a Business-Team preset (**Finance: Wire Cap**, **Support: Retired Rule `v1→v2`**, or **HR: Typo-Safe Edit**) and click **Create & link live policy** (or search and link an existing Confluence page). SignetGate creates the Confluence SOP page, links it to the issue, appends sample fields if absent, and runs live verification.
+3. **Watch an approval go stale (two-way Jira ↔ Confluence loop):**
+   - Comment `Approved`, then click **Refresh**. On the Finance preset, the result is **Blocked**: `$12,000,000` against a `$7,800,000` ceiling, with **Treasury Principal Committee** named as the escalation (Support `v1→v2` trips the retired-rule check on `B-2.1-r3`).
+   - Click **Open policy ↗** (or any clause link). In Confluence, **SignetGate Policy** in the page byline lists the Jira issues this page governs with 1-click links back to Jira.
    - Raise `T-4.2` to `$15,000,000` and publish, then refresh Jira. The result is now **Stale**: the numbers pass, but the sign-off predates the rule change.
    - Comment `Approved` again. The result is **Verified**.
    - Fix a typo in the page's prose and publish. The result stays **Verified**, because the rules didn't change.
@@ -23,15 +23,15 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
    - *"Audit the open issues in this project for policy violations"*
    - *"Post a SignetGate audit stamp on this issue"*. Rovo shows its native **Confirm** dialog before anything is written to Jira.
 
-| Sidebar verdict (`360×844`, Recorded Run `FIN-408`) | Desktop workspace (`1440×900`, Recorded Run `FIN-408`) | Rovo Auditor (`Live Atlassian`, `FIN-1`) |
+| Jira issue panel (`1440×900`, Recorded Run `FIN-408`) | Confluence policy byline (`Live Atlassian`, `FIN-1` blast radius) | Rovo `SignetGate Auditor` (`Live Atlassian`, `FIN-1`) |
 | :---: | :---: | :---: |
-| ![SignetGate 360px Jira sidebar](docs/assets/redesign-sidebar-360x844.png) | ![SignetGate 1440px workspace](docs/assets/redesign-desktop-1440x900.png) | ![Rovo SignetGate Auditor live check](docs/assets/cp2-rovo-live.png) |
+| ![SignetGate 1440px workspace](docs/assets/redesign-desktop-1440x900.png) | ![Confluence SignetGate Policy byline](docs/assets/cp3-confluence-byline.png) | ![Rovo SignetGate Auditor live check](docs/assets/cp2-rovo-live.png) |
 
 **Where it shows up:**
 - **Jira Details lozenge (`jira:issueContext`):** a `Verified` / `Blocked` / `Stale` / `Unverified` badge that is always visible.
 - **Jira issue panel (`jira:issuePanel`):** the policy rule beside the ticket value, a What-if simulator, a copyable escalation brief, and **Post audit receipt**.
 - **Confluence policy byline (`confluence:contentBylineItem`):** the Jira issues this page governs, a shadowed-rule linter, and a rule-change vs. typo diff.
-- **Rovo agent + skill (`SignetGate Auditor`):** 4 deterministic actions: `verify-approval`, `simulate-what-if`, `audit-policy-impact`, and `post-audit-stamp`, which requires Rovo Confirm.
+- **Rovo agent + reusable skill (`SignetGate Auditor` / `signet-policy-audit`):** 4 deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, and `post-audit-stamp` with Rovo Confirm) that any Rovo agent can invoke as tools without hallucinating policy math.
 
 ## The Problem
 Approvals in Jira are static comments. When Finance tightens a wire cap in Confluence, Support retires a legacy refund rule, or HR fixes a typo in a PTO policy, old Jira `Approved` comments sit untouched. Teams either ship out-of-policy releases or drown in false alarms whenever prose changes.
@@ -61,7 +61,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 74/74 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 76/76 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
@@ -161,7 +161,7 @@ Expected: **Verified** (typo-safe semantic digest unchanged).
 </details>
 
 ## Run It Locally
-The repository is private during the build window until submission.
+Run the deterministic kernel, offline contract suite, benchmark regenerator, and standalone Demo Mode locally with zero external credentials:
 ```bash
 git clone https://github.com/r-rai/codegeist-2026.git && cd codegeist-2026
 bash scripts/quickstart.sh          # npm ci, smoke tests, frontend build

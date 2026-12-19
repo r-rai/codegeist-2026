@@ -7,7 +7,7 @@
 - **Copy (`16` words):** Policies change in Confluence after Jira sign-off. Nothing checks whether existing approvals still hold.
 
 ## Slide 2 — Two-way gate across Confluence and Jira
-- **Visual:** Composite capture: Confluence `SignetGate Policy` byline showing `FIN-1: Blocked` blast radius + `docs/assets/redesign-sidebar-360x844.png` Jira sidebar.
+- **Visual:** Composite capture: `docs/assets/cp3-confluence-byline.png` (`SignetGate Policy` byline showing `FIN-1 ↗: Blocked` blast radius) + `docs/assets/redesign-sidebar-360x844.png` Jira sidebar.
 - **Copy (`21` words):** Warns Confluence authors which Jira approvals just broke, turns the Jira Details badge red, and routes overrides to the right committee.
 
 ## Slide 3 — One deterministic kernel powers Jira, Confluence, and Rovo
