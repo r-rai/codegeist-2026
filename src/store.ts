@@ -1,11 +1,12 @@
 // Forge KVS index of Confluence policy pageId -> Jira issueKeys plus app-owned tamper-evident audit receipts.
-import { kvs } from '@forge/kvs';
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import type { Requester } from './adapter/hydrate';
+
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import { kvs } from "@forge/kvs";
+import type { Requester } from "./adapter/hydrate";
 
 const MAX_DEPENDENTS = 20;
-const PROPERTY_KEY = 'signetgate';
-const RECEIPT_PROPERTY_KEY = 'signetgate_receipt';
+const PROPERTY_KEY = "signetgate";
+const RECEIPT_PROPERTY_KEY = "signetgate_receipt";
 const keyFor = (pageId: string) => `policy-dependents:${pageId}`;
 
 export interface AuditReceipt {
@@ -23,7 +24,8 @@ export interface AuditReceipt {
 export async function recordPolicyLink(pageId: string, issueKey: string): Promise<void> {
   if (!pageId || !issueKey) return;
   try {
-    const existing = ((await kvs.get(keyFor(pageId))) as { issueKeys?: string[] } | undefined)?.issueKeys ?? [];
+    const existing =
+      ((await kvs.get(keyFor(pageId))) as { issueKeys?: string[] } | undefined)?.issueKeys ?? [];
     const next = [issueKey, ...existing.filter((k) => k !== issueKey)].slice(0, MAX_DEPENDENTS);
     if (!(next.length === existing.length && next[0] === existing[0])) {
       await kvs.set(keyFor(pageId), { issueKeys: next });
@@ -32,11 +34,13 @@ export async function recordPolicyLink(pageId: string, issueKey: string): Promis
     // issue property (manifest jira:entityProperty) is searchable by JQL from either product.
     const marker = `issue-policy:${issueKey}`;
     if ((await kvs.get(marker)) === pageId) return;
-    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
-      method: 'PUT',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pageId }),
-    });
+    const res = await api
+      .asApp()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
+        method: "PUT",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId }),
+      });
     if (res.ok) await kvs.set(marker, pageId);
   } catch {
     // Non-fatal: offline tests and unprovisioned storage degrade gracefully.
@@ -51,7 +55,7 @@ export async function clearPolicyLink(issueKey: string): Promise<void> {
     const prevPageId = await kvs.get(marker);
     if (!prevPageId) return;
     await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
     await kvs.delete(marker);
   } catch {
@@ -83,12 +87,12 @@ export async function searchLinkedIssuesForPolicy(
   let jqlTotal = 0;
   try {
     const res = await client.requestJira(route`/rest/api/3/search/jql`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({
         jql,
         maxResults: limit,
-        fields: ['key'],
+        fields: ["key"],
       }),
     });
     if (res.ok) {
@@ -99,19 +103,19 @@ export async function searchLinkedIssuesForPolicy(
         nextPageToken?: string;
       };
       fromJql = (data.issues ?? []).map((i) => i.key).filter((k): k is string => Boolean(k));
-      if (typeof data.total === 'number' && Number.isFinite(data.total)) {
+      if (typeof data.total === "number" && Number.isFinite(data.total)) {
         jqlTotal = data.total;
-      } else if (data.isLast === false || Boolean(data.nextPageToken)) {
+      } else if (data.isLast === false || data.nextPageToken) {
         try {
           const countRes = await client.requestJira(route`/rest/api/3/search/approximate-count`, {
-            method: 'POST',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
             body: JSON.stringify({ jql: countJql }),
           });
           if (countRes.ok) {
             const countData = (await countRes.json()) as { count?: number };
             jqlTotal =
-              typeof countData.count === 'number' && Number.isFinite(countData.count)
+              typeof countData.count === "number" && Number.isFinite(countData.count)
                 ? countData.count
                 : fromJql.length + 1;
           } else {
@@ -147,11 +151,13 @@ export async function findLinkedIssuesForPolicy(
 export async function saveAuditReceipt(issueKey: string, receipt: AuditReceipt): Promise<void> {
   if (!issueKey) return;
   try {
-    await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`, {
-      method: 'PUT',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(receipt),
-    });
+    await api
+      .asApp()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`, {
+        method: "PUT",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(receipt),
+      });
   } catch {
     // Non-fatal: best-effort receipt mirror.
   }
@@ -160,7 +166,9 @@ export async function saveAuditReceipt(issueKey: string, receipt: AuditReceipt):
 export async function loadAuditReceipt(issueKey: string): Promise<AuditReceipt | null> {
   if (!issueKey) return null;
   try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`);
+    const res = await api
+      .asApp()
+      .requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`);
     if (!res.ok) return null;
     const data = (await res.json()) as { value?: AuditReceipt };
     return data?.value?.commentId && data.value.receiptHash ? data.value : null;

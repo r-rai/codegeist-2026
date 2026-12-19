@@ -1,14 +1,20 @@
 // Shared deterministic verification, fallback, and audit-stamp service for panel resolvers and Rovo actions.
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { computePayloadDigest, verify } from './engine/index';
-import type { ApprovalRequest, PolicyDoc, Scenario, SeedFile, VerificationReport } from './engine/contracts';
-import { hydrate, type Requester } from './adapter/hydrate';
-import { formatAuditStampAdf } from './summary';
-import { clearPolicyLink, loadAuditReceipt, recordPolicyLink, saveAuditReceipt } from './store';
-import rawSeed from '../seed/demo-data.json';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import rawSeed from "../seed/demo-data.json";
+import { hydrate, type Requester } from "./adapter/hydrate";
+import type {
+  ApprovalRequest,
+  PolicyDoc,
+  Scenario,
+  SeedFile,
+  VerificationReport,
+} from "./engine/contracts";
+import { computePayloadDigest, verify } from "./engine/index";
+import { clearPolicyLink, loadAuditReceipt, recordPolicyLink, saveAuditReceipt } from "./store";
+import { formatAuditStampAdf } from "./summary";
 
 const seed = rawSeed as unknown as SeedFile;
-const DEFAULT_SEED_ID = 'FIN-408';
+const DEFAULT_SEED_ID = "FIN-408";
 
 export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 export const PAGE_ID_RE = /^\d+$/;
@@ -30,7 +36,11 @@ export async function mapWithConcurrency<T, R>(
   return out;
 }
 
-export async function withDeadline<T>(ms: number, label: string, work: () => Promise<T>): Promise<T> {
+export async function withDeadline<T>(
+  ms: number,
+  label: string,
+  work: () => Promise<T>,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
@@ -44,7 +54,7 @@ export async function withDeadline<T>(ms: number, label: string, work: () => Pro
 
 /** SPEC §3 Tier A fallback: `seed:<ID>` label -> same key -> FIN-408, always by id. */
 export function findSeed(labels: string[] = [], issueKey?: string): Scenario {
-  const labelled = labels.find((l) => l.startsWith('seed:'))?.slice(5);
+  const labelled = labels.find((l) => l.startsWith("seed:"))?.slice(5);
   for (const id of [labelled, issueKey, DEFAULT_SEED_ID]) {
     const match = seed.scenarios.find((s) => s.id === id);
     if (match) return match;
@@ -86,10 +96,10 @@ export interface VerifyServiceResult {
 }
 
 async function sha256Hex(text: string): Promise<string> {
-  const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 /** One path for panel and Rovo: hydrate -> verify, else the labelled Recorded Run with its reason. */
@@ -99,7 +109,7 @@ export async function verifyLiveOrRecorded(
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
   if (!requestedKey) {
-    h = { fallbackReason: 'no issue key in context' };
+    h = { fallbackReason: "no issue key in context" };
   } else {
     try {
       h = await hydrate(requestedKey);
@@ -107,11 +117,11 @@ export async function verifyLiveOrRecorded(
       if (!(consentFallback && e instanceof NeedsAuthenticationError)) throw e;
       h = {
         fallbackReason:
-          'SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt',
+          "SignetGate needs your one-time permission: open the SignetGate issue panel once and accept its Allow access prompt",
       };
     }
   }
-  if ('request' in h) {
+  if ("request" in h) {
     const [report, payloadDigest, savedReceipt] = await Promise.all([
       verify(h.request, h.policy),
       computePayloadDigest(h.request.payload, h.request.citedClauseIds, h.request.labels),
@@ -168,7 +178,7 @@ export async function verifyLiveOrRecorded(
       input: { request: h.request, policy: h.policy },
     };
   }
-  if (requestedKey && /^no Confluence policy page linked/i.test(h.fallbackReason ?? '')) {
+  if (requestedKey && /^no Confluence policy page linked/i.test(h.fallbackReason ?? "")) {
     await clearPolicyLink(requestedKey);
   }
   const s = findSeed(h.labels, requestedKey);
@@ -193,20 +203,29 @@ export async function postAuditComment(
   client: Requester = api.asUser(),
 ): Promise<{ ok: boolean; commentId?: string; verdict?: string; error?: string }> {
   const cleanKey = issueKey.trim().toUpperCase();
-  if (!ISSUE_KEY_RE.test(cleanKey)) return { ok: false, error: 'Invalid or missing issueKey' };
+  if (!ISSUE_KEY_RE.test(cleanKey)) return { ok: false, error: "Invalid or missing issueKey" };
 
   const result = await verifyLiveOrRecorded(cleanKey, true);
   if (result.report.fallbackUsed) {
     return {
       ok: false,
-      error: `Cannot post an audit stamp on Recorded Run fallback (${result.fallbackReason ?? 'no live policy linked'}).`,
+      error: `Cannot post an audit stamp on Recorded Run fallback (${result.fallbackReason ?? "no live policy linked"}).`,
     };
   }
 
-  const safeNote = note ? note.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 280) : undefined;
+  const safeNote = note
+    ? note
+        .replace(/\p{Cc}+/gu, " ")
+        .trim()
+        .slice(0, 280)
+    : undefined;
   const payloadDigest =
     result.payloadDigest ??
-    (await computePayloadDigest(result.input.request.payload, result.input.request.citedClauseIds, result.input.request.labels));
+    (await computePayloadDigest(
+      result.input.request.payload,
+      result.input.request.citedClauseIds,
+      result.input.request.labels,
+    ));
   const stampedAt = new Date().toISOString();
   const receiptHash = await sha256Hex(
     JSON.stringify({
@@ -234,8 +253,8 @@ export async function postAuditComment(
   );
 
   const res = await client.requestJira(route`/rest/api/3/issue/${cleanKey}/comment`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ body }),
   });
   if (!res.ok) {

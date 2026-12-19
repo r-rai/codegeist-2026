@@ -81,7 +81,7 @@ function buildSinglePass(
     `Q ${fmt(rightCtrlX)} ${fmt(rightCtrlY)} ${fmt(x2)} ${fmt(y2)}`,
     `Q ${fmt(bottomCtrlX)} ${fmt(bottomCtrlY)} ${fmt(x3)} ${fmt(y3)}`,
     `Q ${fmt(leftCtrlX)} ${fmt(leftCtrlY)} ${fmt(endX)} ${fmt(endY)}`,
-  ].join(' ');
+  ].join(" ");
 }
 
 /**

@@ -6,32 +6,32 @@
 export async function copyTextSafely(text: string, html?: string): Promise<boolean> {
   const onCopy = (e: ClipboardEvent) => {
     if (!html || !e.clipboardData) return;
-    e.clipboardData.setData('text/plain', text);
-    e.clipboardData.setData('text/html', html);
+    e.clipboardData.setData("text/plain", text);
+    e.clipboardData.setData("text/html", html);
     e.preventDefault();
   };
-  const ta = document.createElement('textarea');
+  const ta = document.createElement("textarea");
   ta.value = text;
-  ta.setAttribute('readonly', '');
-  ta.className = 'sg-copy-staging';
+  ta.setAttribute("readonly", "");
+  ta.className = "sg-copy-staging";
   document.body.appendChild(ta);
   ta.select();
-  document.addEventListener('copy', onCopy);
+  document.addEventListener("copy", onCopy);
   let ok = false;
   try {
-    ok = document.execCommand('copy');
+    ok = document.execCommand("copy");
   } finally {
-    document.removeEventListener('copy', onCopy);
+    document.removeEventListener("copy", onCopy);
     ta.remove();
   }
   if (ok) return true;
 
-  if (html && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+  if (html && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
     try {
       await navigator.clipboard.write([
         new ClipboardItem({
-          'text/plain': new Blob([text], { type: 'text/plain' }),
-          'text/html': new Blob([html], { type: 'text/html' }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
         }),
       ]);
       return true;
@@ -50,7 +50,7 @@ export async function copyTextSafely(text: string, html?: string): Promise<boole
   return false;
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** GFM pipe tables (blank-line separated) -> HTML tables; the first row of each becomes header cells. */
 export function markdownTablesToHtml(md: string): string {
@@ -59,13 +59,22 @@ export function markdownTablesToHtml(md: string): string {
     .split(/\n\s*\n/)
     .map((block) => {
       const rows = block
-        .split('\n')
-        .filter((l) => l.trim().startsWith('|') && !/^\|[\s:|-]+\|$/.test(l.trim()))
-        .map((l) => l.trim().slice(1, -1).split('|').map((c) => esc(c.trim())));
+        .split("\n")
+        .filter((l) => l.trim().startsWith("|") && !/^\|[\s:|-]+\|$/.test(l.trim()))
+        .map((l) =>
+          l
+            .trim()
+            .slice(1, -1)
+            .split("|")
+            .map((c) => esc(c.trim())),
+        );
       const body = rows
-        .map((cells, i) => `<tr>${cells.map((c) => (i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join('')}</tr>`)
-        .join('');
+        .map(
+          (cells, i) =>
+            `<tr>${cells.map((c) => (i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join("")}</tr>`,
+        )
+        .join("");
       return `<table><tbody>${body}</tbody></table>`;
     })
-    .join('<p></p>');
+    .join("<p></p>");
 }

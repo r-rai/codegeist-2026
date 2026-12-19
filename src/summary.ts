@@ -1,5 +1,5 @@
 // Pure text & ADF rendering of a VerificationReport for Rovo actions, clipboard brief, and Jira audit stamps.
-import type { Scalar, VerificationReport } from './engine/contracts';
+import type { Scalar, VerificationReport } from "./engine/contracts";
 
 /** Fallback reason when the viewer cannot read the linked policy page (Confluence 403/404). */
 export const NO_PAGE_ACCESS = "you can't open the linked Confluence policy page";
@@ -16,27 +16,32 @@ export interface SummaryContext {
   receiptTampered?: boolean;
 }
 
-const UPPER_ACRONYMS = new Set(['cfo', 'dpo', 'hr', 'eu', 'pto', 'sop', 'pii']);
+const UPPER_ACRONYMS = new Set(["cfo", "dpo", "hr", "eu", "pto", "sop", "pii"]);
 
 export function formatGroupDisplay(name: string): string {
   if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(name)) return name;
   return name
-    .split('-')
-    .map((word) => (UPPER_ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
-    .join(' ');
+    .split("-")
+    .map((word) =>
+      UPPER_ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1),
+    )
+    .join(" ");
 }
 
 export function fmtValue(field: string, value: Scalar | null): string {
-  if (value === null) return 'missing';
-  if (typeof value === 'number') {
-    const formatted = value.toLocaleString('en-US');
+  if (value === null) return "missing";
+  if (typeof value === "number") {
+    const formatted = value.toLocaleString("en-US");
     return /_usd$/i.test(field) ? `$${formatted}` : formatted;
   }
   return value;
 }
 
 function cleanSingleLine(s: string, maxLen = 160): string {
-  const flat = s.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const flat = s
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return flat.length > maxLen ? `${flat.slice(0, maxLen - 1)}…` : flat;
 }
 
@@ -45,20 +50,20 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
   if (report.fallbackUsed) {
     // Line 1 on fallback: never let a recorded seed pass as the requested issue.
     lines.push(
-      `Recorded Run of ${report.key} (live data unavailable for ${ctx.requestedKey ?? report.key}: ${cleanSingleLine(ctx.fallbackReason ?? 'no live issue requested')})`,
+      `Recorded Run of ${report.key} (live data unavailable for ${ctx.requestedKey ?? report.key}: ${cleanSingleLine(ctx.fallbackReason ?? "no live issue requested")})`,
     );
   }
   lines.push(
     `SignetGate Verdict for ${report.key} (${cleanSingleLine(ctx.title)}): ${report.verdict.toUpperCase()}`,
-    `Source: ${report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian'} | Policy: ${cleanSingleLine(ctx.policyTitle)} (v${report.stalenessProof.currentVersion})`,
+    `Source: ${report.fallbackUsed ? "Recorded Run" : "Live Atlassian"} | Policy: ${cleanSingleLine(ctx.policyTitle)} (v${report.stalenessProof.currentVersion})`,
   );
   if (report.policyDiffProof.witnesses.length > 0) {
     const wText = report.policyDiffProof.witnesses
       .map(
         (w) =>
-          `${w.clauseId} (${w.field} is ${fmtValue(w.field, w.actual)}, requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'override required'})`,
+          `${w.clauseId} (${w.field} is ${fmtValue(w.field, w.actual)}, requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? "override signed" : "override required"})`,
       )
-      .join('; ');
+      .join("; ");
     lines.push(`Witnesses: ${wText}`);
   }
   const missingCaps = [
@@ -66,19 +71,23 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     ...report.difcProof.missingMinus.map((t) => `D-:${t}`),
   ];
   if (missingCaps.length > 0) {
-    lines.push(`Missing Capabilities: ${missingCaps.join(', ')}`);
+    lines.push(`Missing Capabilities: ${missingCaps.join(", ")}`);
   }
   if (report.difcProof.eligibleGroups.length > 0) {
-    lines.push(`Eligible Approver Groups: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
+    lines.push(
+      `Eligible Approver Groups: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}`,
+    );
   }
   if (report.honeyReport.tripped) {
-    lines.push(`Honeychecker Retired Clauses Cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
+    lines.push(
+      `Honeychecker Retired Clauses Cited: ${report.honeyReport.retiredClauseIds.join(", ")}`,
+    );
   }
   if (report.stalenessProof.stale) {
     const fromVer =
       report.stalenessProof.approvedVersion > 0
         ? `approved on v${report.stalenessProof.approvedVersion}`
-        : 'approved before loaded policy history';
+        : "approved before loaded policy history";
     lines.push(`Stale Policy: ${fromVer}, current is v${report.stalenessProof.currentVersion}`);
   } else if (report.stalenessProof.earlyCutoff) {
     lines.push(
@@ -86,18 +95,24 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
     );
   }
   if (report.quorumProof && !report.quorumProof.ok) {
-    lines.push(`Quorum Unmet: ${report.quorumProof.satisfied}/${report.quorumProof.required} independent approvers`);
+    lines.push(
+      `Quorum Unmet: ${report.quorumProof.satisfied}/${report.quorumProof.required} independent approvers`,
+    );
   }
   if (ctx.selfApprovalBlocked) {
-    lines.push('Maker-Checker: ticket reporter self-approval was rejected');
+    lines.push("Maker-Checker: ticket reporter self-approval was rejected");
   }
   if (ctx.tamperedApprovers && ctx.tamperedApprovers.length > 0) {
-    lines.push(`Post-Approval Edit Detected: invalidated approval(s) from ${ctx.tamperedApprovers.join(', ')}`);
+    lines.push(
+      `Post-Approval Edit Detected: invalidated approval(s) from ${ctx.tamperedApprovers.join(", ")}`,
+    );
   }
   if (ctx.receiptTampered) {
-    lines.push('Audit Stamp Tamper Detected: Jira stamp comment no longer matches app-stored receipt');
+    lines.push(
+      "Audit Stamp Tamper Detected: Jira stamp comment no longer matches app-stored receipt",
+    );
   }
-  return lines.join('\n');
+  return lines.join("\n");
 }
 
 /**
@@ -106,7 +121,7 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
  * `-` is escaped because text fragments use it as prefix/suffix syntax.
  */
 export function clauseLink(policyPageUrl: string, clauseId: string): string {
-  return `${policyPageUrl}#:~:text=${encodeURIComponent(clauseId).replace(/-/g, '%2D')}`;
+  return `${policyPageUrl}#:~:text=${encodeURIComponent(clauseId).replace(/-/g, "%2D")}`;
 }
 
 /**
@@ -117,35 +132,38 @@ export function formatEscalationBrief(
   report: VerificationReport,
 ): string {
   const s = report.stalenessProof;
-  const sourceLabel = report.fallbackUsed ? 'Recorded Run' : 'Live Atlassian';
+  const sourceLabel = report.fallbackUsed ? "Recorded Run" : "Live Atlassian";
   const lines = [
     `SignetGate Escalation — ${report.key}: ${ctx.title} (${report.verdict.toUpperCase()})`,
     `Policy: ${ctx.policyTitle} (v${s.currentVersion}) · Source: ${sourceLabel}`,
   ];
   if (report.policyDiffProof.witnesses.length > 0) {
     for (const w of report.policyDiffProof.witnesses) {
-      const link = ctx.policyPageUrl ? ` (${clauseLink(ctx.policyPageUrl, w.clauseId)})` : '';
+      const link = ctx.policyPageUrl ? ` (${clauseLink(ctx.policyPageUrl, w.clauseId)})` : "";
       lines.push(
         `- Rule broken (${w.clauseId}): ${w.field} is ${fmtValue(w.field, w.actual)} vs policy ${w.op} ${fmtValue(w.field, w.expected)}${link}`,
       );
     }
   }
   if (report.honeyReport.tripped) {
-    lines.push(`- Retired policy rule cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
+    lines.push(`- Retired policy rule cited: ${report.honeyReport.retiredClauseIds.join(", ")}`);
   }
   if (s.stale) {
-    const signedLabel = s.approvedVersion > 0 ? `Policy v${s.approvedVersion}` : 'an earlier policy version';
-    lines.push(`- Why sign-off is stale: approved on ${signedLabel}; policy rules changed in v${s.currentVersion}.`);
+    const signedLabel =
+      s.approvedVersion > 0 ? `Policy v${s.approvedVersion}` : "an earlier policy version";
+    lines.push(
+      `- Why sign-off is stale: approved on ${signedLabel}; policy rules changed in v${s.currentVersion}.`,
+    );
   }
   if (report.difcProof.eligibleGroups.length > 0) {
     lines.push(
-      `Next step: request override sign-off from ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}.`,
+      `Next step: request override sign-off from ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}.`,
     );
   }
   lines.push(
-    `Audit proof: SHA-256 v${s.approvedVersion}:${s.approvedDigest.slice(0, 12) || 'n/a'} -> v${s.currentVersion}:${s.currentDigest.slice(0, 12) || 'n/a'}`,
+    `Audit proof: SHA-256 v${s.approvedVersion}:${s.approvedDigest.slice(0, 12) || "n/a"} -> v${s.currentVersion}:${s.currentDigest.slice(0, 12) || "n/a"}`,
   );
-  return lines.join('\n');
+  return lines.join("\n");
 }
 
 /** Structured Jira ADF comment body for deterministic Rovo / panel audit stamps. */
@@ -158,11 +176,11 @@ export function formatAuditStampAdf(
   const bullets: string[] = [];
   for (const w of report.policyDiffProof.witnesses) {
     bullets.push(
-      `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (policy requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? 'override signed' : 'needs override'})`,
+      `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (policy requires ${w.op} ${fmtValue(w.field, w.expected)}; ${w.endorsed ? "override signed" : "needs override"})`,
     );
   }
   if (report.honeyReport.tripped) {
-    bullets.push(`Retired rule cited: ${report.honeyReport.retiredClauseIds.join(', ')}`);
+    bullets.push(`Retired rule cited: ${report.honeyReport.retiredClauseIds.join(", ")}`);
   }
   if (s.stale) {
     bullets.push(
@@ -171,10 +189,14 @@ export function formatAuditStampAdf(
         : `Stale sign-off: approved before loaded policy history, current Policy v${s.currentVersion}`,
     );
   } else if (s.earlyCutoff) {
-    bullets.push(`Typo-safe re-check: Policy v${s.approvedVersion} -> v${s.currentVersion} prose edit only (rules unchanged)`);
+    bullets.push(
+      `Typo-safe re-check: Policy v${s.approvedVersion} -> v${s.currentVersion} prose edit only (rules unchanged)`,
+    );
   }
   if (report.difcProof.eligibleGroups.length > 0) {
-    bullets.push(`Override sign-off required from: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}`);
+    bullets.push(
+      `Override sign-off required from: ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}`,
+    );
   }
   if (note && note.trim()) {
     bullets.push(`Note: ${note.trim()}`);
@@ -182,46 +204,50 @@ export function formatAuditStampAdf(
 
   const content: Record<string, unknown>[] = [
     {
-      type: 'paragraph',
+      type: "paragraph",
       content: [
-        { type: 'text', text: `SignetGate Audit Stamp — ${report.verdict.toUpperCase()}`, marks: [{ type: 'strong' }] },
-        { type: 'text', text: ` · ${ctx.policyTitle} (v${s.currentVersion})` },
+        {
+          type: "text",
+          text: `SignetGate Audit Stamp — ${report.verdict.toUpperCase()}`,
+          marks: [{ type: "strong" }],
+        },
+        { type: "text", text: ` · ${ctx.policyTitle} (v${s.currentVersion})` },
       ],
     },
   ];
   if (bullets.length > 0) {
     content.push({
-      type: 'bulletList',
+      type: "bulletList",
       content: bullets.map((b) => ({
-        type: 'listItem',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: b }] }],
+        type: "listItem",
+        content: [{ type: "paragraph", content: [{ type: "text", text: b }] }],
       })),
     });
   }
   const proofParts = [
-    `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || 'n/a'} as of v${s.currentVersion}`,
+    `Policy rules digest (SHA-256) ${s.currentDigest.slice(0, 12) || "n/a"} as of v${s.currentVersion}`,
     ctx.payloadDigest ? `Payload SHA-256 ${ctx.payloadDigest.slice(0, 12)}` : null,
     ctx.receiptHash ? `Receipt SHA-256 ${ctx.receiptHash.slice(0, 16)}` : null,
-    're-verify after policy or ticket edits · $0 LLM',
+    "re-verify after policy or ticket edits · $0 LLM",
   ].filter(Boolean);
   const proofNodes: Record<string, unknown>[] = [
     {
-      type: 'text',
-      text: proofParts.join(' · '),
+      type: "text",
+      text: proofParts.join(" · "),
     },
   ];
   if (ctx.policyPageUrl && /^https:\/\//i.test(ctx.policyPageUrl)) {
-    proofNodes.push({ type: 'text', text: ' · ' });
+    proofNodes.push({ type: "text", text: " · " });
     proofNodes.push({
-      type: 'text',
-      text: 'View policy',
-      marks: [{ type: 'link', attrs: { href: ctx.policyPageUrl } }],
+      type: "text",
+      text: "View policy",
+      marks: [{ type: "link", attrs: { href: ctx.policyPageUrl } }],
     });
   }
-  content.push({ type: 'paragraph', content: proofNodes });
+  content.push({ type: "paragraph", content: proofNodes });
 
   return {
-    type: 'doc',
+    type: "doc",
     version: 1,
     content,
   };

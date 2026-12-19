@@ -1,15 +1,21 @@
-import { useEffect, useState } from 'react';
-import type { PolicyClause, Scalar, Verdict } from '@signet/engine';
-import type { PolicyInspection } from '../../../src/adapter/hydrate';
-import { fmtValue } from '../../../src/summary';
+import type { PolicyClause, Scalar, Verdict } from "@signet/engine";
+import { useCallback, useEffect, useState } from "react";
+import type { PolicyInspection } from "../../../src/adapter/hydrate";
+import { fmtValue } from "../../../src/summary";
 
-type ForgeBridge = typeof import('@forge/bridge');
+type ForgeBridge = typeof import("@forge/bridge");
 
 interface AffectedIssue {
   key: string;
   title: string;
   verdict: Verdict;
-  witnesses: { clauseId: string; field: string; op: string; expected: Scalar; actual: Scalar | null }[];
+  witnesses: {
+    clauseId: string;
+    field: string;
+    op: string;
+    expected: Scalar;
+    actual: Scalar | null;
+  }[];
   eligibleGroups: string[];
 }
 
@@ -25,10 +31,10 @@ interface Props {
 }
 
 const VERDICT_LABEL: Record<Verdict, string> = {
-  verified: 'Verified',
-  blocked: 'Blocked',
-  stale: 'Stale',
-  unverified: 'Unverified',
+  verified: "Verified",
+  blocked: "Blocked",
+  stale: "Stale",
+  unverified: "Unverified",
 };
 
 export function ConfluencePolicyView({ pageId, bridge }: Props) {
@@ -37,28 +43,28 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const [inserting, setInserting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = (await bridge.invoke('inspectPolicyPage', { pageId })) as InspectResponse;
+      const res = (await bridge.invoke("inspectPolicyPage", { pageId })) as InspectResponse;
       setData(res);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }
+  }, [bridge, pageId]);
 
   useEffect(() => {
     void load();
-  }, [pageId]);
+  }, [load]);
 
   async function handleInsertTables() {
     setInserting(true);
     setError(null);
     try {
-      const res = (await bridge.invoke('insertSamplePolicyTables', { pageId })) as InspectResponse;
+      const res = (await bridge.invoke("insertSamplePolicyTables", { pageId })) as InspectResponse;
       setData(res);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -87,12 +93,16 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
           </svg>
           <div>
             <h1>SignetGate Policy</h1>
-            {ins && <p className="sg-subtitle">{ins.title} · v{ins.version}</p>}
+            {ins && (
+              <p className="sg-subtitle">
+                {ins.title} · v{ins.version}
+              </p>
+            )}
           </div>
         </div>
         <div className="sg-header-actions">
           {ins?.hasPolicyTable && (
-            <span className={`sg-status-badge ${ins.semanticChanged ? 'is-recorded' : 'is-live'}`}>
+            <span className={`sg-status-badge ${ins.semanticChanged ? "is-recorded" : "is-live"}`}>
               {ins.earlyCutoff
                 ? `v${ins.previousVersion}→v${ins.version}: prose edit only`
                 : ins.semanticChanged
@@ -106,7 +116,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
             onClick={() => void load()}
             disabled={loading}
           >
-            {loading ? 'Checking…' : 'Refresh'}
+            {loading ? "Checking…" : "Refresh"}
           </button>
         </div>
       </header>
@@ -119,44 +129,48 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
 
       {loading && !data ? (
         <div className="sg-loading">Analyzing Confluence policy rules and Jira blast radius…</div>
-      ) : ins && !ins.hasPolicyTable ? (() => {
-        const isPersonalSpace =
-          ins.spaceKey.startsWith('~') || /personal Confluence space/i.test(ins.error ?? '');
-        return (
-          <section className="sg-card">
-            <h3>
-              {isPersonalSpace
-                ? 'Personal space cannot govern approvals'
-                : 'No SignetGate policy table on this page'}
-            </h3>
-            <p className="sg-muted">
-              {isPersonalSpace
-                ? ins.error
-                : ins.error
-                  ? `Could not parse policy table: ${ins.error}`
-                  : 'Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals.'}
-            </p>
-            {!isPersonalSpace && (
-              <div className="sg-setup-actions sg-mt-12">
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-primary"
-                  onClick={() => void handleInsertTables()}
-                  disabled={inserting}
-                >
-                  {inserting ? 'Adding policy tables…' : 'Insert sample policy tables'}
-                </button>
-              </div>
-            )}
-          </section>
-        );
-      })() : ins ? (
+      ) : ins && !ins.hasPolicyTable ? (
+        (() => {
+          const isPersonalSpace =
+            ins.spaceKey.startsWith("~") || /personal Confluence space/i.test(ins.error ?? "");
+          return (
+            <section className="sg-card">
+              <h3>
+                {isPersonalSpace
+                  ? "Personal space cannot govern approvals"
+                  : "No SignetGate policy table on this page"}
+              </h3>
+              <p className="sg-muted">
+                {isPersonalSpace
+                  ? ins.error
+                  : ins.error
+                    ? `Could not parse policy table: ${ins.error}`
+                    : "Add a Clause | Field | Operator | Value table to enforce this page across Jira approvals."}
+              </p>
+              {!isPersonalSpace && (
+                <div className="sg-setup-actions sg-mt-12">
+                  <button
+                    type="button"
+                    className="sg-btn sg-btn-primary"
+                    onClick={() => void handleInsertTables()}
+                    disabled={inserting}
+                  >
+                    {inserting ? "Adding policy tables…" : "Insert sample policy tables"}
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })()
+      ) : ins ? (
         <main className="sg-main">
           <section className="sg-card">
             <div className="sg-melange-header">
               <div>
                 <h3>Linked Jira blast radius</h3>
-                <p className="sg-melange-caption">Live check of Jira issues governed by this policy</p>
+                <p className="sg-melange-caption">
+                  Live check of Jira issues governed by this policy
+                </p>
               </div>
               <span className="sg-readonly-note">
                 {data?.totalLinkedCount && data.totalLinkedCount > data.affectedIssues.length
@@ -192,8 +206,11 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                     {item.witnesses.length > 0 && (
                       <div className="sg-blast-detail">
                         {item.witnesses
-                          .map((w) => `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (requires ${w.op} ${fmtValue(w.field, w.expected)})`)
-                          .join(' · ')}
+                          .map(
+                            (w) =>
+                              `${w.clauseId}: ${w.field} is ${fmtValue(w.field, w.actual)} (requires ${w.op} ${fmtValue(w.field, w.expected)})`,
+                          )
+                          .join(" · ")}
                       </div>
                     )}
                   </li>
@@ -201,7 +218,8 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
               </ul>
             ) : (
               <p className="sg-muted">
-                No linked Jira tickets found yet. Link this page from a Jira issue to track live impact here.
+                No linked Jira tickets found yet. Link this page from a Jira issue to track live
+                impact here.
               </p>
             )}
           </section>
@@ -210,31 +228,38 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
             <h3>Policy rule diagnostics</h3>
             {ins.shadowedClauseIds.length > 0 && (
               <div className="sg-action-callout is-stale">
-                <strong>Shadowed rules:</strong> {ins.shadowedClauseIds.join(', ')} superseded by a tighter clause on the same field.
+                <strong>Shadowed rules:</strong> {ins.shadowedClauseIds.join(", ")} superseded by a
+                tighter clause on the same field.
               </div>
             )}
             {ins.orphanedEscalations.length > 0 && (
               <div className="sg-action-callout is-blocked">
-                <strong>Missing Capability holders:</strong> {ins.orphanedEscalations.join(', ')} has no row in the Capability table.
+                <strong>Missing Capability holders:</strong> {ins.orphanedEscalations.join(", ")}{" "}
+                has no row in the Capability table.
               </div>
             )}
             {ins.retiredClauseIds.length > 0 && (
               <div className="sg-action-callout is-stale">
-                <strong>Retired from prior versions:</strong> {ins.retiredClauseIds.join(', ')} (citations flagged automatically).
+                <strong>Retired from prior versions:</strong> {ins.retiredClauseIds.join(", ")}{" "}
+                (citations flagged automatically).
               </div>
             )}
             <ul className="sg-clause-mini-list">
               {ins.clauses.map((c: PolicyClause) => (
                 <li key={c.id} className="sg-clause-mini-row">
                   <strong>{c.id}</strong>
-                  <code>{c.field} {c.op} {fmtValue(c.field, c.value)}</code>
+                  <code>
+                    {c.field} {c.op} {fmtValue(c.field, c.value)}
+                  </code>
                   {c.escalation && <span className="sg-escalation-tag">{c.escalation}</span>}
                 </li>
               ))}
             </ul>
             <p className="sg-provenance-line">
               Semantic SHA-256: <code>{ins.currentDigest.slice(0, 16)}</code>
-              {ins.previousDigest ? ` · prev v${ins.previousVersion}: ${ins.previousDigest.slice(0, 12)}` : ''}
+              {ins.previousDigest
+                ? ` · prev v${ins.previousVersion}: ${ins.previousDigest.slice(0, 12)}`
+                : ""}
             </p>
           </section>
         </main>

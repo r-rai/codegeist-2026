@@ -1,118 +1,174 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NeedsAuthenticationError } from '@forge/api';
-import { hydrate, HYDRATE_DEADLINE_MS } from '../../src/adapter/hydrate';
-import { findTable, parseCites } from '../../src/adapter/parse';
+import { NeedsAuthenticationError } from "@forge/api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HYDRATE_DEADLINE_MS, hydrate } from "../../src/adapter/hydrate";
+import { findTable, parseCites } from "../../src/adapter/parse";
 
 type Res = { ok: boolean; status: number; json: () => Promise<unknown> };
-const ok = (body: unknown): Promise<Res> => Promise.resolve({ ok: true, status: 200, json: async () => body });
+const ok = (body: unknown): Promise<Res> =>
+  Promise.resolve({ ok: true, status: 200, json: async () => body });
 const issue = {
-  key: 'SUP-1',
+  key: "SUP-1",
   fields: {
-    summary: 'Retroactive bereavement fare refund',
-    labels: ['seed:SUP-219'],
-    description: { type: 'doc', content: [] },
+    summary: "Retroactive bereavement fare refund",
+    labels: ["seed:SUP-219"],
+    description: { type: "doc", content: [] },
   },
 };
-const remotelinks = [{ object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } }];
+const remotelinks = [{ object: { url: "https://site.test/wiki/spaces/SGP/pages/77/Policy" } }];
 
 function client(confluence: () => Promise<Res>) {
   return {
-    requestJira: (r: unknown) => (String((r as { value?: string }).value ?? r).includes('remotelink') ? ok(remotelinks) : ok(issue)),
+    requestJira: (r: unknown) =>
+      String((r as { value?: string }).value ?? r).includes("remotelink")
+        ? ok(remotelinks)
+        : ok(issue),
     requestConfluence: confluence,
   } as unknown as Parameters<typeof hydrate>[1];
 }
 
 afterEach(() => vi.useRealTimers());
 
-describe('hydrate (fake Forge client)', () => {
-  it('rethrows NeedsAuthenticationError so Forge can show the consent prompt', async () => {
-    const c = client(() => Promise.reject(new NeedsAuthenticationError('Authentication Required', 'confluence')));
-    await expect(hydrate('SUP-1', c)).rejects.toBeInstanceOf(NeedsAuthenticationError);
+describe("hydrate (fake Forge client)", () => {
+  it("rethrows NeedsAuthenticationError so Forge can show the consent prompt", async () => {
+    const c = client(() =>
+      Promise.reject(new NeedsAuthenticationError("Authentication Required", "confluence")),
+    );
+    await expect(hydrate("SUP-1", c)).rejects.toBeInstanceOf(NeedsAuthenticationError);
   });
 
-  it('keeps the seed label when a later fetch fails (SPEC §3 label -> key -> FIN-408)', async () => {
-    const h = await hydrate('SUP-1', client(() => Promise.resolve({ ok: false, status: 403, json: async () => ({}) })));
-    expect(h).toMatchObject({ fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)", labels: ['seed:SUP-219'] });
+  it("keeps the seed label when a later fetch fails (SPEC §3 label -> key -> FIN-408)", async () => {
+    const h = await hydrate(
+      "SUP-1",
+      client(() => Promise.resolve({ ok: false, status: 403, json: async () => ({}) })),
+    );
+    expect(h).toMatchObject({
+      fallbackReason:
+        "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)",
+      labels: ["seed:SUP-219"],
+    });
   });
 
-  it('only Confluence 403/404 read as no page access; other failures keep the HTTP status', async () => {
-    const h = await hydrate('SUP-1', client(() => Promise.resolve({ ok: false, status: 500, json: async () => ({}) })));
-    expect(h).toMatchObject({ fallbackReason: 'Confluence page returned HTTP 500' });
+  it("only Confluence 403/404 read as no page access; other failures keep the HTTP status", async () => {
+    const h = await hydrate(
+      "SUP-1",
+      client(() => Promise.resolve({ ok: false, status: 500, json: async () => ({}) })),
+    );
+    expect(h).toMatchObject({ fallbackReason: "Confluence page returned HTTP 500" });
   });
 
-  it('falls back after the single 10s deadline', async () => {
+  it("falls back after the single 10s deadline", async () => {
     vi.useFakeTimers();
-    const p = hydrate('SUP-1', client(() => new Promise<Res>(() => undefined)));
+    const p = hydrate(
+      "SUP-1",
+      client(() => new Promise<Res>(() => undefined)),
+    );
     await vi.advanceTimersByTimeAsync(HYDRATE_DEADLINE_MS);
-    expect(await p).toMatchObject({ fallbackReason: 'live hydrate exceeded 10s', labels: ['seed:SUP-219'] });
+    expect(await p).toMatchObject({
+      fallbackReason: "live hydrate exceeded 10s",
+      labels: ["seed:SUP-219"],
+    });
   });
 
-  it('survives a /remotelink 500 via description link and preserves seed label on later Confluence failure', async () => {
+  it("survives a /remotelink 500 via description link and preserves seed label on later Confluence failure", async () => {
     const issueWithLink = {
       ...issue,
       fields: {
         ...issue.fields,
         description: {
-          type: 'doc',
+          type: "doc",
           content: [
-            { type: 'paragraph', content: [{ type: 'text', text: 'Policy', marks: [{ type: 'link', attrs: { href: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } }] }] },
+            {
+              type: "paragraph",
+              content: [
+                {
+                  type: "text",
+                  text: "Policy",
+                  marks: [
+                    {
+                      type: "link",
+                      attrs: { href: "https://site.test/wiki/spaces/SGP/pages/77/Policy" },
+                    },
+                  ],
+                },
+              ],
+            },
           ],
         },
       },
     };
     const page77 = {
-      id: '77',
-      title: 'Policy',
-      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
+      id: "77",
+      title: "Policy",
+      version: { number: 1, createdAt: "2026-12-01T00:00:00Z" },
       body: {
         atlas_doc_format: {
           value: JSON.stringify({
-            type: 'doc',
+            type: "doc",
             content: [
               {
-                type: 'table',
+                type: "table",
                 content: [
-                  { type: 'tableRow', content: ['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
-                  { type: 'tableRow', content: ['B-1', 'refund_window_days', '<=', '30', '-', 'sec-1'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
+                  {
+                    type: "tableRow",
+                    content: ["Clause", "Field", "Operator", "Value", "Escalation", "Section"].map(
+                      (t) => ({
+                        type: "tableCell",
+                        content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                      }),
+                    ),
+                  },
+                  {
+                    type: "tableRow",
+                    content: ["B-1", "refund_window_days", "<=", "30", "-", "sec-1"].map((t) => ({
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                    })),
+                  },
                 ],
               },
             ],
           }),
         },
       },
-      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+      _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
     };
     const okClient = {
       requestJira: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('remotelink')
+        String((r as { value?: string }).value ?? r).includes("remotelink")
           ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
           : ok(issueWithLink),
       requestConfluence: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(page77),
+        String((r as { value?: string }).value ?? r).includes("/versions")
+          ? ok({ results: [{ number: 1 }] })
+          : ok(page77),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const hOk = await hydrate('SUP-1', okClient);
-    expect('request' in hOk && hOk.policy.pageId).toBe('77');
+    const hOk = await hydrate("SUP-1", okClient);
+    expect("request" in hOk && hOk.policy.pageId).toBe("77");
 
     const failConfluenceClient = {
       requestJira: okClient.requestJira,
       requestConfluence: () => Promise.resolve({ ok: false, status: 403, json: async () => ({}) }),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const hFail = await hydrate('SUP-1', failConfluenceClient);
-    expect(hFail).toMatchObject({ fallbackReason: "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)", labels: ['seed:SUP-219'] });
+    const hFail = await hydrate("SUP-1", failConfluenceClient);
+    expect(hFail).toMatchObject({
+      fallbackReason:
+        "you can't open the linked Confluence policy page (restricted or deleted; HTTP 403)",
+      labels: ["seed:SUP-219"],
+    });
   });
 
-  it('rethrows NeedsAuthenticationError from /remotelink', async () => {
+  it("rethrows NeedsAuthenticationError from /remotelink", async () => {
     const c = {
       requestJira: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('remotelink')
-          ? Promise.reject(new NeedsAuthenticationError('Authentication Required', 'jira'))
+        String((r as { value?: string }).value ?? r).includes("remotelink")
+          ? Promise.reject(new NeedsAuthenticationError("Authentication Required", "jira"))
           : ok(issue),
       requestConfluence: () => ok({}),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    await expect(hydrate('SUP-1', c)).rejects.toBeInstanceOf(NeedsAuthenticationError);
+    await expect(hydrate("SUP-1", c)).rejects.toBeInstanceOf(NeedsAuthenticationError);
   });
 
-  it('fetches /comment?maxResults=100 when total exceeds embedded comments', async () => {
+  it("fetches /comment?maxResults=100 when total exceeds embedded comments", async () => {
     const pagedIssue = {
       ...issue,
       fields: {
@@ -121,40 +177,57 @@ describe('hydrate (fake Forge client)', () => {
       },
     };
     const page77 = {
-      id: '77',
-      title: 'Policy',
-      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
+      id: "77",
+      title: "Policy",
+      version: { number: 1, createdAt: "2026-12-01T00:00:00Z" },
       body: {
         atlas_doc_format: {
           value: JSON.stringify({
-            type: 'doc',
+            type: "doc",
             content: [
               {
-                type: 'table',
+                type: "table",
                 content: [
-                  { type: 'tableRow', content: ['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
-                  { type: 'tableRow', content: ['B-1', 'refund_window_days', '<=', '30', '-', 'sec-1'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
+                  {
+                    type: "tableRow",
+                    content: ["Clause", "Field", "Operator", "Value", "Escalation", "Section"].map(
+                      (t) => ({
+                        type: "tableCell",
+                        content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                      }),
+                    ),
+                  },
+                  {
+                    type: "tableRow",
+                    content: ["B-1", "refund_window_days", "<=", "30", "-", "sec-1"].map((t) => ({
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                    })),
+                  },
                 ],
               },
             ],
           }),
         },
       },
-      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+      _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
     };
     const seenUrls: string[] = [];
     const c = {
       requestJira: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
         seenUrls.push(u);
-        if (u.includes('remotelink')) return ok(remotelinks);
-        if (u.includes('/comment?')) {
+        if (u.includes("remotelink")) return ok(remotelinks);
+        if (u.includes("/comment?")) {
           return ok({
             comments: [
               {
-                author: { accountId: 'acc-1', displayName: 'Imani Okafor' },
-                created: '2026-12-05T10:00:00Z',
-                body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+                author: { accountId: "acc-1", displayName: "Imani Okafor" },
+                created: "2026-12-05T10:00:00Z",
+                body: {
+                  type: "doc",
+                  content: [{ type: "paragraph", content: [{ type: "text", text: "Approved" }] }],
+                },
               },
             ],
           });
@@ -162,128 +235,164 @@ describe('hydrate (fake Forge client)', () => {
         return ok(pagedIssue);
       },
       requestConfluence: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(page77),
+        String((r as { value?: string }).value ?? r).includes("/versions")
+          ? ok({ results: [{ number: 1 }] })
+          : ok(page77),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const h = await hydrate('SUP-1', c);
-    expect(seenUrls.some((u) => u.includes('/comment?orderBy=-created&maxResults=100'))).toBe(true);
-    expect('request' in h && h.request.approvals).toHaveLength(1);
-    expect('request' in h && h.request.approvals[0].approver).toBe('Imani Okafor');
+    const h = await hydrate("SUP-1", c);
+    expect(seenUrls.some((u) => u.includes("/comment?orderBy=-created&maxResults=100"))).toBe(true);
+    expect("request" in h && h.request.approvals).toHaveLength(1);
+    expect("request" in h && h.request.approvals[0].approver).toBe("Imani Okafor");
 
     // a failed comment fetch fails closed so newer revocations cannot be silently missed
     const embedded = {
       ...pagedIssue,
-      fields: { ...pagedIssue.fields, comment: { total: 60, comments: [
-        {
-          author: { accountId: 'acc-2', displayName: 'Kofi Mensah' },
-          created: '2026-12-05T11:00:00Z',
-          body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }] },
+      fields: {
+        ...pagedIssue.fields,
+        comment: {
+          total: 60,
+          comments: [
+            {
+              author: { accountId: "acc-2", displayName: "Kofi Mensah" },
+              created: "2026-12-05T11:00:00Z",
+              body: {
+                type: "doc",
+                content: [{ type: "paragraph", content: [{ type: "text", text: "Approved" }] }],
+              },
+            },
+          ],
         },
-      ] } },
+      },
     };
     const failComments = {
       requestJira: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('remotelink')) return ok(remotelinks);
-        if (u.includes('/comment?')) return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+        if (u.includes("remotelink")) return ok(remotelinks);
+        if (u.includes("/comment?"))
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
         return ok(embedded);
       },
       requestConfluence: c.requestConfluence,
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const h2 = await hydrate('SUP-1', failComments);
-    expect('fallbackReason' in h2 && h2.fallbackReason).toBe('Jira comments returned HTTP 500');
+    const h2 = await hydrate("SUP-1", failComments);
+    expect("fallbackReason" in h2 && h2.fallbackReason).toBe("Jira comments returned HTTP 500");
   });
 
-  it('requests descending Confluence versions, skips non-policy first link, and survives single old-version 404', async () => {
+  it("requests descending Confluence versions, skips non-policy first link, and survives single old-version 404", async () => {
     const pageWithoutTable = {
-      id: '55',
-      title: 'Runbook',
-      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
-      body: { atlas_doc_format: { value: JSON.stringify({ type: 'doc', content: [] }) } },
+      id: "55",
+      title: "Runbook",
+      version: { number: 1, createdAt: "2026-12-01T00:00:00Z" },
+      body: { atlas_doc_format: { value: JSON.stringify({ type: "doc", content: [] }) } },
     };
     const policyPage = {
-      id: '77',
-      title: 'Policy',
-      version: { number: 21, createdAt: '2026-12-02T00:00:00Z' },
+      id: "77",
+      title: "Policy",
+      version: { number: 21, createdAt: "2026-12-02T00:00:00Z" },
       body: {
         atlas_doc_format: {
           value: JSON.stringify({
-            type: 'doc',
+            type: "doc",
             content: [
               {
-                type: 'table',
+                type: "table",
                 content: [
-                  { type: 'tableRow', content: ['Clause', 'Field', 'Operator', 'Value'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
-                  { type: 'tableRow', content: ['B-1', 'refund_window_days', '<=', '30'].map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })) },
+                  {
+                    type: "tableRow",
+                    content: ["Clause", "Field", "Operator", "Value"].map((t) => ({
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                    })),
+                  },
+                  {
+                    type: "tableRow",
+                    content: ["B-1", "refund_window_days", "<=", "30"].map((t) => ({
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+                    })),
+                  },
                 ],
               },
             ],
           }),
         },
       },
-      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+      _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
     };
     const twoLinks = [
-      { application: { type: 'com.atlassian.confluence' }, object: { url: 'https://site.test/wiki/spaces/SGP/pages/55/Runbook' } },
-      { application: { type: 'com.atlassian.confluence' }, object: { url: 'https://site.test/wiki/spaces/SGP/pages/77/Policy' } },
+      {
+        application: { type: "com.atlassian.confluence" },
+        object: { url: "https://site.test/wiki/spaces/SGP/pages/55/Runbook" },
+      },
+      {
+        application: { type: "com.atlassian.confluence" },
+        object: { url: "https://site.test/wiki/spaces/SGP/pages/77/Policy" },
+      },
     ];
     const seenConfUrls: string[] = [];
     const c = {
-      requestJira: (r: unknown) => (String((r as { value?: string }).value ?? r).includes('remotelink') ? ok(twoLinks) : ok(issue)),
+      requestJira: (r: unknown) =>
+        String((r as { value?: string }).value ?? r).includes("remotelink")
+          ? ok(twoLinks)
+          : ok(issue),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
         seenConfUrls.push(u);
-        if (u.includes('/pages/55')) {
-          return u.includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(pageWithoutTable);
+        if (u.includes("/pages/55")) {
+          return u.includes("/versions") ? ok({ results: [{ number: 1 }] }) : ok(pageWithoutTable);
         }
-        if (u.includes('/versions')) {
+        if (u.includes("/versions")) {
           return ok({ results: [{ number: 21 }, { number: 20 }] });
         }
-        if (u.includes('version=20')) {
+        if (u.includes("version=20")) {
           return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
         }
         return ok(policyPage);
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const h = await hydrate('SUP-1', c);
-    expect(seenConfUrls.some((u) => u.includes('sort=-modified-date'))).toBe(true);
-    expect('request' in h && h.policy.pageId).toBe('77');
+    const h = await hydrate("SUP-1", c);
+    expect(seenConfUrls.some((u) => u.includes("sort=-modified-date"))).toBe(true);
+    expect("request" in h && h.policy.pageId).toBe("77");
   });
 });
 
-describe('ADF edge cases', () => {
-  it('splits Cites on a hardBreak (Shift+Enter)', () => {
+describe("ADF edge cases", () => {
+  it("splits Cites on a hardBreak (Shift+Enter)", () => {
     const doc = {
-      type: 'doc',
+      type: "doc",
       content: [
         {
-          type: 'paragraph',
+          type: "paragraph",
           content: [
-            { type: 'text', text: 'Cites: B-2.1-r3' },
-            { type: 'hardBreak' },
-            { type: 'text', text: 'Reviewed by care ops' },
+            { type: "text", text: "Cites: B-2.1-r3" },
+            { type: "hardBreak" },
+            { type: "text", text: "Reviewed by care ops" },
           ],
         },
       ],
     };
-    expect(parseCites(doc)).toEqual(['B-2.1-r3']);
+    expect(parseCites(doc)).toEqual(["B-2.1-r3"]);
   });
 
-  it('finds a table nested in a layout', () => {
-    const cellOf = (t: string) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+  it("finds a table nested in a layout", () => {
+    const cellOf = (t: string) => ({
+      type: "tableCell",
+      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+    });
     const doc = {
-      type: 'doc',
+      type: "doc",
       content: [
         {
-          type: 'layoutSection',
+          type: "layoutSection",
           content: [
             {
-              type: 'layoutColumn',
+              type: "layoutColumn",
               content: [
                 {
-                  type: 'table',
+                  type: "table",
                   content: [
-                    { type: 'tableRow', content: [cellOf('Clause'), cellOf('Field')] },
-                    { type: 'tableRow', content: [cellOf('T-4.2'), cellOf('amount_usd')] },
+                    { type: "tableRow", content: [cellOf("Clause"), cellOf("Field")] },
+                    { type: "tableRow", content: [cellOf("T-4.2"), cellOf("amount_usd")] },
                   ],
                 },
               ],
@@ -292,117 +401,159 @@ describe('ADF edge cases', () => {
         },
       ],
     };
-    expect(findTable(doc, 'Clause')).toHaveLength(1);
+    expect(findTable(doc, "Clause")).toHaveLength(1);
   });
 });
 
-describe('fail closed (red-team v3.0.0)', () => {
+describe("fail closed (red-team v3.0.0)", () => {
   const cellsRow = (cells: string[]) => ({
-    type: 'tableRow',
-    content: cells.map((t) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })),
+    type: "tableRow",
+    content: cells.map((t) => ({
+      type: "tableCell",
+      content: [{ type: "paragraph", content: [{ type: "text", text: t }] }],
+    })),
   });
   const policy = (id: string, version: number, rows: string[][]) => ({
     id,
-    title: 'Policy',
-    version: { number: version, createdAt: '2026-12-02T00:00:00Z' },
+    title: "Policy",
+    version: { number: version, createdAt: "2026-12-02T00:00:00Z" },
     body: {
       atlas_doc_format: {
-        value: JSON.stringify({ type: 'doc', content: [{ type: 'table', content: [cellsRow(['Clause', 'Field', 'Operator', 'Value']), ...rows.map(cellsRow)] }] }),
+        value: JSON.stringify({
+          type: "doc",
+          content: [
+            {
+              type: "table",
+              content: [cellsRow(["Clause", "Field", "Operator", "Value"]), ...rows.map(cellsRow)],
+            },
+          ],
+        }),
       },
     },
-    _links: { webui: `/spaces/SGP/pages/${id}/Policy`, base: 'https://site.test/wiki' },
+    _links: { webui: `/spaces/SGP/pages/${id}/Policy`, base: "https://site.test/wiki" },
   });
-  const twoLinks = ['55', '77'].map((id) => ({ object: { url: `https://site.test/wiki/spaces/SGP/pages/${id}/P` } }));
+  const twoLinks = ["55", "77"].map((id) => ({
+    object: { url: `https://site.test/wiki/spaces/SGP/pages/${id}/P` },
+  }));
   const fail = (status: number) => Promise.resolve({ ok: false, status, json: async () => ({}) });
-  const jira = (links: unknown, iss: unknown = issue) => (r: unknown) =>
-    String((r as { value?: string }).value ?? r).includes('remotelink') ? ok(links) : ok(iss);
+  const jira =
+    (links: unknown, iss: unknown = issue) =>
+    (r: unknown) =>
+      String((r as { value?: string }).value ?? r).includes("remotelink") ? ok(links) : ok(iss);
 
-  it('a restricted first policy link never falls through to a laxer second link', async () => {
+  it("a restricted first policy link never falls through to a laxer second link", async () => {
     const c = {
       requestJira: jira(twoLinks),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('/pages/55')) return fail(403);
-        return u.includes('/versions') ? ok({ results: [{ number: 1 }] }) : ok(policy('77', 1, [['L-1', 'amount_usd', '<=', '999999999']]));
+        if (u.includes("/pages/55")) return fail(403);
+        return u.includes("/versions")
+          ? ok({ results: [{ number: 1 }] })
+          : ok(policy("77", 1, [["L-1", "amount_usd", "<=", "999999999"]]));
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const h = await hydrate('SUP-1', c);
-    expect('request' in h).toBe(false);
-    expect(h).toMatchObject({ fallbackReason: expect.stringContaining('HTTP 403') });
+    const h = await hydrate("SUP-1", c);
+    expect("request" in h).toBe(false);
+    expect(h).toMatchObject({ fallbackReason: expect.stringContaining("HTTP 403") });
   });
 
-  it('a throttled older version (429) falls back instead of skipping a retired-clause trap', async () => {
+  it("a throttled older version (429) falls back instead of skipping a retired-clause trap", async () => {
     const c = {
       requestJira: jira([twoLinks[1]]),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('/versions')) return ok({ results: [{ number: 2 }, { number: 1 }] });
-        if (u.includes('version=1')) return fail(429);
-        return ok(policy('77', 2, [['B-1', 'refund_window_days', '<=', '30']]));
+        if (u.includes("/versions")) return ok({ results: [{ number: 2 }, { number: 1 }] });
+        if (u.includes("version=1")) return fail(429);
+        return ok(policy("77", 2, [["B-1", "refund_window_days", "<=", "30"]]));
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    expect(await hydrate('SUP-1', c)).toMatchObject({ fallbackReason: expect.stringContaining('HTTP 429') });
+    expect(await hydrate("SUP-1", c)).toMatchObject({
+      fallbackReason: expect.stringContaining("HTTP 429"),
+    });
   });
 
-  it('a native Jira field beats a description line with the same key', async () => {
+  it("a native Jira field beats a description line with the same key", async () => {
     const iss = {
-      key: 'FIN-9',
-      names: { customfield_10050: 'Amount USD' },
+      key: "FIN-9",
+      names: { customfield_10050: "Amount USD" },
       fields: {
-        summary: 'Wire',
+        summary: "Wire",
         labels: [],
         customfield_10050: 12_000_000,
-        description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'amount_usd: 1' }] }] },
+        description: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "amount_usd: 1" }] }],
+        },
       },
     };
     const c = {
       requestJira: jira([twoLinks[1]], iss),
       requestConfluence: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('/versions')
+        String((r as { value?: string }).value ?? r).includes("/versions")
           ? ok({ results: [{ number: 1 }] })
-          : ok(policy('77', 1, [['T-4.2', 'amount_usd', '<=', '7800000']])),
+          : ok(policy("77", 1, [["T-4.2", "amount_usd", "<=", "7800000"]])),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const h = await hydrate('FIN-9', c);
-    expect('request' in h && h.request.payload.amount_usd).toBe(12_000_000);
+    const h = await hydrate("FIN-9", c);
+    expect("request" in h && h.request.payload.amount_usd).toBe(12_000_000);
   });
 
-  it('a duplicated clause id falls back instead of silently dropping a rule', async () => {
+  it("a duplicated clause id falls back instead of silently dropping a rule", async () => {
     const c = {
       requestJira: jira([twoLinks[1]]),
       requestConfluence: (r: unknown) =>
-        String((r as { value?: string }).value ?? r).includes('/versions')
+        String((r as { value?: string }).value ?? r).includes("/versions")
           ? ok({ results: [{ number: 1 }] })
-          : ok(policy('77', 1, [['C-1', 'amount_usd', '<=', '100'], ['C-1', 'currency', '==', 'USD']])),
+          : ok(
+              policy("77", 1, [
+                ["C-1", "amount_usd", "<=", "100"],
+                ["C-1", "currency", "==", "USD"],
+              ]),
+            ),
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    expect(await hydrate('SUP-1', c)).toMatchObject({ fallbackReason: 'clause C-1 appears twice in the policy table' });
+    expect(await hydrate("SUP-1", c)).toMatchObject({
+      fallbackReason: "clause C-1 appears twice in the policy table",
+    });
   });
 
-  it('resolves text-less Capability mentions via one ?body-format=view fetch, falls back safely, and skips fetch when attrs.text is present', async () => {
+  it("resolves text-less Capability mentions via one ?body-format=view fetch, falls back safely, and skips fetch when attrs.text is present", async () => {
     const makeCapPage = (mentionAttrs: Record<string, unknown>) => ({
-      id: '77',
-      title: 'Policy',
-      version: { number: 1, createdAt: '2026-12-01T00:00:00Z' },
+      id: "77",
+      title: "Policy",
+      version: { number: 1, createdAt: "2026-12-01T00:00:00Z" },
       body: {
         atlas_doc_format: {
           value: JSON.stringify({
-            type: 'doc',
+            type: "doc",
             content: [
               {
-                type: 'table',
+                type: "table",
                 content: [
-                  cellsRow(['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section']),
-                  cellsRow(['C-1', 'amount_usd', '<=', '100', 'override', 'sec-1']),
+                  cellsRow(["Clause", "Field", "Operator", "Value", "Escalation", "Section"]),
+                  cellsRow(["C-1", "amount_usd", "<=", "100", "override", "sec-1"]),
                 ],
               },
               {
-                type: 'table',
+                type: "table",
                 content: [
-                  cellsRow(['Capability', 'Holders']),
+                  cellsRow(["Capability", "Holders"]),
                   {
-                    type: 'tableRow',
+                    type: "tableRow",
                     content: [
-                      { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'D+:override' }] }] },
-                      { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: mentionAttrs }] }] },
+                      {
+                        type: "tableCell",
+                        content: [
+                          { type: "paragraph", content: [{ type: "text", text: "D+:override" }] },
+                        ],
+                      },
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [{ type: "mention", attrs: mentionAttrs }],
+                          },
+                        ],
+                      },
                     ],
                   },
                 ],
@@ -411,7 +562,7 @@ describe('fail closed (red-team v3.0.0)', () => {
           }),
         },
       },
-      _links: { webui: '/spaces/SGP/pages/77/Policy', base: 'https://site.test/wiki' },
+      _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
     });
 
     // 1. Missing attrs.text -> one ?body-format=view lookup resolves display name.
@@ -420,36 +571,41 @@ describe('fail closed (red-team v3.0.0)', () => {
       requestJira: jira([twoLinks[1]]),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
-        if (u.includes('body-format=view')) {
+        if (u.includes("/versions")) return ok({ results: [{ number: 1 }] });
+        if (u.includes("body-format=view")) {
           viewCalls.push(u);
           return ok({
             body: {
               view: {
-                value: '<a class="confluence-userlink user-mention" data-account-id="712020:abc-123">Kofi Mensah</a>',
+                value:
+                  '<a class="confluence-userlink user-mention" data-account-id="712020:abc-123">Kofi Mensah</a>',
               },
             },
           });
         }
-        return ok(makeCapPage({ id: '712020:abc-123' }));
+        return ok(makeCapPage({ id: "712020:abc-123" }));
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const hResolved = await hydrate('SUP-1', cResolved);
+    const hResolved = await hydrate("SUP-1", cResolved);
     expect(viewCalls).toHaveLength(1);
-    expect('request' in hResolved && hResolved.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
+    expect("request" in hResolved && hResolved.policy.capabilityGrants["D+:override"]).toEqual([
+      "Kofi Mensah",
+    ]);
 
     // 2. Lookup failure -> still succeeds and falls back to "Unknown user", never raw accountId.
     const cFail = {
       requestJira: jira([twoLinks[1]]),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
-        if (u.includes('body-format=view')) return fail(403);
-        return ok(makeCapPage({ id: '712020:abc-123' }));
+        if (u.includes("/versions")) return ok({ results: [{ number: 1 }] });
+        if (u.includes("body-format=view")) return fail(403);
+        return ok(makeCapPage({ id: "712020:abc-123" }));
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const hFail = await hydrate('SUP-1', cFail);
-    expect('request' in hFail && hFail.policy.capabilityGrants['D+:override']).toEqual(['Unknown user']);
+    const hFail = await hydrate("SUP-1", cFail);
+    expect("request" in hFail && hFail.policy.capabilityGrants["D+:override"]).toEqual([
+      "Unknown user",
+    ]);
 
     // 3. Populated attrs.text -> zero ?body-format=view calls.
     const skipCalls: string[] = [];
@@ -457,16 +613,18 @@ describe('fail closed (red-team v3.0.0)', () => {
       requestJira: jira([twoLinks[1]]),
       requestConfluence: (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes('/versions')) return ok({ results: [{ number: 1 }] });
-        if (u.includes('body-format=view')) {
+        if (u.includes("/versions")) return ok({ results: [{ number: 1 }] });
+        if (u.includes("body-format=view")) {
           skipCalls.push(u);
           return ok({});
         }
-        return ok(makeCapPage({ id: '712020:abc-123', text: '@Kofi Mensah' }));
+        return ok(makeCapPage({ id: "712020:abc-123", text: "@Kofi Mensah" }));
       },
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
-    const hPopulated = await hydrate('SUP-1', cPopulated);
+    const hPopulated = await hydrate("SUP-1", cPopulated);
     expect(skipCalls).toHaveLength(0);
-    expect('request' in hPopulated && hPopulated.policy.capabilityGrants['D+:override']).toEqual(['Kofi Mensah']);
+    expect("request" in hPopulated && hPopulated.policy.capabilityGrants["D+:override"]).toEqual([
+      "Kofi Mensah",
+    ]);
   });
 });

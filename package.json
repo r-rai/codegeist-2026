@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "lint": "biome check .",
+    "format:check": "biome format .",
+    "format": "biome format --write .",
     "typecheck": "tsc --noEmit -p .",
     "test:smoke": "vitest run tests/smoke --exclude '.claude/**'",
     "bench": "tsx scripts/app/bench.ts --",
@@ -15,9 +18,10 @@
     "@forge/resolver": "^2.0.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "^22.15.0",
-    "typescript": "^5.8.0",
     "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
     "vitest": "^5.1.2"
   }
 }

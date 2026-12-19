@@ -1,20 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
 import {
-  findShadowedClauseIds,
-  verify,
   type ApprovalRequest,
+  findShadowedClauseIds,
   type PolicyClause,
   type PolicyDoc,
-  type VerificationReport,
   type Verdict,
-} from '@signet/engine';
+  type VerificationReport,
+  verify,
+} from "@signet/engine";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 /**
  * Interactive What-if simulator (Scented Widgets: Willett, Heer & Agrawala, InfoVis 2007).
  * Every bar and preview runs the real deterministic verify() kernel in-browser; nothing is written to Jira.
  */
 const BINS = 72;
-const ORDERING = new Set(['<', '<=', '>', '>=']);
+const ORDERING = new Set(["<", "<=", ">", ">="]);
 
 interface Props {
   request: ApprovalRequest;
@@ -29,15 +29,15 @@ interface Sample {
 }
 
 const fmt = (n: number, field?: string) => {
-  const s = n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  const s = n.toLocaleString("en-US", { maximumFractionDigits: 4 });
   return field && /_usd$/i.test(field) ? `$${s}` : s;
 };
 
 const VERDICT_LABEL: Record<Verdict, string> = {
-  verified: 'Verified',
-  blocked: 'Blocked',
-  stale: 'Stale',
-  unverified: 'Unverified',
+  verified: "Verified",
+  blocked: "Blocked",
+  stale: "Stale",
+  unverified: "Unverified",
 };
 
 function currentClauses(policy: PolicyDoc) {
@@ -46,19 +46,25 @@ function currentClauses(policy: PolicyDoc) {
 }
 
 /** Pick the tightest non-shadowed numeric ordering threshold (nudged inside strict `<` / `>`). */
-function pickBindingTestLimit(thresholds: PolicyClause[], shadowedIds: Set<string>): number | undefined {
-  const active = thresholds.filter((c) => ORDERING.has(c.op) && typeof c.value === 'number');
+function pickBindingTestLimit(
+  thresholds: PolicyClause[],
+  shadowedIds: Set<string>,
+): number | undefined {
+  const active = thresholds.filter((c) => ORDERING.has(c.op) && typeof c.value === "number");
   const nonShadowed = active.filter((c) => !shadowedIds.has(c.id));
   const pool = nonShadowed.length > 0 ? nonShadowed : active;
   if (pool.length === 0) return undefined;
 
-  const uppers = pool.filter((c) => c.op === '<=' || c.op === '<');
-  const lowers = pool.filter((c) => c.op === '>=' || c.op === '>');
+  const uppers = pool.filter((c) => c.op === "<=" || c.op === "<");
+  const lowers = pool.filter((c) => c.op === ">=" || c.op === ">");
   const pick = (c: PolicyClause) => {
     const v = c.value as number;
-    const step = Number.isInteger(v) && Math.abs(v) >= 10 ? 1 : Math.max(0.01, Number((Math.abs(v) * 0.01).toFixed(4)));
-    if (c.op === '<') return v - step;
-    if (c.op === '>') return v + step;
+    const step =
+      Number.isInteger(v) && Math.abs(v) >= 10
+        ? 1
+        : Math.max(0.01, Number((Math.abs(v) * 0.01).toFixed(4)));
+    if (c.op === "<") return v - step;
+    if (c.op === ">") return v + step;
     return v;
   };
   if (uppers.length > 0) {
@@ -67,9 +73,21 @@ function pickBindingTestLimit(thresholds: PolicyClause[], shadowedIds: Set<strin
   return lowers.map(pick).reduce((a, b) => Math.max(a, b));
 }
 
-async function run(request: ApprovalRequest, policy: PolicyDoc, field: string, value: number, fallbackUsed: boolean) {
-  const r = await verify({ ...request, payload: { ...request.payload, [field]: value } }, policy, { fallbackUsed });
-  return { value, verdict: r.verdict, violated: r.policyDiffProof.witnesses.map((w) => w.clauseId) };
+async function run(
+  request: ApprovalRequest,
+  policy: PolicyDoc,
+  field: string,
+  value: number,
+  fallbackUsed: boolean,
+) {
+  const r = await verify({ ...request, payload: { ...request.payload, [field]: value } }, policy, {
+    fallbackUsed,
+  });
+  return {
+    value,
+    verdict: r.verdict,
+    violated: r.policyDiffProof.witnesses.map((w) => w.clauseId),
+  };
 }
 
 export function ScentedCounterfactual({ request, policy, report }: Props) {
@@ -79,7 +97,12 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     () => [
       ...new Set(
         clauses
-          .filter((c) => ORDERING.has(c.op) && typeof c.value === 'number' && typeof request.payload[c.field] === 'number')
+          .filter(
+            (c) =>
+              ORDERING.has(c.op) &&
+              typeof c.value === "number" &&
+              typeof request.payload[c.field] === "number",
+          )
           .map((c) => c.field),
       ),
     ],
@@ -93,17 +116,21 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
   const [selectedField, setSelectedField] = useState<string | undefined>(defaultField);
 
   useEffect(() => {
+    void request.key;
     setSelectedField(defaultField);
   }, [defaultField, request.key]);
 
   const field = selectedField && fields.includes(selectedField) ? selectedField : defaultField;
   const actual = field ? (request.payload[field] as number) : 0;
   const thresholds = useMemo(
-    () => clauses.filter((c) => c.field === field && ORDERING.has(c.op) && typeof c.value === 'number'),
+    () =>
+      clauses.filter((c) => c.field === field && ORDERING.has(c.op) && typeof c.value === "number"),
     [clauses, field],
   );
   const hasDecimal = useMemo(
-    () => !Number.isInteger(actual) || thresholds.some((c) => typeof c.value === 'number' && !Number.isInteger(c.value)),
+    () =>
+      !Number.isInteger(actual) ||
+      thresholds.some((c) => typeof c.value === "number" && !Number.isInteger(c.value)),
     [actual, thresholds],
   );
 
@@ -126,29 +153,38 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       : (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
     return Math.min(1, Math.max(0, raw));
   };
-  const fromPos = (p: number) => {
-    const v = linear
-      ? lo + p * (hi - lo)
-      : Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
-    return !hasDecimal && (linear || v >= 1) ? Math.round(v) : Number(v.toPrecision(4));
-  };
+  const fromPos = useCallback(
+    (p: number) => {
+      const v = linear
+        ? lo + p * (hi - lo)
+        : Math.exp(Math.log(lo) + p * (Math.log(hi) - Math.log(lo)));
+      return !hasDecimal && (linear || v >= 1) ? Math.round(v) : Number(v.toPrecision(4));
+    },
+    [lo, hi, linear, hasDecimal],
+  );
 
   const [value, setValue] = useState(actual);
   const [samples, setSamples] = useState<Sample[]>([]);
   const [preview, setPreview] = useState<Sample | null>(null);
 
-  useEffect(() => setValue(actual), [actual, field, request.key]);
+  useEffect(() => {
+    void field;
+    void request.key;
+    setValue(actual);
+  }, [actual, field, request.key]);
 
   useEffect(() => {
     if (!field) return;
     let live = true;
     void Promise.all(
-      Array.from({ length: BINS }, (_, i) => run(request, policy, field, fromPos((i + 0.5) / BINS), report.fallbackUsed)),
+      Array.from({ length: BINS }, (_, i) =>
+        run(request, policy, field, fromPos((i + 0.5) / BINS), report.fallbackUsed),
+      ),
     ).then((s) => live && setSamples(s));
     return () => {
       live = false;
     };
-  }, [request, policy, field, lo, hi, linear, hasDecimal, report.fallbackUsed]);
+  }, [request, policy, field, fromPos, report.fallbackUsed]);
 
   useEffect(() => {
     if (!field) return;
@@ -184,7 +220,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
               type="button"
               role="tab"
               aria-selected={f === field}
-              className={`sg-field-tab ${f === field ? 'is-active' : ''}`}
+              className={`sg-field-tab ${f === field ? "is-active" : ""}`}
               onClick={() => setSelectedField(f)}
             >
               {f}
@@ -194,12 +230,17 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       )}
 
       <div className="sg-scent-track">
-        <svg viewBox="0 0 1000 56" preserveAspectRatio="none" className="sg-scent-svg" aria-hidden="true">
+        <svg
+          viewBox="0 0 1000 56"
+          preserveAspectRatio="none"
+          className="sg-scent-svg"
+          aria-hidden="true"
+        >
           {samples.map((s, i) => {
             const h = 8 + (s.violated.length / maxViolated) * 40;
             return (
               <rect
-                key={i}
+                key={`${s.value}-${s.verdict}-${s.violated.length}`}
                 x={(i * 1000) / BINS + 1}
                 y={52 - h}
                 width={1000 / BINS - 2}
@@ -218,7 +259,13 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
               className="sg-scent-threshold"
             />
           ))}
-          <line x1={toPos(actual) * 1000} x2={toPos(actual) * 1000} y1="0" y2="56" className="sg-scent-actual" />
+          <line
+            x1={toPos(actual) * 1000}
+            x2={toPos(actual) * 1000}
+            y1="0"
+            y2="56"
+            className="sg-scent-actual"
+          />
         </svg>
         <input
           type="range"
@@ -228,7 +275,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
           value={Math.round(toPos(value) * 1000)}
           onChange={(e) => setValue(fromPos(Number(e.target.value) / 1000))}
           aria-label={`What-if ${field}`}
-          aria-valuetext={`${fmt(value, field)} — ${preview?.verdict ?? ''}`}
+          aria-valuetext={`${fmt(value, field)} — ${preview?.verdict ?? ""}`}
           className="sg-scent-range"
         />
       </div>
@@ -236,7 +283,8 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       <ul className="sg-scent-legend">
         {thresholds.map((c) => (
           <li key={c.id}>
-            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op} {fmt(c.value as number, field)}
+            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op}{" "}
+            {fmt(c.value as number, field)}
           </li>
         ))}
         <li>
@@ -260,10 +308,10 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
         {preview && (
           <span className="sg-muted">
             {preview.violated.length > 0
-              ? `Violated: ${preview.violated.join(', ')}`
-              : preview.verdict === 'blocked'
-                ? 'Numeric rules pass — blocked by retired rule or missing override'
-                : 'All clauses pass'}
+              ? `Violated: ${preview.violated.join(", ")}`
+              : preview.verdict === "blocked"
+                ? "Numeric rules pass — blocked by retired rule or missing override"
+                : "All clauses pass"}
           </span>
         )}
         <div className="sg-scent-actions">
@@ -290,7 +338,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
     </>
   );
 
-  if (report.verdict === 'verified') {
+  if (report.verdict === "verified") {
     return (
       <details className="sg-card sg-scented sg-scented-details">
         <summary className="sg-scented-summary">

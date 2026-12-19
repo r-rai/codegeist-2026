@@ -9,7 +9,7 @@ import type {
   PolicyGovernance,
   PolicyVersion,
   Scalar,
-} from '../engine/contracts';
+} from "../engine/contracts";
 
 export interface AdfNode {
   type?: string;
@@ -21,31 +21,36 @@ type Row = AdfNode[];
 
 /** SPEC §4 + #10 locale guard: trim, strip `$` `USD` `%`; strip `,` only when grouped as thousands so comma-decimals fail closed. */
 export function normalize(cell: string): Scalar {
-  const s = cell.replace(/\u200b/g, '').trim();
-  const unitless = s.replace(/[$%]|\bUSD\b/gi, '').trim();
+  const s = cell.replace(/\u200b/g, "").trim();
+  const unitless = s.replace(/[$%]|\bUSD\b/gi, "").trim();
   const thousandsGrouped = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(unitless);
-  const stripped = thousandsGrouped ? unitless.replace(/,/g, '') : unitless;
+  const stripped = thousandsGrouped ? unitless.replace(/,/g, "") : unitless;
   // Empty after stripping (e.g. "USD"), comma-decimals ("7,5"), and radix prefixes (0x10) stay strings.
-  if (stripped !== '' && !stripped.includes(',') && !/^0[xob]/i.test(stripped) && Number.isFinite(Number(stripped))) {
+  if (
+    stripped !== "" &&
+    !stripped.includes(",") &&
+    !/^0[xob]/i.test(stripped) &&
+    Number.isFinite(Number(stripped))
+  ) {
     return Number(stripped);
   }
   return s;
 }
 
 function renderNodeText(n: AdfNode | undefined, skipQuoted: boolean): string {
-  if (!n) return '';
-  if (skipQuoted && (n.type === 'blockquote' || n.type === 'codeBlock')) return '';
-  if (n.type === 'text') return n.text ?? '';
-  if (n.type === 'mention') return String(n.attrs?.text ?? '');
-  if (n.type === 'status') return String(n.attrs?.text ?? '');
-  if (n.type === 'date') {
+  if (!n) return "";
+  if (skipQuoted && (n.type === "blockquote" || n.type === "codeBlock")) return "";
+  if (n.type === "text") return n.text ?? "";
+  if (n.type === "mention") return String(n.attrs?.text ?? "");
+  if (n.type === "status") return String(n.attrs?.text ?? "");
+  if (n.type === "date") {
     const raw = n.attrs?.timestamp;
-    const ms = typeof raw === 'number' ? raw : Number(raw);
-    return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : String(raw ?? '');
+    const ms = typeof raw === "number" ? raw : Number(raw);
+    return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : String(raw ?? "");
   }
-  if (n.type === 'hardBreak') return '\n';
-  const inner = (n.content ?? []).map((c) => renderNodeText(c, skipQuoted)).join('');
-  return n.type === 'paragraph' || n.type === 'heading' ? `${inner}\n` : inner;
+  if (n.type === "hardBreak") return "\n";
+  const inner = (n.content ?? []).map((c) => renderNodeText(c, skipQuoted)).join("");
+  return n.type === "paragraph" || n.type === "heading" ? `${inner}\n` : inner;
 }
 
 export function nodeText(n: AdfNode | undefined): string {
@@ -64,12 +69,11 @@ interface MentionInfo {
 
 function extractMentions(n: AdfNode, userNames?: Record<string, string>): MentionInfo[] {
   const out: MentionInfo[] = [];
-  if (n.type === 'mention' && typeof n.attrs?.id === 'string') {
+  if (n.type === "mention" && typeof n.attrs?.id === "string") {
     const id = n.attrs.id;
-    const textName = typeof n.attrs?.text === 'string' ? n.attrs.text.replace(/^@/, '').trim() : '';
-    const resolved =
-      userNames && Object.prototype.hasOwnProperty.call(userNames, id) ? (userNames[id] ?? '').trim() : '';
-    out.push({ id, name: textName || resolved || 'Unknown user' });
+    const textName = typeof n.attrs?.text === "string" ? n.attrs.text.replace(/^@/, "").trim() : "";
+    const resolved = userNames && Object.hasOwn(userNames, id) ? (userNames[id] ?? "").trim() : "";
+    out.push({ id, name: textName || resolved || "Unknown user" });
   }
   for (const c of n.content ?? []) {
     out.push(...extractMentions(c, userNames));
@@ -81,13 +85,14 @@ function extractMentions(n: AdfNode, userNames?: Record<string, string>): Mentio
 export function unresolvedMentionIds(page: AdfNode): string[] {
   const ids = new Set<string>();
   const walk = (n: AdfNode) => {
-    if (n.type === 'mention' && typeof n.attrs?.id === 'string' && n.attrs.id) {
-      const textName = typeof n.attrs?.text === 'string' ? n.attrs.text.replace(/^@/, '').trim() : '';
+    if (n.type === "mention" && typeof n.attrs?.id === "string" && n.attrs.id) {
+      const textName =
+        typeof n.attrs?.text === "string" ? n.attrs.text.replace(/^@/, "").trim() : "";
       if (!textName && !UNSAFE_OBJECT_KEYS.has(n.attrs.id)) ids.add(n.attrs.id);
     }
     for (const c of n.content ?? []) walk(c);
   };
-  for (const r of findTable(page, 'Capability') ?? []) {
+  for (const r of findTable(page, "Capability") ?? []) {
     if (r[1]) walk(r[1]);
   }
   return [...ids];
@@ -95,25 +100,26 @@ export function unresolvedMentionIds(page: AdfNode): string[] {
 
 function decodeHtmlEntities(s: string): string {
   return s
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#(?:39|x27);/gi, "'")
-    .replace(/&amp;/gi, '&');
+    .replace(/&amp;/gi, "&");
 }
 
 /** Extract `accountId -> displayName` pairs from Confluence Cloud `body-format=view` rendered mention links. */
 export function parseViewMentionNames(html: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const re = /<(?:a|span)\b[^>]*\bdata-account-id=(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/(?:a|span)>/gi;
+  const re =
+    /<(?:a|span)\b[^>]*\bdata-account-id=(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/(?:a|span)>/gi;
   for (const m of html.matchAll(re)) {
-    const id = (m[1] || m[2] || '').trim();
+    const id = (m[1] || m[2] || "").trim();
     if (!id || UNSAFE_OBJECT_KEYS.has(id)) continue;
-    const name = decodeHtmlEntities(m[3].replace(/<[^>]*>/g, ''))
-      .replace(/\s+/g, ' ')
+    const name = decodeHtmlEntities(m[3].replace(/<[^>]*>/g, ""))
+      .replace(/\s+/g, " ")
       .trim()
-      .replace(/^@/, '')
+      .replace(/^@/, "")
       .trim();
     if (name && name !== id) out[id] = name;
   }
@@ -121,15 +127,21 @@ export function parseViewMentionNames(html: string): Record<string, string> {
 }
 
 function* tables(n: AdfNode): Generator<AdfNode> {
-  if (n.type === 'table') yield n;
+  if (n.type === "table") yield n;
   else for (const c of n.content ?? []) yield* tables(c);
 }
 
 /** Header row (lowercased) and body rows of the first table, in document order, whose header row's first cell is `firstHeader`. */
-function findTableWithHeader(doc: AdfNode, firstHeader: string): { header: string[]; rows: Row[] } | null {
+function findTableWithHeader(
+  doc: AdfNode,
+  firstHeader: string,
+): { header: string[]; rows: Row[] } | null {
   for (const t of tables(doc)) {
     const rows = (t.content ?? []).map((r) => r.content ?? []);
-    if (rows.length > 0 && nodeText(rows[0][0]).trim().toLowerCase() === firstHeader.toLowerCase()) {
+    if (
+      rows.length > 0 &&
+      nodeText(rows[0][0]).trim().toLowerCase() === firstHeader.toLowerCase()
+    ) {
       return { header: rows[0].map((c) => nodeText(c).trim().toLowerCase()), rows: rows.slice(1) };
     }
   }
@@ -140,28 +152,28 @@ export function findTable(doc: AdfNode, firstHeader: string): Row[] | null {
   return findTableWithHeader(doc, firstHeader)?.rows ?? null;
 }
 
-const cell = (r: Row, i: number) => (i >= 0 ? nodeText(r[i]).trim() : '');
+const cell = (r: Row, i: number) => (i >= 0 ? nodeText(r[i]).trim() : "");
 
-const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const RESERVED_PAYLOAD_KEYS = new Set([
-  'cites',
-  'http',
-  'https',
-  'mailto',
-  'sec',
-  'int',
-  'seed',
-  'note',
-  'notes',
-  'summary',
-  'policy',
-  'link',
-  'url',
-  'reason',
-  'status',
-  'background',
-  'context',
-  'description',
+  "cites",
+  "http",
+  "https",
+  "mailto",
+  "sec",
+  "int",
+  "seed",
+  "note",
+  "notes",
+  "summary",
+  "policy",
+  "link",
+  "url",
+  "reason",
+  "status",
+  "background",
+  "context",
+  "description",
 ]);
 const PLAIN_KV_RE = /^\s*(?:[-*•]\s*)?([a-zA-Z][a-zA-Z0-9_ ]{1,40})\s*[:=]\s*(.+?)\s*$/;
 
@@ -170,7 +182,10 @@ function toFieldKey(raw: string): string | null {
   if (/^[a-zA-Z][a-zA-Z0-9_]{1,40}$/.test(trimmed)) return trimmed;
   const words = trimmed.split(/\s+/);
   if (words.length > 3) return null;
-  const snake = words.join('_').toLowerCase().replace(/[^a-z0-9_]/g, '');
+  const snake = words
+    .join("_")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "");
   return /^[a-z][a-z0-9_]{1,40}$/.test(snake) ? snake : null;
 }
 
@@ -181,15 +196,16 @@ export function parsePayload(description: AdfNode): Record<string, Scalar> {
     const match = line.match(PLAIN_KV_RE);
     if (!match) continue;
     const [, rawKey, rawVal] = match;
-    if (rawVal.startsWith('//') || /^https?:\/\//i.test(rawVal)) continue;
+    if (rawVal.startsWith("//") || /^https?:\/\//i.test(rawVal)) continue;
     const key = toFieldKey(rawKey);
-    if (!key || RESERVED_PAYLOAD_KEYS.has(key.toLowerCase()) || UNSAFE_OBJECT_KEYS.has(key)) continue;
+    if (!key || RESERVED_PAYLOAD_KEYS.has(key.toLowerCase()) || UNSAFE_OBJECT_KEYS.has(key))
+      continue;
     payload[key] = normalize(rawVal);
   }
-  for (const r of findTable(description, 'Field') ?? []) {
+  for (const r of findTable(description, "Field") ?? []) {
     const fieldKey = cell(r, 0);
     const rawVal = cell(r, 1);
-    if (fieldKey && rawVal !== '' && !UNSAFE_OBJECT_KEYS.has(fieldKey)) {
+    if (fieldKey && rawVal !== "" && !UNSAFE_OBJECT_KEYS.has(fieldKey)) {
       payload[fieldKey] = normalize(rawVal);
     }
   }
@@ -197,12 +213,12 @@ export function parsePayload(description: AdfNode): Record<string, Scalar> {
 }
 
 function extractNativeScalar(val: unknown): Scalar | null {
-  if (typeof val === 'number' && Number.isFinite(val)) return val;
-  if (typeof val === 'string' && val.trim() !== '') return normalize(val);
-  if (val && typeof val === 'object' && !Array.isArray(val)) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim() !== "") return normalize(val);
+  if (val && typeof val === "object" && !Array.isArray(val)) {
     const rec = val as Record<string, unknown>;
-    if (typeof rec.value === 'string' && rec.value.trim() !== '') return normalize(rec.value);
-    if (typeof rec.name === 'string' && rec.name.trim() !== '') return normalize(rec.name);
+    if (typeof rec.value === "string" && rec.value.trim() !== "") return normalize(rec.value);
+    if (typeof rec.name === "string" && rec.name.trim() !== "") return normalize(rec.name);
   }
   if (Array.isArray(val) && val.length === 1) {
     return extractNativeScalar(val[0]);
@@ -214,19 +230,22 @@ function extractNativeScalar(val: unknown): Scalar | null {
  * Hydrate Jira custom fields (`customfield_*` mapped via `issue.names`) and standard Jira fields
  * explicitly referenced by policy clauses (`priority`, `issue_type`, `status`, `due_date`, `components`).
  */
-export function parseNativeFields(issue: JiraIssue, clauseFields?: Set<string>): Record<string, Scalar> {
+export function parseNativeFields(
+  issue: JiraIssue,
+  clauseFields?: Set<string>,
+): Record<string, Scalar> {
   const out: Record<string, Scalar> = {};
   const f = issue.fields as Record<string, unknown>;
   const names = issue.names ?? {};
 
   for (const [fieldId, rawVal] of Object.entries(f)) {
-    if (!fieldId.startsWith('customfield_')) continue;
+    if (!fieldId.startsWith("customfield_")) continue;
     const human = names[fieldId];
     if (!human) continue;
     const key = human
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
     if (!key || RESERVED_PAYLOAD_KEYS.has(key)) continue;
     const scalar = extractNativeScalar(rawVal);
     if (scalar !== null) out[key] = scalar;
@@ -240,7 +259,10 @@ export function parseNativeFields(issue: JiraIssue, clauseFields?: Set<string>):
       due_date: issue.fields.duedate,
       components:
         Array.isArray(issue.fields.components) && issue.fields.components.length > 0
-          ? issue.fields.components.map((c) => c.name).filter(Boolean).join(', ')
+          ? issue.fields.components
+              .map((c) => c.name)
+              .filter(Boolean)
+              .join(", ")
           : undefined,
     };
     for (const [k, rawVal] of Object.entries(std)) {
@@ -256,7 +278,7 @@ export function parseCites(description: AdfNode): string[] {
   const ids: string[] = [];
   for (const m of nodeText(description).matchAll(/Cites:\s*([^\n]+)/gi)) {
     for (const raw of m[1].split(/[,;]+/)) {
-      const id = raw.trim().replace(/[.)]+$/, '');
+      const id = raw.trim().replace(/[.)]+$/, "");
       if (id && !ids.includes(id)) ids.push(id);
     }
   }
@@ -266,21 +288,30 @@ export function parseCites(description: AdfNode): string[] {
 /** `sec:<tag>` / `int:<tag>` tokens from labels or free text. Requires delimiter before prefix so `not-sec:foo` never matches. */
 export function parseLabelSet(tokens: string[]): LabelSet {
   const set: LabelSet = { secrecy: [], integrity: [] };
-  for (const m of tokens.join(' ').matchAll(/(?:^|[\s,;])(sec|int):([\w.-]+)/g)) {
-    const list = m[1] === 'sec' ? set.secrecy : set.integrity;
+  for (const m of tokens.join(" ").matchAll(/(?:^|[\s,;])(sec|int):([\w.-]+)/g)) {
+    const list = m[1] === "sec" ? set.secrecy : set.integrity;
     if (!list.includes(m[2])) list.push(m[2]);
   }
   return set;
 }
 
 const OPS: Record<string, ClauseOp> = {
-  '<=': '<=', '≤': '<=', '<': '<', '>=': '>=', '≥': '>=', '>': '>', '==': '==', '=': '==', '!=': '!=', '≠': '!=',
+  "<=": "<=",
+  "≤": "<=",
+  "<": "<",
+  ">=": ">=",
+  "≥": ">=",
+  ">": ">",
+  "==": "==",
+  "=": "==",
+  "!=": "!=",
+  "≠": "!=",
 };
-const NO_ESCALATION = new Set(['', '-', '—', '–', 'none']);
+const NO_ESCALATION = new Set(["", "-", "—", "–", "none"]);
 
 /** Clause table -> clauses; `null` if the version has no non-empty clause table; throws on a malformed row. */
 export function parseClauses(page: AdfNode): PolicyClause[] | null {
-  const table = findTableWithHeader(page, 'Clause');
+  const table = findTableWithHeader(page, "Clause");
   if (!table) return null;
   const nonEmptyRows = table.rows.filter((r) => cell(r, 0));
   if (nonEmptyRows.length === 0) return null;
@@ -291,11 +322,11 @@ export function parseClauses(page: AdfNode): PolicyClause[] | null {
     return i >= 0 ? i : fallback;
   };
   const [cField, cOp, cValue, cEsc, cSection] = [
-    col(['field'], 1),
-    col(['operator', 'op'], 2),
-    col(['value'], 3),
-    col(['escalation'], -1),
-    col(['section'], -1),
+    col(["field"], 1),
+    col(["operator", "op"], 2),
+    col(["value"], 3),
+    col(["escalation"], -1),
+    col(["section"], -1),
   ];
 
   const byId = new Map<string, PolicyClause>();
@@ -310,7 +341,7 @@ export function parseClauses(page: AdfNode): PolicyClause[] | null {
       op,
       value: normalize(cell(r, cValue)),
       anchor: cell(r, cSection),
-      text: '',
+      text: "",
     };
     if (!NO_ESCALATION.has(esc.toLowerCase())) clause.escalation = esc;
     // a pasted duplicate row would silently drop a rule; fail closed instead
@@ -337,7 +368,7 @@ export function parseCapabilities(
   userNames?: Record<string, string>,
 ): Record<string, CapabilityHolders> {
   const caps: Record<string, CapabilityHolders> = {};
-  for (const r of findTable(page, 'Capability') ?? []) {
+  for (const r of findTable(page, "Capability") ?? []) {
     const cap = cell(r, 0);
     if (!cap || UNSAFE_OBJECT_KEYS.has(cap)) continue;
     const holderCell = r[1] ?? {};
@@ -345,9 +376,9 @@ export function parseCapabilities(
     const plain = cell(r, 1)
       .split(/[,\n]/)
       .map((x) => x.trim())
-      .filter((x) => x && !x.startsWith('@') && !NO_ESCALATION.has(x.toLowerCase()));
+      .filter((x) => x && !x.startsWith("@") && !NO_ESCALATION.has(x.toLowerCase()));
 
-    const existing = Object.prototype.hasOwnProperty.call(caps, cap)
+    const existing = Object.hasOwn(caps, cap)
       ? caps[cap]
       : { ids: [], names: [], mentions: [], plainNames: [] };
     for (const m of mentions) {
@@ -366,13 +397,17 @@ export function parseCapabilities(
 
 /** Jira returns `...-0500`; make it ISO-8601 (`-05:00`) so Date.parse is reliable. Returns NaN if unparseable. */
 export function parseJiraTime(s: string): number {
-  return Date.parse(s.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+  return Date.parse(s.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
 }
 
 export function pageIdFromUrl(url: string): string | null {
   const tiny = url.match(/\/wiki\/x\/([A-Za-z0-9_-]+)/)?.[1];
   if (tiny) return tinyLinkPageId(tiny);
-  return url.match(/\/pages\/(?:edit(?:-v2)?\/)?(\d+)/)?.[1] ?? url.match(/[?&]pageId=(\d+)/)?.[1] ?? null;
+  return (
+    url.match(/\/pages\/(?:edit(?:-v2)?\/)?(\d+)/)?.[1] ??
+    url.match(/[?&]pageId=(\d+)/)?.[1] ??
+    null
+  );
 }
 
 export function isConfluenceUrl(url: string): boolean {
@@ -381,10 +416,10 @@ export function isConfluenceUrl(url: string): boolean {
 
 /** Confluence `/wiki/x/<tiny>` short links are base64url (`-`->`/`, `_`->`+`, trailing `A`/`=` trimmed) of the little-endian page id. */
 export function tinyLinkPageId(tiny: string): string | null {
-  const b64 = tiny.replace(/-/g, '/').replace(/_/g, '+');
+  const b64 = tiny.replace(/-/g, "/").replace(/_/g, "+");
   let bytes: string;
   try {
-    bytes = atob(b64 + 'A'.repeat((4 - (b64.length % 4)) % 4)); // padding with A only adds zero high bytes
+    bytes = atob(b64 + "A".repeat((4 - (b64.length % 4)) % 4)); // padding with A only adds zero high bytes
   } catch {
     return null;
   }
@@ -403,10 +438,18 @@ export function findPageIds(remotelinks: unknown, description: AdfNode): string[
   const links = Array.isArray(remotelinks) ? remotelinks : [];
   // Pass 1: explicit Confluence remote links
   for (const l of links) {
-    const rec = l as { application?: { type?: string }; object?: { url?: string }; globalId?: string };
-    const url = String(rec?.object?.url ?? '');
-    const gid = String(rec?.globalId ?? '');
-    if (rec?.application?.type === 'com.atlassian.confluence' || isConfluenceUrl(url) || gid.includes('pageId=')) {
+    const rec = l as {
+      application?: { type?: string };
+      object?: { url?: string };
+      globalId?: string;
+    };
+    const url = String(rec?.object?.url ?? "");
+    const gid = String(rec?.globalId ?? "");
+    if (
+      rec?.application?.type === "com.atlassian.confluence" ||
+      isConfluenceUrl(url) ||
+      gid.includes("pageId=")
+    ) {
       push(pageIdFromUrl(url) ?? pageIdFromUrl(gid));
     }
   }
@@ -414,11 +457,11 @@ export function findPageIds(remotelinks: unknown, description: AdfNode): string[
   const stack: unknown[] = [description];
   while (stack.length) {
     const cur = stack.shift();
-    if (!cur || typeof cur !== 'object') continue;
+    if (!cur || typeof cur !== "object") continue;
     const rec = cur as Record<string, unknown>;
-    for (const k of ['href', 'url']) {
+    for (const k of ["href", "url"]) {
       const v = rec[k];
-      if (typeof v === 'string' && isConfluenceUrl(v)) push(pageIdFromUrl(v));
+      if (typeof v === "string" && isConfluenceUrl(v)) push(pageIdFromUrl(v));
     }
     stack.push(...Object.values(rec));
   }
@@ -444,7 +487,12 @@ export interface JiraComment {
 export interface JiraChangelogHistory {
   created: string;
   author?: { accountId?: string; displayName?: string };
-  items?: { field?: string; fieldId?: string; fromString?: string | null; toString?: string | null }[];
+  items?: {
+    field?: string;
+    fieldId?: string;
+    fromString?: string | null;
+    toString?: string | null;
+  }[];
 }
 export interface JiraIssue {
   key: string;
@@ -475,7 +523,7 @@ export interface ConfluencePage {
 
 export function pageAdf(page: ConfluencePage): AdfNode {
   const v = page.body?.atlas_doc_format?.value;
-  return typeof v === 'string' ? (JSON.parse(v) as AdfNode) : (v ?? {});
+  return typeof v === "string" ? (JSON.parse(v) as AdfNode) : (v ?? {});
 }
 
 // "Approved" must stand alone and not contain a negation/hold on the opening line or revocation on later lines.
@@ -495,10 +543,10 @@ export function effectiveCommentTime(c: JiraComment): number {
 /** Parse governance metadata from a Confluence `Release target` table. Strict maker-checker is always enabled. */
 export function parseGovernance(page: AdfNode): PolicyGovernance {
   let minApprovers = 1;
-  for (const r of findTable(page, 'Release target') ?? []) {
+  for (const r of findTable(page, "Release target") ?? []) {
     const key = cell(r, 0).toLowerCase();
     const val = cell(r, 1).toLowerCase();
-    if (key.includes('governance') && /dual[\s-]?control|four[\s-]?eyes|4[\s-]?eyes/.test(val)) {
+    if (key.includes("governance") && /dual[\s-]?control|four[\s-]?eyes|4[\s-]?eyes/.test(val)) {
       minApprovers = Math.max(minApprovers, 2);
     }
     if (/min[\s_-]?approvers|quorum/.test(key)) {
@@ -512,12 +560,14 @@ export function parseGovernance(page: AdfNode): PolicyGovernance {
 }
 
 export function parseDestination(page: AdfNode): LabelSet {
-  const releaseRows = findTable(page, 'Release target') ?? [];
+  const releaseRows = findTable(page, "Release target") ?? [];
   const releaseValues = releaseRows.map((r) => cell(r, 1)).filter(Boolean);
   return parseLabelSet(releaseValues);
 }
 
-export function snapshotCapabilities(caps: Record<string, CapabilityHolders>): Record<string, string[]> {
+export function snapshotCapabilities(
+  caps: Record<string, CapabilityHolders>,
+): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const [cap, h] of Object.entries(caps)) {
     out[cap] = [...new Set([...h.ids, ...h.plainNames])].sort();
@@ -526,21 +576,21 @@ export function snapshotCapabilities(caps: Record<string, CapabilityHolders>): R
 }
 
 const PAYLOAD_CHANGELOG_FIELDS = new Set([
-  'description',
-  'labels',
-  'remotelink',
-  'remoteissuelink',
-  'link',
-  'issuelink',
+  "description",
+  "labels",
+  "remotelink",
+  "remoteissuelink",
+  "link",
+  "issuelink",
 ]);
 
 const STANDARD_CHANGELOG_ALIASES: Record<string, string> = {
-  issuetype: 'issue_type',
-  duedate: 'due_date',
-  component: 'components',
-  components: 'components',
-  priority: 'priority',
-  status: 'status',
+  issuetype: "issue_type",
+  duedate: "due_date",
+  component: "components",
+  components: "components",
+  priority: "priority",
+  status: "status",
 };
 
 /** Return the newest timestamp (ms) of any Jira changelog edit affecting payload, labels, links, or clause fields. */
@@ -553,10 +603,11 @@ export function latestPayloadEditMs(issue: JiraIssue, clauseFields: Set<string>)
     const ts = parseJiraTime(h.created);
     if (!Number.isFinite(ts) || ts <= latest) continue;
     const touched = (h.items ?? []).some((item) => {
-      const rawField = (item.field ?? '').toLowerCase().trim();
-      const compactField = rawField.replace(/[^a-z0-9]+/g, '');
-      const snakeField = rawField.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-      if (PAYLOAD_CHANGELOG_FIELDS.has(compactField) || PAYLOAD_CHANGELOG_FIELDS.has(rawField)) return true;
+      const rawField = (item.field ?? "").toLowerCase().trim();
+      const compactField = rawField.replace(/[^a-z0-9]+/g, "");
+      const snakeField = rawField.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+      if (PAYLOAD_CHANGELOG_FIELDS.has(compactField) || PAYLOAD_CHANGELOG_FIELDS.has(rawField))
+        return true;
       if (clauseFields.has(snakeField) || clauseFields.has(rawField)) return true;
       const aliased =
         STANDARD_CHANGELOG_ALIASES[compactField] ??
@@ -564,7 +615,10 @@ export function latestPayloadEditMs(issue: JiraIssue, clauseFields: Set<string>)
         (item.fieldId ? STANDARD_CHANGELOG_ALIASES[item.fieldId.toLowerCase()] : undefined);
       if (aliased && clauseFields.has(aliased)) return true;
       if (item.fieldId && names[item.fieldId]) {
-        const mapped = names[item.fieldId].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        const mapped = names[item.fieldId]
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "");
         if (clauseFields.has(mapped)) return true;
       }
       return false;
@@ -597,15 +651,18 @@ function parseApprovalDecisions(
 
   for (const c of comments) {
     const text = decisionText(c.body);
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const firstLine = lines[0] ?? '';
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const firstLine = lines[0] ?? "";
     const revoked = REVOKED_RE.test(firstLine) || lines.slice(1).some((l) => REVOKED_RE.test(l));
     const approved =
       !revoked && APPROVED_RE.test(firstLine) && lines.every((l) => !NEGATED_APPROVAL_RE.test(l));
     if (!approved && !revoked) continue;
 
-    const id = c.author?.accountId ?? '';
-    const name = c.author?.displayName ?? 'Unknown approver';
+    const id = c.author?.accountId ?? "";
+    const name = c.author?.displayName ?? "Unknown approver";
     const authorKey = id || name;
     if (!approved) {
       latest.set(authorKey, null);
@@ -634,11 +691,14 @@ function parseApprovalDecisions(
     latest.set(authorKey, {
       approver: name,
       ...(id ? { approverId: id } : {}),
-      group: '',
-      approvedAt: at > 0 ? new Date(at).toISOString() : '',
+      group: "",
+      approvedAt: at > 0 ? new Date(at).toISOString() : "",
       policyVersion:
         at > 0
-          ? Math.max(0, ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version))
+          ? Math.max(
+              0,
+              ...versions.filter((v) => Date.parse(v.publishedAt) <= at).map((v) => v.version),
+            )
           : 0,
       capabilities: Object.entries(caps)
         .filter(([, h]) => id && h.ids.includes(id))
@@ -668,7 +728,9 @@ export function parseApprovals(
 /** D+ capabilities that endorse an escalation on the current policy version. */
 export function escalationCapsOf(versions: PolicyVersion[]): Set<string> {
   const current = versions[versions.length - 1];
-  return new Set((current?.clauses ?? []).flatMap((c) => (c.escalation ? [`D+:${c.escalation}`] : [])));
+  return new Set(
+    (current?.clauses ?? []).flatMap((c) => (c.escalation ? [`D+:${c.escalation}`] : [])),
+  );
 }
 
 export type Assembled =
@@ -698,13 +760,14 @@ export function assemble(
   const description = issue.fields.description ?? {};
   const sorted = [...pages].sort((a, b) => a.version.number - b.version.number);
   const current = sorted[sorted.length - 1];
-  if (!current) return { fallbackReason: 'no linked Confluence policy page' };
+  if (!current) return { fallbackReason: "no linked Confluence policy page" };
 
-  const webui = current._links?.webui ?? '';
-  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
-  if (spaceKey.startsWith('~')) {
+  const webui = current._links?.webui ?? "";
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
+  if (spaceKey.startsWith("~")) {
     return {
-      fallbackReason: 'personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space',
+      fallbackReason:
+        "personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space",
     };
   }
 
@@ -777,7 +840,7 @@ export function assemble(
   const labels = parseLabelSet(rawLabels);
   const lowerLabels = new Set(rawLabels.map((l) => l.toLowerCase()));
   for (const cap of Object.keys(caps)) {
-    if (!cap.startsWith('D-:')) continue;
+    if (!cap.startsWith("D-:")) continue;
     const tag = cap.slice(3);
     if (lowerLabels.has(tag.toLowerCase()) && !labels.secrecy.includes(tag)) {
       labels.secrecy.push(tag);
@@ -785,16 +848,19 @@ export function assemble(
   }
 
   // native Jira fields win: a free-text description line must not override the structured value approvers see
-  const payload: Record<string, Scalar> = { ...parsePayload(description), ...parseNativeFields(issue, clauseFields) };
+  const payload: Record<string, Scalar> = {
+    ...parsePayload(description),
+    ...parseNativeFields(issue, clauseFields),
+  };
 
   // Non-USD currency guard: prevent raw EUR/GBP amounts from being compared numerically against *_usd caps.
-  const currencyEntry = Object.entries(payload).find(([k]) => k.toLowerCase() === 'currency');
+  const currencyEntry = Object.entries(payload).find(([k]) => k.toLowerCase() === "currency");
   const rawCurrency = currencyEntry?.[1];
   if (rawCurrency !== undefined) {
     const code = String(rawCurrency).trim().toUpperCase();
-    if (code && code !== 'USD') {
+    if (code && code !== "USD") {
       for (const [k, v] of Object.entries(payload)) {
-        if (/_usd$/i.test(k) && typeof v === 'number') {
+        if (/_usd$/i.test(k) && typeof v === "number") {
           payload[k] = `${code} ${v}`;
         }
       }
@@ -804,17 +870,17 @@ export function assemble(
   const destination = parseDestination(currentAdf);
 
   const isJsm =
-    issue.fields.project?.projectTypeKey === 'service_desk' ||
-    /service\s*request|incident|change/i.test(issue.fields.issuetype?.name ?? '');
+    issue.fields.project?.projectTypeKey === "service_desk" ||
+    /service\s*request|incident|change/i.test(issue.fields.issuetype?.name ?? "");
 
   return {
     request: {
       key: issue.key,
       title: issue.fields.summary ?? issue.key,
-      product: isJsm ? 'jsm' : 'jira',
+      product: isJsm ? "jsm" : "jira",
       requester: {
-        displayName: issue.fields.reporter?.displayName ?? '',
-        team: issue.fields.project?.name ?? '',
+        displayName: issue.fields.reporter?.displayName ?? "",
+        team: issue.fields.project?.name ?? "",
       },
       payload,
       citedClauseIds: parseCites(description),

@@ -1,11 +1,17 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
-import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { computePolicyDigest, findShadowedClauseIds } from '../engine/index';
-import type { PolicyClause, PolicyVersion } from '../engine/contracts';
+import api, { NeedsAuthenticationError, route } from "@forge/api";
+import type { PolicyClause, PolicyVersion } from "../engine/contracts";
+import { computePolicyDigest, findShadowedClauseIds } from "../engine/index";
+import { NO_PAGE_ACCESS } from "../summary";
 import {
+  type AdfNode,
+  type Assembled,
   assemble,
-  NO_CLAUSE_TABLE,
+  type ConfluencePage,
   findPageIds,
+  type JiraComment,
+  type JiraIssue,
+  NO_CLAUSE_TABLE,
   nodeText,
   pageAdf,
   parseCapabilities,
@@ -15,19 +21,13 @@ import {
   parseViewMentionNames,
   snapshotCapabilities,
   unresolvedMentionIds,
-  type AdfNode,
-  type Assembled,
-  type ConfluencePage,
-  type JiraComment,
-  type JiraIssue,
-} from './parse';
-import { NO_PAGE_ACCESS } from '../summary';
+} from "./parse";
 
 export const HYDRATE_DEADLINE_MS = 10_000; // SPEC §3 Tier A: one shared budget for the whole hydrate
 const MAX_VERSIONS = 20;
 const MAX_CANDIDATE_LINKS = 3;
 
-export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'requestConfluence'>;
+export type Requester = Pick<ReturnType<typeof api.asUser>, "requestJira" | "requestConfluence">;
 export type Hydrated = Assembled & {
   versionsTruncated?: boolean;
   commentsTruncated?: boolean;
@@ -63,7 +63,7 @@ async function getJson<T>(
 ): Promise<T> {
   const res = await p;
   // asUser: Confluence hides pages the viewer may not read behind 403/404
-  if (!res.ok && label.startsWith('Confluence') && (res.status === 403 || res.status === 404)) {
+  if (!res.ok && label.startsWith("Confluence") && (res.status === 403 || res.status === 404)) {
     throw new Error(`${NO_PAGE_ACCESS} (restricted or deleted; HTTP ${res.status})`);
   }
   if (!res.ok) throw new Error(`${label} returned HTTP ${res.status}`);
@@ -97,10 +97,12 @@ async function resolveMentionNames(
   if (missing.every((id) => Boolean(names[id]))) return names;
 
   try {
-    const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=view`);
+    const res = await client.requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}?body-format=view`,
+    );
     if (res.ok) {
       const data = (await res.json()) as { body?: { view?: { value?: string } } };
-      const html = data.body?.view?.value ?? '';
+      const html = data.body?.view?.value ?? "";
       const parsed = parseViewMentionNames(html);
       for (const id of missing) {
         if (!names[id] && parsed[id]) names[id] = parsed[id];
@@ -120,11 +122,11 @@ async function hydrateSinglePolicy(
 ): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
   const [current, versionList] = await Promise.all([
     getJson<ConfluencePage>(
-      'Confluence page',
+      "Confluence page",
       client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
     ),
     getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
-      'Confluence versions',
+      "Confluence versions",
       client.requestConfluence(
         route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
       ),
@@ -160,16 +162,20 @@ async function hydrateSinglePolicy(
   };
 }
 
-async function fetchAll(issueKey: string, client: Requester, seen: { labels?: string[] }): Promise<Hydrated> {
+async function fetchAll(
+  issueKey: string,
+  client: Requester,
+  seen: { labels?: string[] },
+): Promise<Hydrated> {
   const [issue, remotelinks] = await Promise.all([
     getJson<JiraIssue>(
-      'Jira issue',
+      "Jira issue",
       client.requestJira(
         route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable&expand=names,changelog`,
       ),
     ),
     getJson<unknown>(
-      'Jira remote links',
+      "Jira remote links",
       client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`),
     ).catch((e) => {
       if (e instanceof NeedsAuthenticationError) throw e;
@@ -179,7 +185,10 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
   const labels = issue.fields.labels ?? [];
   seen.labels = labels; // later failures still pick the seed by `seed:<ID>` label (SPEC §3)
 
-  const pageIds = findPageIds(remotelinks, issue.fields.description ?? {}).slice(0, MAX_CANDIDATE_LINKS);
+  const pageIds = findPageIds(remotelinks, issue.fields.description ?? {}).slice(
+    0,
+    MAX_CANDIDATE_LINKS,
+  );
   if (pageIds.length === 0) {
     return { fallbackReason: `no Confluence policy page linked from ${issueKey}`, labels };
   }
@@ -193,21 +202,28 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
   if (needsAllComments) {
     // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
     const page1 = await getJson<{ comments?: JiraComment[] }>(
-      'Jira comments',
-      client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`),
+      "Jira comments",
+      client.requestJira(
+        route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
+      ),
     );
     const page2 =
       totalComments > 100
         ? await getJson<{ comments?: JiraComment[] }>(
-            'Jira comments page 2',
-            client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`),
+            "Jira comments page 2",
+            client.requestJira(
+              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+            ),
           )
         : { comments: [] };
     hydratedIssue = {
       ...issue,
       fields: {
         ...issue.fields,
-        comment: { ...issue.fields.comment, comments: [...(page1.comments ?? []), ...(page2.comments ?? [])] },
+        comment: {
+          ...issue.fields.comment,
+          comments: [...(page1.comments ?? []), ...(page2.comments ?? [])],
+        },
       },
     };
   }
@@ -219,10 +235,17 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
 
   // Fail closed: evaluate all candidate links (skipping only pages without a Clause table).
   // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
-  const validPolicies: { assembled: Extract<Assembled, { request: unknown }>; versionsTruncated: boolean }[] = [];
+  const validPolicies: {
+    assembled: Extract<Assembled, { request: unknown }>;
+    versionsTruncated: boolean;
+  }[] = [];
   for (const pageId of pageIds) {
-    const { assembled, versionsTruncated } = await hydrateSinglePolicy(pageId, hydratedIssue, client);
-    if ('request' in assembled) {
+    const { assembled, versionsTruncated } = await hydrateSinglePolicy(
+      pageId,
+      hydratedIssue,
+      client,
+    );
+    if ("request" in assembled) {
       validPolicies.push({ assembled, versionsTruncated });
       continue;
     }
@@ -231,7 +254,7 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
     }
   }
   if (validPolicies.length > 1) {
-    const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(', ');
+    const ids = validPolicies.map((p) => p.assembled.policy.pageId).join(", ");
     return {
       fallbackReason: `multiple Confluence policy pages with Clause tables are linked (${ids}); keep only one governing policy link`,
       labels,
@@ -256,7 +279,10 @@ async function fetchAll(issueKey: string, client: Requester, seen: { labels?: st
  * Live hydrate under one 10s deadline. Any failure becomes `{ fallbackReason }`, except
  * NeedsAuthenticationError, which is rethrown so Forge can show the user-consent prompt.
  */
-export async function hydrate(issueKey: string, client: Requester = api.asUser()): Promise<Hydrated> {
+export async function hydrate(
+  issueKey: string,
+  client: Requester = api.asUser(),
+): Promise<Hydrated> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const seen: { labels?: string[] } = {};
   try {
@@ -282,12 +308,14 @@ export async function hydratePolicyPage(
 ): Promise<PolicyInspection> {
   const [current, versionList] = await Promise.all([
     getJson<ConfluencePage>(
-      'Confluence page',
+      "Confluence page",
       client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
     ),
     getJson<{ results: { number: number }[] }>(
-      'Confluence versions',
-      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`),
+      "Confluence versions",
+      client.requestConfluence(
+        route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
+      ),
     ).catch((e) => {
       if (e instanceof NeedsAuthenticationError) throw e;
       return { results: [] };
@@ -295,18 +323,18 @@ export async function hydratePolicyPage(
   ]);
 
   const adf = pageAdf(current);
-  const webui = current._links?.webui ?? '';
-  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
+  const webui = current._links?.webui ?? "";
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
   const pageUrl = current._links?.base && webui ? `${current._links.base}${webui}` : undefined;
 
-  if (spaceKey.startsWith('~')) {
+  if (spaceKey.startsWith("~")) {
     return {
       pageId: current.id,
       title: current.title,
       spaceKey,
       pageUrl,
       version: current.version.number,
-      currentDigest: '',
+      currentDigest: "",
       earlyCutoff: false,
       semanticChanged: false,
       clauses: [],
@@ -315,7 +343,8 @@ export async function hydratePolicyPage(
       retiredClauseIds: [],
       capabilityGrants: {},
       hasPolicyTable: false,
-      error: 'Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.',
+      error:
+        "Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.",
     };
   }
 
@@ -334,7 +363,7 @@ export async function hydratePolicyPage(
       spaceKey,
       pageUrl,
       version: current.version.number,
-      currentDigest: '',
+      currentDigest: "",
       earlyCutoff: false,
       semanticChanged: false,
       clauses: [],
