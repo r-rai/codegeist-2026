@@ -1,14 +1,18 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
 import api, { NeedsAuthenticationError, route } from '@forge/api';
-import { computePolicyDigest, findShadowedClauseIds } from '../engine/index';
+import { computePolicyDigest, evaluateClause, findShadowedClauseIds } from '../engine/index';
 import type { PolicyClause, PolicyVersion } from '../engine/contracts';
 import {
   assemble,
+  buildIssuePayload,
   NO_CLAUSE_TABLE,
   findPageIds,
+  latestPayloadEditMs,
   nodeText,
   pageAdf,
+  parseApprovals,
   parseCapabilities,
+  parseCites,
   parseClauses,
   parseDestination,
   parseGovernance,
@@ -166,9 +170,8 @@ async function fetchPolicyHistory(pageId: string, client: Requester): Promise<Ca
 function getPolicyHistory(
   pageId: string,
   client: Requester,
-  policyCache?: PolicyCache,
+  policyCache: PolicyCache,
 ): Promise<CachedPolicyHistory> {
-  if (!policyCache) return fetchPolicyHistory(pageId, client);
   const existing = policyCache.get(pageId);
   if (existing) return existing;
   const pending = fetchPolicyHistory(pageId, client);
@@ -185,13 +188,155 @@ async function hydrateSinglePolicy(
   client: Requester,
   policyCache?: PolicyCache,
 ): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
-  const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
-  const current = pages[pages.length - 1];
-  const userNames = current ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue) : {};
+  // Batch audit mode: reuse the request-scoped PolicyCache so N linked issues share one history fetch.
+  if (policyCache) {
+    const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
+    const current = pages[pages.length - 1];
+    const userNames = current ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue) : {};
+    return {
+      assembled: assemble(hydratedIssue, pages, userNames),
+      versionsTruncated,
+    };
+  }
+
+  // Single-issue mode — Phase 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
+  const current = await getJson<ConfluencePage>(
+    'Confluence page',
+    client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
+  );
+
+  const webui = current._links?.webui ?? '';
+  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? '';
+  if (spaceKey.startsWith('~')) {
+    return {
+      assembled: {
+        fallbackReason:
+          'personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space',
+      },
+      versionsTruncated: false,
+    };
+  }
+
+  let currentAdf: AdfNode;
+  let currentClauses: PolicyClause[] | null;
+  try {
+    currentAdf = pageAdf(current);
+    currentClauses = parseClauses(currentAdf);
+  } catch (e) {
+    return {
+      assembled: { fallbackReason: e instanceof Error ? e.message : String(e) },
+      versionsTruncated: false,
+    };
+  }
+  if (currentClauses === null) {
+    return { assembled: { fallbackReason: NO_CLAUSE_TABLE }, versionsTruncated: false };
+  }
+
+  // Phase 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
+  const versionList = await getJson<{
+    results: { number: number; createdAt?: string }[];
+    _links?: { next?: string };
+  }>(
+    'Confluence versions',
+    client.requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
+    ),
+  );
+
+  const seenOlder = new Set<number>();
+  const olderMeta: { number: number; createdAt: string }[] = [];
+  for (const v of versionList.results) {
+    if (v.number < current.version.number && !seenOlder.has(v.number)) {
+      seenOlder.add(v.number);
+      olderMeta.push({ number: v.number, createdAt: v.createdAt ?? '' });
+    }
+  }
+  olderMeta.sort((a, b) => b.number - a.number);
+  const windowOlder = olderMeta.slice(0, MAX_VERSIONS - 1);
+
+  const userNames = await resolveMentionNames(pageId, currentAdf, client, hydratedIssue);
+
+  let versionsToFetch: number[] = [];
+  if (windowOlder.length > 0) {
+    const caps = parseCapabilities(currentAdf, userNames);
+    const clauseFields = new Set(currentClauses.map((c) => c.field));
+    const latestEditMs = latestPayloadEditMs(hydratedIssue, clauseFields);
+    const metaVersions: PolicyVersion[] = [
+      ...windowOlder.map((v) => ({ version: v.number, publishedAt: v.createdAt, clauses: [] as PolicyClause[] })),
+      { version: current.version.number, publishedAt: current.version.createdAt, clauses: currentClauses },
+    ].sort((a, b) => a.version - b.version);
+
+    const approvals = parseApprovals(hydratedIssue, metaVersions, caps, latestEditMs);
+    const payload = buildIssuePayload(hydratedIssue, clauseFields);
+    const citedClauseIds = parseCites(hydratedIssue.fields.description ?? {});
+
+    // Escalations signed on the current policy version are guaranteed to match currentDigest without fetching history.
+    const currentVersionOverridePlus = new Set(
+      approvals
+        .filter((a) => a.policyVersion === current.version.number)
+        .flatMap((a) => a.capabilities)
+        .filter((cap) => cap.startsWith('D+:'))
+        .map((cap) => cap.slice(3)),
+    );
+    const hasUnendorsedViolation = currentClauses.some((clause) => {
+      if (evaluateClause(clause, payload).ok) return false;
+      return !(clause.escalation && currentVersionOverridePlus.has(clause.escalation));
+    });
+
+    if (citedClauseIds.length > 0 || hasUnendorsedViolation) {
+      // Honeywords retired-clause detection (or older-version escalation digest check) needs full history in window.
+      versionsToFetch = windowOlder.map((v) => v.number);
+    } else if (approvals.length > 0) {
+      const oldestApprovedVersion = Math.min(...approvals.map((a) => a.policyVersion));
+      if (
+        oldestApprovedVersion > 0 &&
+        oldestApprovedVersion < current.version.number &&
+        windowOlder.some((v) => v.number === oldestApprovedVersion)
+      ) {
+        // Adapton early-cutoff staleness check needs only the oldest approved version's digest.
+        versionsToFetch = [oldestApprovedVersion];
+      }
+    }
+  }
+
+  const fetchedHistory: ConfluencePage[] = [];
+  const purgedVersions = new Set<number>();
+  if (versionsToFetch.length > 0) {
+    const historyResults = await mapWithConcurrency(versionsToFetch, POLICY_VERSION_CONCURRENCY, (n) =>
+      getJson<ConfluencePage>(
+        `Confluence page v${n}`,
+        client.requestConfluence(
+          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+        ),
+      ).catch((e) => {
+        // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
+        if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
+          purgedVersions.add(n);
+          return null;
+        }
+        throw e;
+      }),
+    );
+    for (const p of historyResults) {
+      if (p !== null) fetchedHistory.push(p);
+    }
+  }
+
+  const fetchedOrPurged = new Set<number>([
+    ...fetchedHistory.map((p) => p.version.number),
+    ...purgedVersions,
+  ]);
+  const versionStubs = windowOlder
+    .filter((v) => !fetchedOrPurged.has(v.number))
+    .map((v) => ({ version: v.number, publishedAt: v.createdAt }));
 
   return {
-    assembled: assemble(hydratedIssue, pages, userNames),
-    versionsTruncated,
+    assembled: assemble(hydratedIssue, [...fetchedHistory, current], userNames, {
+      currentAdf,
+      currentClauses,
+      versionStubs,
+    }),
+    versionsTruncated: Boolean(versionList._links?.next),
   };
 }
 
@@ -205,7 +350,7 @@ async function fetchAll(
     getJson<JiraIssue>(
       'Jira issue',
       client.requestJira(
-        route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable&expand=names,changelog`,
+        route`/rest/api/3/issue/${issueKey}?fields=summary,description,comment,labels,reporter,project,priority,issuetype,status,components,duedate,*navigable,-attachment,-issuelinks,-subtasks,-worklog,-watches,-votes,-timetracking,-aggregateprogress,-progress,-environment&expand=names,changelog`,
       ),
     ),
     getJson<unknown>(

@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NeedsAuthenticationError } from '@forge/api';
 import { hydrate, hydratePolicyPage, HYDRATE_DEADLINE_MS, type PolicyCache } from '../../src/adapter/hydrate';
-import { findTable, parseCites } from '../../src/adapter/parse';
+import {
+  assemble,
+  findTable,
+  NO_CLAUSE_TABLE,
+  parseCites,
+  parseNativeFields,
+  type ConfluencePage,
+  type JiraIssue,
+} from '../../src/adapter/parse';
+import { verify } from '../../src/engine/index';
 import { mapWithConcurrency } from '../../src/service';
 
 type Res = { ok: boolean; status: number; json: () => Promise<unknown> };
@@ -724,6 +733,405 @@ describe('request-scoped policy hydration cache (batch audits)', () => {
       if ('request' in h) {
         expect(h.policy.pageId).toBe(i < 4 ? '77' : '88');
       }
+    });
+  });
+});
+
+describe('lazy history fetch and single-pass ADF parsing (V = 20 versions)', () => {
+  const V = 20;
+  const cellsRow = (cells: string[]) => ({
+    type: 'tableRow',
+    content: cells.map((t) => ({
+      type: 'tableCell',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }],
+    })),
+  });
+  const versionCreatedAt = (v: number) =>
+    `2026-12-${String(v).padStart(2, '0')}T00:00:00.000Z`;
+  const versionsPayload = () => ({
+    results: Array.from({ length: V }, (_, idx) => {
+      const n = V - idx;
+      return { number: n, createdAt: versionCreatedAt(n) };
+    }),
+  });
+  const nonPolicyPage = (id: string, version: number): ConfluencePage => ({
+    id,
+    title: `Runbook ${id}`,
+    version: { number: version, createdAt: versionCreatedAt(version) },
+    body: {
+      atlas_doc_format: {
+        value: JSON.stringify({
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Notes without a Clause table.' }] }],
+        }),
+      },
+    },
+    _links: { webui: `/spaces/SGP/pages/${id}/Runbook`, base: 'https://site.test/wiki' },
+  });
+  const policyPage = (
+    id: string,
+    version: number,
+    rows: string[][],
+    extraNote?: string,
+  ): ConfluencePage => ({
+    id,
+    title: `Policy ${id}`,
+    version: { number: version, createdAt: versionCreatedAt(version) },
+    body: {
+      atlas_doc_format: {
+        value: JSON.stringify({
+          type: 'doc',
+          content: [
+            ...(extraNote
+              ? [{ type: 'paragraph', content: [{ type: 'text', text: extraNote }] }]
+              : []),
+            {
+              type: 'table',
+              content: [
+                cellsRow(['Clause', 'Field', 'Operator', 'Value', 'Escalation', 'Section']),
+                ...rows.map(cellsRow),
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    _links: { webui: `/spaces/SGP/pages/${id}/Policy`, base: 'https://site.test/wiki' },
+  });
+
+  const makeIssue = (opts: {
+    descriptionText: string;
+    approvedAt?: string;
+    extraFields?: Record<string, unknown>;
+    names?: Record<string, string>;
+  }): JiraIssue => ({
+    key: 'FIN-408',
+    names: opts.names,
+    fields: {
+      summary: 'Wire release',
+      labels: [],
+      reporter: { accountId: 'acc-requester', displayName: 'Dana Whitfield' },
+      description: {
+        type: 'doc',
+        content: opts.descriptionText.split('\n').map((line) => ({
+          type: 'paragraph',
+          content: [{ type: 'text', text: line }],
+        })),
+      },
+      comment: {
+        total: opts.approvedAt ? 1 : 0,
+        comments: opts.approvedAt
+          ? [
+              {
+                id: 'c-1',
+                author: { accountId: 'acc-approver', displayName: 'Kofi Mensah' },
+                created: opts.approvedAt,
+                body: {
+                  type: 'doc',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Approved' }] }],
+                },
+              },
+            ]
+          : [],
+      },
+      ...opts.extraFields,
+    },
+  });
+
+  const linkFor = (id: string) => ({
+    application: { type: 'com.atlassian.confluence' },
+    object: { url: `https://site.test/wiki/spaces/SGP/pages/${id}/Page-${id}` },
+  });
+
+  const makeCountingClient = (opts: {
+    jiraIssue: JiraIssue;
+    links: unknown[];
+    pagesById: Record<string, (version: number | null) => ConfluencePage>;
+  }) => {
+    const jiraUrls: string[] = [];
+    const confluenceUrls: string[] = [];
+    const mockClient = {
+      requestJira: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        jiraUrls.push(u);
+        if (u.includes('remotelink')) return ok(opts.links);
+        return ok(opts.jiraIssue);
+      },
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        confluenceUrls.push(u);
+        const pageMatch = u.match(/\/pages\/(\d+)/);
+        const pageId = pageMatch?.[1] ?? '';
+        if (u.includes('/versions')) return ok(versionsPayload());
+        const verMatch = u.match(/[?&]version=(\d+)/);
+        const ver = verMatch ? Number(verMatch[1]) : null;
+        return ok(opts.pagesById[pageId](ver));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+    return { mockClient, jiraUrls, confluenceUrls };
+  };
+
+  const baseClauses = [['C-1', 'amount_usd', '<=', '15000000', '-', 'sec-1']];
+
+  it('2 non-policy links before 1 valid 20-version policy link (clean current approval) issues 4 Confluence calls', async () => {
+    const jiraIssue = makeIssue({
+      descriptionText: 'amount_usd: 12000000',
+      approvedAt: '2026-12-20T12:00:00Z',
+    });
+    const { mockClient, confluenceUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('101'), linkFor('102'), linkFor('200')],
+      pagesById: {
+        '101': (v) => nonPolicyPage('101', v ?? V),
+        '102': (v) => nonPolicyPage('102', v ?? V),
+        '200': (v) => policyPage('200', v ?? V, baseClauses),
+      },
+    });
+
+    const h = await hydrate('FIN-408', mockClient);
+    expect(confluenceUrls).toHaveLength(4);
+    expect('request' in h).toBe(true);
+    if (!('request' in h)) return;
+    expect(h.policy.pageId).toBe('200');
+    const report = await verify(h.request, h.policy);
+    expect(report.verdict).toBe('verified');
+  });
+
+  it('3 non-policy links issues 3 Confluence calls and returns NO_CLAUSE_TABLE', async () => {
+    const jiraIssue = makeIssue({
+      descriptionText: 'amount_usd: 12000000',
+      approvedAt: '2026-12-20T12:00:00Z',
+    });
+    const { mockClient, confluenceUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('101'), linkFor('102'), linkFor('103')],
+      pagesById: {
+        '101': (v) => nonPolicyPage('101', v ?? V),
+        '102': (v) => nonPolicyPage('102', v ?? V),
+        '103': (v) => nonPolicyPage('103', v ?? V),
+      },
+    });
+
+    const h = await hydrate('FIN-408', mockClient);
+    expect(confluenceUrls).toHaveLength(3);
+    expect('fallbackReason' in h && h.fallbackReason).toBe(NO_CLAUSE_TABLE);
+  });
+
+  it('clean current-version verified issue on a 20-version policy issues 2 Confluence calls and parses current ADF once', async () => {
+    const jiraIssue = makeIssue({
+      descriptionText: 'amount_usd: 12000000',
+      approvedAt: '2026-12-20T12:00:00Z',
+    });
+    const currentPage = policyPage('200', V, baseClauses);
+    const currentBodyStr = currentPage.body?.atlas_doc_format?.value as string;
+    const { mockClient, confluenceUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('200')],
+      pagesById: {
+        '200': (v) => (v === null ? currentPage : policyPage('200', v, baseClauses)),
+      },
+    });
+
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    try {
+      const h = await hydrate('FIN-408', mockClient);
+      const currentBodyParses = parseSpy.mock.calls.filter(([arg]) => arg === currentBodyStr);
+      expect(confluenceUrls).toHaveLength(2);
+      expect(currentBodyParses).toHaveLength(1);
+      expect('request' in h).toBe(true);
+      if (!('request' in h)) return;
+      expect(h.policy.versions).toHaveLength(V);
+      const report = await verify(h.request, h.policy);
+      expect(report.verdict).toBe('verified');
+      expect(report.stalenessProof.approvedVersion).toBe(V);
+      expect(report.stalenessProof.currentVersion).toBe(V);
+      expect(report.stalenessProof.stale).toBe(false);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('stale approval on v12 with clean payload and no citations issues 3 Confluence calls (current, /versions, v12) and matches full-history Adapton early-cutoff', async () => {
+    const jiraIssue = makeIssue({
+      descriptionText: 'amount_usd: 12000000',
+      approvedAt: '2026-12-12T12:00:00Z', // maps to v12
+    });
+    // Case A: cosmetic edit only between v12 and v20 -> Adapton early-cutoff -> verified
+    const allPagesCosmetic = Array.from({ length: V }, (_, idx) =>
+      policyPage('200', idx + 1, baseClauses, `Revision prose ${idx + 1}`),
+    );
+    const { mockClient: cosmeticClient, confluenceUrls: cosmeticUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('200')],
+      pagesById: {
+        '200': (v) => allPagesCosmetic[(v ?? V) - 1],
+      },
+    });
+
+    const lazyCosmetic = await hydrate('FIN-408', cosmeticClient);
+    expect(cosmeticUrls).toHaveLength(3);
+    expect(cosmeticUrls.some((u) => u.includes('version=12'))).toBe(true);
+    expect('request' in lazyCosmetic).toBe(true);
+    if (!('request' in lazyCosmetic)) return;
+
+    const eagerCosmetic = assemble(jiraIssue, allPagesCosmetic);
+    expect('request' in eagerCosmetic).toBe(true);
+    if (!('request' in eagerCosmetic)) return;
+
+    const lazyCosmeticReport = await verify(lazyCosmetic.request, lazyCosmetic.policy);
+    const eagerCosmeticReport = await verify(eagerCosmetic.request, eagerCosmetic.policy);
+    expect({ ...lazyCosmeticReport, latencyMs: 0 }).toEqual({ ...eagerCosmeticReport, latencyMs: 0 });
+    expect(lazyCosmeticReport.verdict).toBe('verified');
+    expect(lazyCosmeticReport.stalenessProof.approvedVersion).toBe(12);
+    expect(lazyCosmeticReport.stalenessProof.earlyCutoff).toBe(true);
+    expect(lazyCosmeticReport.stalenessProof.stale).toBe(false);
+
+    // Case B: semantic clause change after v12 -> stale
+    const allPagesSemantic = Array.from({ length: V }, (_, idx) => {
+      const ver = idx + 1;
+      const rows = ver <= 12 ? [['C-1', 'amount_usd', '<=', '20000000', '-', 'sec-1']] : baseClauses;
+      return policyPage('200', ver, rows);
+    });
+    const { mockClient: semanticClient, confluenceUrls: semanticUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('200')],
+      pagesById: {
+        '200': (v) => allPagesSemantic[(v ?? V) - 1],
+      },
+    });
+
+    const lazySemantic = await hydrate('FIN-408', semanticClient);
+    expect(semanticUrls).toHaveLength(3);
+    expect('request' in lazySemantic).toBe(true);
+    if (!('request' in lazySemantic)) return;
+
+    const eagerSemantic = assemble(jiraIssue, allPagesSemantic);
+    expect('request' in eagerSemantic).toBe(true);
+    if (!('request' in eagerSemantic)) return;
+
+    const lazySemanticReport = await verify(lazySemantic.request, lazySemantic.policy);
+    const eagerSemanticReport = await verify(eagerSemantic.request, eagerSemantic.policy);
+    expect({ ...lazySemanticReport, latencyMs: 0 }).toEqual({ ...eagerSemanticReport, latencyMs: 0 });
+    expect(lazySemanticReport.verdict).toBe('stale');
+    expect(lazySemanticReport.stalenessProof.stale).toBe(true);
+    expect(lazySemanticReport.stalenessProof.earlyCutoff).toBe(false);
+  });
+
+  it('Honeywords regression: citing a retired clause or failing an unendorsed clause fetches older versions and trips honeyReport.tripped', async () => {
+    const allPages = Array.from({ length: V }, (_, idx) => {
+      const ver = idx + 1;
+      // v1..v10 had retired clause C-LEGACY allowing up to 25M; v11..v20 replaced it with C-1 <= 15M.
+      const rows =
+        ver <= 10
+          ? [['C-LEGACY', 'amount_usd', '<=', '25000000', '-', 'sec-legacy']]
+          : baseClauses;
+      return policyPage('200', ver, rows);
+    });
+
+    // Subcase 1: issue cites retired clause C-LEGACY
+    const citedIssue = makeIssue({
+      descriptionText: 'amount_usd: 12000000\nCites: C-LEGACY',
+      approvedAt: '2026-12-20T12:00:00Z',
+    });
+    const { mockClient: citedClient, confluenceUrls: citedUrls } = makeCountingClient({
+      jiraIssue: citedIssue,
+      links: [linkFor('200')],
+      pagesById: { '200': (v) => allPages[(v ?? V) - 1] },
+    });
+    const hCited = await hydrate('FIN-408', citedClient);
+    expect(citedUrls).toHaveLength(V + 1); // current + /versions + 19 older versions
+    expect('request' in hCited).toBe(true);
+    if (!('request' in hCited)) return;
+    const eagerCited = assemble(citedIssue, allPages);
+    expect('request' in eagerCited).toBe(true);
+    if (!('request' in eagerCited)) return;
+    const citedReport = await verify(hCited.request, hCited.policy);
+    const eagerCitedReport = await verify(eagerCited.request, eagerCited.policy);
+    expect({ ...citedReport, latencyMs: 0 }).toEqual({ ...eagerCitedReport, latencyMs: 0 });
+    expect(citedReport.verdict).toBe('blocked');
+    expect(citedReport.honeyReport.tripped).toBe(true);
+    expect(citedReport.honeyReport.retiredClauseIds).toContain('C-LEGACY');
+
+    // Subcase 2: issue violates current C-1 (amount_usd: 20M > 15M) without citation, matching retired C-LEGACY (<= 25M)
+    const violatedIssue = makeIssue({
+      descriptionText: 'amount_usd: 20000000',
+      approvedAt: '2026-12-20T12:00:00Z',
+    });
+    const { mockClient: violatedClient, confluenceUrls: violatedUrls } = makeCountingClient({
+      jiraIssue: violatedIssue,
+      links: [linkFor('200')],
+      pagesById: { '200': (v) => allPages[(v ?? V) - 1] },
+    });
+    const hViolated = await hydrate('FIN-408', violatedClient);
+    expect(violatedUrls).toHaveLength(V + 1);
+    expect('request' in hViolated).toBe(true);
+    if (!('request' in hViolated)) return;
+    const eagerViolated = assemble(violatedIssue, allPages);
+    expect('request' in eagerViolated).toBe(true);
+    if (!('request' in eagerViolated)) return;
+    const violatedReport = await verify(hViolated.request, hViolated.policy);
+    const eagerViolatedReport = await verify(eagerViolated.request, eagerViolated.policy);
+    expect({ ...violatedReport, latencyMs: 0 }).toEqual({ ...eagerViolatedReport, latencyMs: 0 });
+    expect(violatedReport.verdict).toBe('blocked');
+    expect(violatedReport.honeyReport.tripped).toBe(true);
+    expect(violatedReport.honeyReport.retiredClauseIds).toContain('C-LEGACY');
+  });
+
+  it('excludes heavy unused Jira navigable fields while parseNativeFields still extracts customfield_* and the 5 standard fields', async () => {
+    const jiraIssue = makeIssue({
+      descriptionText: 'note: native fields test',
+      approvedAt: '2026-12-20T12:00:00Z',
+      names: { customfield_10050: 'Amount USD' },
+      extraFields: {
+        customfield_10050: 12_000_000,
+        priority: { name: 'High' },
+        issuetype: { name: 'Task' },
+        status: { name: 'In Review' },
+        duedate: '2026-12-31',
+        components: [{ name: 'Treasury' }],
+      },
+    });
+    const { mockClient, jiraUrls } = makeCountingClient({
+      jiraIssue,
+      links: [linkFor('200')],
+      pagesById: {
+        '200': (v) => policyPage('200', v ?? V, baseClauses),
+      },
+    });
+
+    const h = await hydrate('FIN-408', mockClient);
+    expect('request' in h).toBe(true);
+
+    const issueUrl = jiraUrls.find((u) => u.includes('/rest/api/3/issue/FIN-408?'));
+    expect(issueUrl).toBeDefined();
+    expect(issueUrl).toContain('*navigable');
+    expect(issueUrl).toContain('expand=names,changelog');
+    for (const excluded of [
+      '-attachment',
+      '-issuelinks',
+      '-subtasks',
+      '-worklog',
+      '-watches',
+      '-votes',
+      '-timetracking',
+      '-aggregateprogress',
+      '-progress',
+      '-environment',
+    ]) {
+      expect(issueUrl).toContain(excluded);
+    }
+
+    const native = parseNativeFields(
+      jiraIssue,
+      new Set(['priority', 'issue_type', 'status', 'due_date', 'components']),
+    );
+    expect(native).toEqual({
+      amount_usd: 12_000_000,
+      priority: 'High',
+      issue_type: 'Task',
+      status: 'In Review',
+      due_date: '2026-12-31',
+      components: 'Treasury',
     });
   });
 });
