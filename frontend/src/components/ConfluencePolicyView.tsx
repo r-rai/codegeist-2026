@@ -16,6 +16,7 @@ interface AffectedIssue {
 interface InspectResponse {
   inspection: PolicyInspection;
   affectedIssues: AffectedIssue[];
+  totalLinkedCount?: number;
 }
 
 interface Props {
@@ -146,7 +147,9 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                 <p className="sg-melange-caption">Live check of Jira issues governed by this policy</p>
               </div>
               <span className="sg-readonly-note">
-                {data?.affectedIssues.length ?? 0} linked
+                {data?.totalLinkedCount && data.totalLinkedCount > data.affectedIssues.length
+                  ? `Showing ${data.affectedIssues.length} of ${data.totalLinkedCount} linked`
+                  : `${data?.affectedIssues.length ?? 0} linked`}
               </span>
             </div>
 

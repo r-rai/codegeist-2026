@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  computePayloadDigest,
   verify,
   type Approval,
   type ApprovalRequest,
@@ -17,6 +18,7 @@ import { SketchyFrame } from './components/SketchyFrame';
 import { ScentedCounterfactual } from './components/ScentedCounterfactual';
 import { QuickSetupCard, type PolicySearchHit, type SamplePreset } from './components/QuickSetupCard';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
+import { GuidedTour, TOUR_STEPS, hasCompletedTour, markTourCompleted } from './components/GuidedTour';
 import { copyTextSafely } from './lib/clipboard';
 import { formatEscalationBrief, formatGroupDisplay } from '../../src/summary';
 
@@ -39,6 +41,11 @@ export interface PanelPayload {
   createdSpaceKey?: string;
   createdPreset?: SamplePreset;
   selfOverrideSuppressed?: boolean;
+  selfApprovalBlocked?: boolean;
+  tamperedApprovers?: string[];
+  payloadDigest?: string;
+  receiptTampered?: boolean;
+  tamperedReceiptDetail?: string;
   orphanedEscalations?: string[];
   policyPageUrl?: string;
   input?: { request: ApprovalRequest; policy: PolicyDoc };
@@ -137,9 +144,13 @@ async function buildSeedPayload(
   scenario: Scenario,
   opts?: { requestedKey?: string; fallbackReason?: string },
 ): Promise<PanelPayload> {
-  const report = await verify(scenario.request, scenario.policy, { fallbackUsed: true });
+  const [report, payloadDigest] = await Promise.all([
+    verify(scenario.request, scenario.policy, { fallbackUsed: true }),
+    computePayloadDigest(scenario.request.payload, scenario.request.citedClauseIds, scenario.request.labels),
+  ]);
   return {
     report,
+    payloadDigest,
     requestedKey: opts?.requestedKey,
     fallbackReason: opts?.fallbackReason,
     input: { request: scenario.request, policy: scenario.policy },
@@ -166,6 +177,10 @@ export default function App() {
   const [postingReceipt, setPostingReceipt] = useState(false);
   const [receiptPosted, setReceiptPosted] = useState(false);
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [proofOpen, setProofOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const tourAutoStartedRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const bridgeRef = useRef<ForgeBridge | null>(null);
@@ -184,6 +199,33 @@ export default function App() {
     () => seed.scenarios.find((s) => s.id === selectedId) ?? seed.scenarios[0],
     [selectedId],
   );
+
+  useEffect(() => {
+    if (tourAutoStartedRef.current) return;
+    if (mode !== 'confluence' && !loadingLive && panelData?.report && panelData?.scenario) {
+      tourAutoStartedRef.current = true;
+      if (!hasCompletedTour()) {
+        setTourStep(0);
+        setTourOpen(true);
+      }
+    }
+  }, [mode, loadingLive, panelData]);
+
+  useEffect(() => {
+    if (tourOpen && TOUR_STEPS[tourStep]?.id === 'proof') {
+      setProofOpen(true);
+    }
+  }, [tourOpen, tourStep]);
+
+  function closeTour() {
+    markTourCompleted();
+    setTourOpen(false);
+  }
+
+  function startTour() {
+    setTourStep(0);
+    setTourOpen(true);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -420,10 +462,15 @@ export default function App() {
   );
   const currentDigest = report?.stalenessProof.currentDigest ?? '';
   const approvedDigest = report?.stalenessProof.approvedDigest ?? '';
+  const activeTourTarget = tourOpen ? TOUR_STEPS[tourStep]?.id : null;
 
   const mainContent = report && scenario && (
     <main className="sg-main">
-      <section aria-label="Verification verdict">
+      <section
+        aria-label="Verification verdict"
+        data-tour="verdict"
+        className={activeTourTarget === 'verdict' ? 'is-tour-target' : undefined}
+      >
         <SketchyFrame
           enabled={isSketchyVerdict}
           seedKey={report.key}
@@ -476,6 +523,32 @@ export default function App() {
                 {report.difcProof.eligibleGroups.map(formatGroupDisplay).join(', ')}
               </div>
             )}
+
+          {panelData?.receiptTampered && (
+            <div className="sg-action-callout is-blocked">
+              <strong>Audit stamp tamper detected:</strong>{' '}
+              {panelData.tamperedReceiptDetail || 'The Jira Audit Stamp comment no longer matches the app-stored receipt.'}
+            </div>
+          )}
+
+          {panelData?.tamperedApprovers && panelData.tamperedApprovers.length > 0 && (
+            <div className="sg-action-callout is-blocked">
+              <strong>Post-approval ticket edit detected:</strong> sign-off by{' '}
+              {panelData.tamperedApprovers.join(', ')} predates a Jira payload or field edit; re-approval is required.
+            </div>
+          )}
+
+          {panelData?.selfApprovalBlocked && (
+            <div className="sg-action-callout is-stale">
+              <strong>Maker-Checker separation of duties:</strong> the ticket reporter cannot approve their own request — another authorized approver must sign.
+            </div>
+          )}
+
+          {report.quorumProof && !report.quorumProof.ok && (
+            <div className="sg-action-callout is-blocked">
+              <strong>Dual-control quorum unmet:</strong> {report.quorumProof.satisfied} of {report.quorumProof.required} independent approvers have signed.
+            </div>
+          )}
 
           {panelData?.selfOverrideSuppressed && (
             <div className="sg-action-callout is-stale">
@@ -607,26 +680,41 @@ export default function App() {
       </section>
 
       <div className="sg-workspace-grid">
-        <MelangeFold
-          witnesses={report.policyDiffProof.witnesses}
-          clauses={scenario.clauses}
-          shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
-          policyTitle={scenario.policyTitle}
-          payload={scenario.payload}
-          policyPageUrl={panelData?.policyPageUrl}
-          onOpenAnchor={openPolicy}
-        />
+        <div
+          data-tour="melange"
+          className={activeTourTarget === 'melange' ? 'is-tour-target' : undefined}
+        >
+          <MelangeFold
+            witnesses={report.policyDiffProof.witnesses}
+            clauses={scenario.clauses}
+            shadowedClauseIds={report.policyDiffProof.shadowedClauseIds}
+            policyTitle={scenario.policyTitle}
+            payload={scenario.payload}
+            policyPageUrl={panelData?.policyPageUrl}
+            onOpenAnchor={openPolicy}
+          />
+        </div>
 
         {panelData?.input && (
-          <ScentedCounterfactual
-            request={panelData.input.request}
-            policy={panelData.input.policy}
-            report={report}
-          />
+          <div
+            data-tour="simulator"
+            className={activeTourTarget === 'simulator' ? 'is-tour-target' : undefined}
+          >
+            <ScentedCounterfactual
+              request={panelData.input.request}
+              policy={panelData.input.policy}
+              report={report}
+            />
+          </div>
         )}
       </div>
 
-      <details className="sg-proof-drawer">
+      <details
+        className={`sg-proof-drawer ${activeTourTarget === 'proof' ? 'is-tour-target' : ''}`}
+        data-tour="proof"
+        open={proofOpen}
+        onToggle={(e) => setProofOpen(e.currentTarget.open)}
+      >
         <summary className="sg-proof-summary">
           <span>
             Technical proof · Policy v{report.stalenessProof.currentVersion} · SHA-256{' '}
@@ -718,6 +806,10 @@ export default function App() {
               <dd>
                 <code>{currentDigest.slice(0, 16) || 'n/a'}</code>
               </dd>
+              <dt>Payload digest</dt>
+              <dd>
+                <code>{panelData?.payloadDigest?.slice(0, 16) || 'n/a'}</code>
+              </dd>
             </dl>
             {panelData?.versionsTruncated && (
               <p className="sg-subnote">Showing latest 20 policy revisions</p>
@@ -775,6 +867,14 @@ export default function App() {
           </div>
         </div>
         <div className="sg-header-actions">
+          <button
+            type="button"
+            className="sg-btn sg-btn-secondary sg-btn-compact"
+            onClick={startTour}
+            disabled={!panelData}
+          >
+            Tour
+          </button>
           {report && (
             <span
               className={`sg-status-badge ${report.fallbackUsed ? 'is-recorded' : 'is-live'}`}
@@ -866,6 +966,13 @@ export default function App() {
       ) : (
         <div className="sg-loading">Checking Jira issue against linked Confluence policy…</div>
       )}
+
+      <GuidedTour
+        open={tourOpen}
+        stepIndex={tourStep}
+        onStepChange={setTourStep}
+        onClose={closeTour}
+      />
     </div>
   );
 }
