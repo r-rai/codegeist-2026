@@ -11,12 +11,13 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
 
 1. **Allow access once:** open any Jira issue, then **••• / Apps → SignetGate**, and accept **Allow access** if prompted. The issue's Details sidebar shows a **Policy Gate: Setup** lozenge.
 2. **Create a live policy in one click:** on the unlinked issue, choose a Business-Team preset (**Finance: Wire Cap**, **Support: Retired Rule `v1→v2`**, or **HR: Typo-Safe Edit**) and click **Create & link live policy** (or search and link an existing Confluence page). SignetGate creates the Confluence SOP page, links it to the issue, appends sample fields if absent, and runs live verification.
-3. **Watch an approval go stale (two-way Jira ↔ Confluence loop):**
-   - Comment `Approved`, then click **Refresh**. On the Finance preset, the result is **Blocked**: `$12,000,000` against a `$7,800,000` ceiling, with **Treasury Principal Committee** named as the escalation (Support `v1→v2` trips the retired-rule check on `B-2.1-r3`).
-   - Click **Open policy ↗** (or any clause link). In Confluence, **SignetGate Policy** in the page byline lists the Jira issues this page governs with 1-click links back to Jira.
+3. **Watch an approval go stale (two-way Jira ↔ Confluence loop with strict Maker-Checker):**
+   - From a **second Jira account** (not the ticket reporter — strict Maker-Checker rejects self-approvals), comment `Approved`, then click **Refresh**. On the Finance preset, the result is **Blocked**: `$12,000,000` against a `$7,800,000` ceiling, with **Treasury Principal Committee** named as the escalation (Support `v1→v2` trips the retired-rule check on `B-2.1-r3`).
+   - Click **Open policy ↗** (or any clause link). In Confluence, **SignetGate Policy** in the page byline lists the Jira issues this page governs (open-first, with `Showing X of Y linked` counts) and 1-click links back to Jira.
    - Raise `T-4.2` to `$15,000,000` and publish, then refresh Jira. The result is now **Stale**: the numbers pass, but the sign-off predates the rule change.
-   - Comment `Approved` again. The result is **Verified**.
-   - Fix a typo in the page's prose and publish. The result stays **Verified**, because the rules didn't change.
+   - Comment `Approved` again from the independent approver account. The result is **Verified**.
+   - Fix a typo in the page's prose and publish. The result stays **Verified**, because the rules didn't change (editing `Capability | Holders`, `Release target`, or Jira payload fields invalidates the sign-off).
+   - Opening SignetGate for the first time launches an interactive **4-step Guided Tour** (`Tour` button in the header replays anytime).
 4. **Ask Rovo:** open **Ask Rovo → SignetGate Auditor** and try:
    - *"Can this issue be released?"*, run from the issue you just linked
    - *"What is the max safe amount on this issue without an override?"*
@@ -29,7 +30,8 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
 
 **Where it shows up:**
 - **Jira Details lozenge (`jira:issueContext`):** a `Verified` / `Blocked` / `Stale` / `Unverified` badge that is always visible.
-- **Jira issue panel (`jira:issuePanel`):** the policy rule beside the ticket value, a What-if simulator, a copyable escalation brief, and **Post audit receipt**.
+- **Jira workflow validator (`jira:workflowValidator`):** optional transition gate that blocks moving a Jira issue unless SignetGate verifies live Confluence policy compliance, Maker-Checker approval, and unchanged payload integrity.
+- **Jira issue panel (`jira:issuePanel`):** first-time 4-step **Guided Tour**, policy rule beside the ticket value, What-if simulator, copyable escalation brief, tamper-evident **Post audit receipt**, and payload + policy SHA-256 proofs.
 - **Confluence policy byline (`confluence:contentBylineItem`):** the Jira issues this page governs, a shadowed-rule linter, and a rule-change vs. typo diff.
 - **Rovo agent + reusable skill (`SignetGate Auditor` / `signet-policy-audit`):** 4 deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, and `post-audit-stamp` with Rovo Confirm) that any Rovo agent can invoke as tools without hallucinating policy math.
 
@@ -37,9 +39,9 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
 Approvals in Jira are static comments. When Finance tightens a wire cap in Confluence, Support retires a legacy refund rule, or HR fixes a typo in a PTO policy, old Jira `Approved` comments sit untouched. Teams either ship out-of-policy releases or drown in false alarms whenever prose changes.
 
 ## What SignetGate Does
-1. **Hydrates Jira + Confluence live under `api.asUser()`:** Reads native Jira custom fields (`customfield_*`), clause-referenced Jira metadata, `Field | Value` tables or `key: value` lines, `Cites:` tokens, secrecy labels, each person's latest `Approved` / `Revoked` comment (ignoring quoted blockquotes and negated approvals), and the linked Confluence policy's version history within a single `10s` deadline.
-2. **Verifies deterministically with zero LLM guesswork:** Computes semantic SHA-256 policy digests (typo edits stay **Verified** without alert fatigue; rule or override-authority edits flag **Stale**), checks numeric & string rules with concrete deltas, catches retired-clause citations, and enforces separation of duties (a ticket reporter cannot self-endorse an override).
-3. **Closes the governance loop across both products:** Surfaces live **Blocked** / **Verified** badges in Jira Details, shows Jira blast radius directly inside Confluence's page byline, and lets leads copy an executive escalation memo or post a SHA-256 **Audit Stamp** comment via Jira or Rovo.
+1. **Hydrates Jira + Confluence live under `api.asUser()`:** Reads native Jira custom fields (`customfield_*`), changelog edit history (`TOCTOU` tampering detection), clause-referenced metadata, `Field | Value` tables or `key: value` lines, `Cites:` tokens, secrecy labels, each person's latest `Approved` / `Revoked` comment ordered by `max(created, updated)` (ignoring quoted blockquotes and negated approvals), and the linked Confluence policy's version history within a single `10s` deadline. Fails closed on personal Confluence spaces (`~*`), multiple linked policy tables, non-USD `*_usd` currencies, and comma-decimal ambiguities (`7,5`).
+2. **Verifies deterministically with zero LLM guesswork:** Computes semantic SHA-256 digests over active clauses + `Capability | Holders` + `Release target` + governance rules alongside a canonical **Payload SHA-256** digest. Enforces **strict Maker-Checker** (`reporter !== approver`), optional **dual-control quorum** (`Governance | dual-control`), current-digest override binding (stale overrides stay **Blocked**), and retired/unknown `Cites:` traps.
+3. **Closes the governance loop across both products:** Surfaces live **Blocked** / **Verified** badges in Jira Details, blocks transitions via **`jira:workflowValidator`**, shows open-first Jira blast radius directly inside Confluence's page byline, verifies **Audit Stamp** comments against an app-owned `signetgate_receipt` property for tamper detection, and walks new users through a 4-step **Guided Tour**.
 4. **Fails honestly:** If a ticket has no linked policy, lacks permission, or times out after `10s`, SignetGate never fakes a live result—it labels the fallback **Recorded Run** with the exact reason.
 
 ## How It Works
@@ -61,7 +63,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, clipboard, seed) | 76/76 across 6 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, clipboard, seed) | 86/86 across 7 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>

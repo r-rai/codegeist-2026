@@ -24,8 +24,9 @@ And on the Confluence side, **`SignetGate Policy`** sits right in the page bylin
 ## How We Built It
 SignetGate runs a pure, zero-dependency TypeScript verification kernel inside Atlassian Forge (`nodejs22.x`) using `api.asUser()` and Forge KVS (`@forge/kvs`) with **zero external network egress** (`permissions.external.fetch` omitted; `forge eligibility` reports production eligible for **Runs on Atlassian**, see `docs/probes/cp3-runs-on-atlassian.txt`).
 
-- **Native + Forgiving Hydration:** Reads Jira custom fields (`customfield_*` mapped via `names`), clause-referenced Jira fields, `Field | Value` tables or `key: value` lines, `Cites:` tokens, plain secrecy labels, and each author's latest `Approved` / `Revoked` comment (with blockquote and negation spoofing guards) against full Confluence page version history within a shared `10s` deadline.
-- **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `0.125 ms` p50 / `0.215 ms` p95 deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `76/76` smoke and contract checks.
+- **Native + Forgiving Hydration:** Reads Jira custom fields (`customfield_*` mapped via `names`), changelog edit history (`TOCTOU` post-approval payload tampering detection), clause-referenced Jira fields, `Field | Value` tables or `key: value` lines, `Cites:` tokens, plain secrecy labels, and each author's latest `Approved` / `Revoked` comment ordered by `max(created, updated)` (with blockquote and negation spoofing guards) against full Confluence page version history within a shared `10s` deadline. Rejects personal Confluence spaces (`~*`), multiple ambiguous policy links, non-USD `*_usd` amounts, and comma-decimal ambiguities.
+- **Enterprise Corporate Governance & Tamper Evidence:** Enforces **strict Maker-Checker** (`reporter !== approver`), optional **dual-control quorum** (`Governance | dual-control`), current-digest override binding (stale overrides stay **Blocked**), full SHA-256 digests covering clauses + `Capability | Holders` + `Release target` + payload, app-owned `signetgate_receipt` comment tamper detection, and a native **`jira:workflowValidator`** transition gate.
+- **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `<1 ms` deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `86/86` smoke, contract, and governance tests.
 - **Closed-Loop Governance:** Leads can preview safe limits in the **What-if simulator**, copy an executive escalation memo, or post a SHA-256 **Audit Stamp** directly as a Jira comment.
 
 ---
@@ -41,7 +42,7 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 
 ## How It Meets the Technology Requirement
 - **Built on Forge** (`nodejs22.x`), with Custom UI resources and no external backend.
-- **Jira:** `jira:issuePanel`, a `jira:issueContext` status lozenge, and live `asUser()` reads of fields, comments and remote links.
+- **Jira:** `jira:issuePanel` (with a 4-step first-time Guided Tour), a `jira:issueContext` status lozenge, a `jira:workflowValidator` transition gate, and live `asUser()` reads of fields, changelog, comments, and remote links.
 - **Confluence:** a `confluence:contentBylineItem`, page version history, and a create-and-link policy page.
 - **Rovo:** the `SignetGate Auditor` agent, the `signet-policy-audit` skill, and 4 actions backed by the deterministic kernel.
 
@@ -50,9 +51,9 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 ## Judge Setup Instructions (Zero Admin Config)
 1. Install SignetGate into Jira and Confluence using the Forge installation link above, then accept the **Allow access** prompt the first time the panel loads.
 2. Open any Jira issue (**••• / Apps → SignetGate**). On the setup card, pick any of the **3 Business-Team presets**—**Finance: Wire Cap**, **Support: Retired Rule (`v1→v2`)**, or **HR: Typo-Safe Edit**—and click **Create & link live policy** (or search and link an existing Confluence page).
-3. Comment `Approved` and click **Refresh**. On the Finance preset, the result is **Blocked** (`$4.2M` over the ceiling); on Support (`v1→v2`), it immediately flags retired clause `B-2.1-r3`.
+3. From a **second Jira account** (strict Maker-Checker rejects self-approval by the ticket reporter), comment `Approved` and click **Refresh**. On the Finance preset, the result is **Blocked** (`$4.2M` over the ceiling); on Support (`v1→v2`), it immediately flags retired clause `B-2.1-r3`.
 4. Click **Open policy ↗** to jump straight into Confluence. **`SignetGate Policy`** in the Confluence page byline lists affected Jira issues with 1-click links back to Jira. Raise `T-4.2` to `$15,000,000` and publish—Jira now shows **Stale** because the sign-off predates the rule change.
-5. Comment `Approved` again (**Verified**), or fix a prose typo on the HR preset (**Verified**, text edit only). Then ask **Rovo → SignetGate Auditor**: *"What is the max safe amount on this issue without an override?"*
+5. Comment `Approved` again from the independent approver account (**Verified**), or fix a prose typo on the HR preset (**Verified**, text edit only). Then ask **Rovo → SignetGate Auditor**: *"What is the max safe amount on this issue without an override?"*
 
 ---
 
@@ -61,5 +62,5 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 - A judge's site has none of our seeded issues, so the first-run path had to create its own policy page and sample data instead of assuming `FIN-1` exists.
 
 ## What's Next
-- Jira workflow validator mode, so a **Blocked** verdict can stop the transition rather than only flag it.
-- Policy templates for refunds and access exceptions alongside the treasury SOP.
+- Pre-built policy templates for vendor procurement and data-retention exceptions alongside Finance, Support, and HR.
+- Organization-wide audit export dashboard backed by immutable Forge KVS / event logs.
