@@ -1,6 +1,6 @@
 # Work Order: Post-Review Merge, Redeploy and Last P2s
 
-- **Status:** `active`
+- **Status:** `done`
 - **Checkpoint:** CP3 (before `freeze` tag, video and captures 01–04)
 - **Owner:** Antigravity
 - **Plan File:** `docs/plans/cp3-post-review-fixes.md`
@@ -32,10 +32,15 @@ Get the final E2E review fixes (branch `claude/exciting-kepler-c48fd2`, commits 
 - Do not touch `src/engine/contracts.ts` (frozen) or weaken any fail-closed path in `hydrate.ts`.
 
 ## 6. Report-Back Block
-- **Commits made:**
-- **Gate (`bash scripts/verify.sh`) result:**
-- **Deployed versions (dev / prod):**
-- **Live checks (step 2 bullets):**
-- **Items done / deferred:**
-- **Out-of-lock files touched:**
-- **Checkpoint `/usage` snapshot:**
+- **Commits made:** Fast-forward merge `de9c18e` (`claude/exciting-kepler-c48fd2` commits `4790813..de9c18e` preserved untouched), `a5ecd7e` (`HANDOFF` Step 2 update), `63ffbe3` (Step 3B: `src/adapter/{parse,hydrate}.ts` + tests), `8793754` (Step 4: `src/index.ts`, `frontend/src/App.tsx`, `tests/smoke/handlers.test.ts`), plus close-out docs/artifact commit.
+- **Gate (`bash scripts/verify.sh`) result:** PASS (`74/74` smoke tests across 6 files, `typecheck` PASS, `frontend/` build PASS, `forge lint` No issues found, `VERIFY_SUBMIT=1` PASS; `manifest.yml` & `src/engine/contracts.ts` untouched).
+- **Deployed versions (dev / prod):** Step 2: `development` `v4.6.0` / `production` `v4.2.0` (diagnostic probe `v4.7.0` replaced cleanly). Final: `development` **`v4.8.0`** / `production` **`v4.3.0`** (`forge eligibility -e production`: **Runs on Atlassian eligible**).
+- **Live checks (step 2 bullets + steps 3 & 4):**
+  - Step 2a: Rovo `SignetGate Auditor` `"Audit the open issues in project FIN"` lists `FIN-4` as `⚠️ UNLINKED` (`No policy page linked`, `Who Can Approve: N/A`, `Source: Recorded Run`).
+  - Step 2b: Confluence page `4096001` `SignetGate Policy` byline displays `$12,000,000 (requires <= $7,800,000)` and badge `v4→v5: prose edit only`.
+  - Step 2c: `forge eligibility -e production` confirms `v4.2.0` and final `v4.3.0` are `Runs on Atlassian` eligible.
+  - Step 3 probe & check: Live page `4096001` Capability table ADF has `attrs.text: "@Ravi Kumar Rai"` on `D+:treasury-interest-release` and plain text `"Treasury Principal Committee"` on `D+:treasury-principal-override`. `/wiki/rest/api/search/user` threw `NEEDS_AUTHENTICATION_ERR` (unusable with current scopes), while `GET /wiki/api/v2/pages/4096001?body-format=view` returned HTTP 200 with `<a ... data-account-id="...">Display Name</a>` under existing `read:page:confluence` scope. Implemented defensive resolution + `'Unknown user'` fallback (never leaks `accountId`; zero extra calls when `attrs.text` present). Rovo `"Can FIN-1 be released?"` on dev `v4.8.0` renders `Treasury Principal Committee` as plain text (no `/people/` links, no raw accountIds). Note: Rovo agent switcher showed two `SignetGate Auditor` entries (yellow & blue icons).
+  - Step 4 check: Throwaway Jira issue `FIN-10` (`SignetGate space-preference check`) -> `Create & link live policy` created Confluence page `8814601` (`SignetGate Sample Policy — FIN-10 (11:12:54)`) in `Employee Onboarding` (`EO`; no `FIN` space exists on site, so fallback exercised) and panel showed green banner `Created and linked sample policy in "Employee Onboarding".` (`Live · Policy v1`). Project-key match winning verified via mocked smoke test (`tests/smoke/handlers.test.ts`). Cleaned up safely: **`FIN-10` archived** (not deleted), page **`8814601` moved to `EO` space trash** (not purged).
+- **Items done / deferred:** Steps 1, 2, 3, and 4 all done (zero deferred).
+- **Out-of-lock files touched:** None (`src/` Worker 1, `frontend/` Worker 2, `tests/` + `README.md` + `docs/assets/` Worker 3; `src/engine/contracts.ts` and `manifest.yml` untouched).
+- **Checkpoint `/usage` snapshot:** Not available inside this session. Product LLM spend `$0.00`.
