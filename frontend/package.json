@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "if [ -z \"${CI:-}\" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -d \"$(git rev-parse --show-toplevel)/.githooks\" ]; then git config core.hooksPath .githooks || true; fi",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "vite build"
