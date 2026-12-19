@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   findShadowedClauseIds,
   verify,
@@ -8,6 +8,7 @@ import {
   type VerificationReport,
   type Verdict,
 } from '@signet/engine';
+import { VERDICT_LABEL, VERDICT_ORDER, VerdictIndicator } from './VerdictIndicator';
 
 /**
  * Interactive What-if simulator (Scented Widgets: Willett, Heer & Agrawala, InfoVis 2007).
@@ -31,13 +32,6 @@ interface Sample {
 const fmt = (n: number, field?: string) => {
   const s = n.toLocaleString('en-US', { maximumFractionDigits: 4 });
   return field && /_usd$/i.test(field) ? `$${s}` : s;
-};
-
-const VERDICT_LABEL: Record<Verdict, string> = {
-  verified: 'Verified',
-  blocked: 'Blocked',
-  stale: 'Stale',
-  unverified: 'Unverified',
 };
 
 function currentClauses(policy: PolicyDoc) {
@@ -73,6 +67,10 @@ async function run(request: ApprovalRequest, policy: PolicyDoc, field: string, v
 }
 
 export function ScentedCounterfactual({ request, policy, report }: Props) {
+  const rawUid = useId();
+  const safeUid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '');
+  const blockedPatternId = `sg-scent-pat-blocked-${safeUid}`;
+  const stalePatternId = `sg-scent-pat-stale-${safeUid}`;
   const clauses = currentClauses(policy);
   const shadowedSet = useMemo(() => new Set(findShadowedClauseIds(clauses)), [clauses]);
   const fields = useMemo(
@@ -195,8 +193,26 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
 
       <div className="sg-scent-track">
         <svg viewBox="0 0 1000 56" preserveAspectRatio="none" className="sg-scent-svg" aria-hidden="true">
+          <defs>
+            <pattern id={blockedPatternId} width="8" height="4" patternUnits="userSpaceOnUse">
+              <path
+                d="M-2,4 l4,-4 M0,4 l8,-4 M6,4 l4,-4"
+                className="sg-scent-pattern-stroke sg-scent-pattern-blocked"
+                strokeWidth="1.5"
+              />
+            </pattern>
+            <pattern id={stalePatternId} width="8" height="4" patternUnits="userSpaceOnUse">
+              <ellipse cx="4" cy="2" rx="2.2" ry="1.15" className="sg-scent-pattern-fill sg-scent-pattern-stale" />
+            </pattern>
+          </defs>
           {samples.map((s, i) => {
             const h = 8 + (s.violated.length / maxViolated) * 40;
+            const patternFill =
+              s.verdict === 'blocked'
+                ? `url(#${blockedPatternId})`
+                : s.verdict === 'stale'
+                  ? `url(#${stalePatternId})`
+                  : undefined;
             return (
               <rect
                 key={i}
@@ -204,6 +220,7 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
                 y={52 - h}
                 width={1000 / BINS - 2}
                 height={h}
+                fill={patternFill}
                 className={`sg-scent-bar sg-scent-${s.verdict}`}
               />
             );
@@ -236,12 +253,17 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
       <ul className="sg-scent-legend">
         {thresholds.map((c) => (
           <li key={c.id}>
-            <span className="sg-scent-key sg-scent-key-threshold" /> {c.id} {c.op} {fmt(c.value as number, field)}
+            <span className="sg-scent-key sg-scent-key-threshold" aria-hidden="true" /> {c.id} {c.op} {fmt(c.value as number, field)}
           </li>
         ))}
         <li>
-          <span className="sg-scent-key sg-scent-key-actual" /> current {fmt(actual, field)}
+          <span className="sg-scent-key sg-scent-key-actual" aria-hidden="true" /> current {fmt(actual, field)}
         </li>
+        {VERDICT_ORDER.map((v) => (
+          <li key={v}>
+            <VerdictIndicator verdict={v} variant="swatch" showLabel />
+          </li>
+        ))}
       </ul>
 
       <div className="sg-scent-readout" aria-live="polite">

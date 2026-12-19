@@ -19,6 +19,7 @@ import { ScentedCounterfactual } from './components/ScentedCounterfactual';
 import { QuickSetupCard, type PolicySearchHit, type SamplePreset } from './components/QuickSetupCard';
 import { ConfluencePolicyView } from './components/ConfluencePolicyView';
 import { GuidedTour, TOUR_STEPS, hasCompletedTour, markTourCompleted } from './components/GuidedTour';
+import { VerdictIndicator } from './components/VerdictIndicator';
 import { copyTextSafely } from './lib/clipboard';
 import { formatEscalationBrief, formatGroupDisplay } from '../../src/summary';
 
@@ -644,6 +645,9 @@ export default function App() {
                         />
                       </svg>
                     )}
+                    <span className="sr-only">
+                      {isOutdated ? 'Outdated approval: ' : 'Current approval: '}
+                    </span>
                     <span>
                       {a.approver} ·{' '}
                       {a.policyVersion > 0
@@ -850,7 +854,7 @@ export default function App() {
           onClick={() => void selectScenario(s)}
         >
           <span className="sg-tab-key">{s.id}</span>
-          <span className={`sg-dot sg-dot-${s.expectedVerdict}`} />
+          <VerdictIndicator verdict={s.expectedVerdict} srPrefix=", " />
         </button>
       ))}
     </nav>
