@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 export type TourStepId = "verdict" | "melange" | "simulator" | "proof";
 
@@ -58,17 +58,72 @@ interface GuidedTourProps {
   stepIndex: number;
   onStepChange: (nextIndex: number) => void;
   onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
  * First-time interactive 4-step guided tour with keyboard Esc support, safe localStorage persistence,
  * and automatic target spotlighting that works cleanly from 360px Jira sidebars to 1440px desktops.
  */
-export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTourProps) {
+export function GuidedTour({
+  open,
+  stepIndex,
+  onStepChange,
+  onClose,
+  returnFocusRef,
+}: GuidedTourProps) {
   const safeIndex = Math.min(Math.max(stepIndex, 0), TOUR_STEPS.length - 1);
   const step = TOUR_STEPS[safeIndex];
   const isFirst = safeIndex === 0;
   const isLast = safeIndex === TOUR_STEPS.length - 1;
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.classList.toggle("sg-tour-open", open);
+    return () => {
+      root.classList.remove("sg-tour-open");
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (open) {
+      if (!wasOpenRef.current) {
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          active !== dialogRef.current &&
+          !dialogRef.current?.contains(active)
+        ) {
+          previousFocusRef.current = active;
+        } else {
+          previousFocusRef.current = null;
+        }
+        wasOpenRef.current = true;
+        dialogRef.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      const fallback = returnFocusRef?.current ?? null;
+      const restoreTarget = previous?.isConnected
+        ? previous
+        : fallback?.isConnected
+          ? fallback
+          : null;
+      restoreTarget?.focus();
+    }
+  }, [open, returnFocusRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,10 +146,12 @@ export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTou
 
   return (
     <aside
+      ref={dialogRef}
       className="sg-tour-card"
       role="dialog"
       aria-modal="false"
       aria-label="SignetGate guided tour"
+      tabIndex={-1}
     >
       <div className="sg-tour-top">
         <span className="sg-tour-badge">

@@ -202,6 +202,7 @@ export default function App() {
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const tourAutoStartedRef = useRef(false);
+  const tourTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
@@ -1122,6 +1123,7 @@ export default function App() {
         <div className="sg-header-actions">
           {!isCompactSurface && !isTransientError && !isAccessOrConsent && (
             <button
+              ref={tourTriggerRef}
               type="button"
               className="sg-btn sg-btn-secondary sg-btn-compact"
               onClick={startTour}
@@ -1265,6 +1267,7 @@ export default function App() {
           stepIndex={tourStep}
           onStepChange={setTourStep}
           onClose={closeTour}
+          returnFocusRef={tourTriggerRef}
         />
       )}
     </div>
