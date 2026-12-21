@@ -36,6 +36,7 @@ import {
   QuickSetupCard,
   type SamplePreset,
 } from "./components/QuickSetupCard";
+import { ReceiptActionBar } from "./components/ReceiptActionBar";
 import { ScentedCounterfactual } from "./components/ScentedCounterfactual";
 import { SketchyFrame } from "./components/SketchyFrame";
 import { VerdictIndicator } from "./components/VerdictIndicator";
@@ -818,76 +819,19 @@ export default function App() {
             </ul>
           )}
 
-          {(verdict === "blocked" ||
-            verdict === "stale" ||
-            (mode === "forge" && !report.fallbackUsed)) && (
-            <div className="sg-verdict-actions">
-              {(verdict === "blocked" || verdict === "stale") && (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-primary"
-                  onClick={() => void copyBrief()}
-                >
-                  {copied ? "Copied to clipboard" : "Copy escalation brief"}
-                </button>
-              )}
-              {mode === "forge" && !report.fallbackUsed && (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-secondary"
-                  disabled={postingReceipt || receiptPosted}
-                  onClick={() => void handlePostAuditReceipt()}
-                >
-                  {postingReceipt
-                    ? "Posting receipt…"
-                    : receiptPosted
-                      ? "Audit receipt posted"
-                      : "Post audit receipt"}
-                </button>
-              )}
-            </div>
-          )}
-
-          {receiptError && (
-            <div className="sg-alert sg-alert-row sg-mt-12" role="alert">
-              <span>{receiptError}</span>
-              <button
-                type="button"
-                className="sg-btn sg-btn-secondary sg-btn-compact"
-                disabled={postingReceipt}
-                onClick={() => void handlePostAuditReceipt()}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {manualCopyText !== null && (
-            <div className="sg-manual-copy-box sg-mt-12" role="alert">
-              <div className="sg-manual-copy-head">
-                <span>
-                  Automatic copying is blocked in this browser frame. Select the escalation brief
-                  below and press Ctrl+C / Cmd+C to copy manually.
-                </span>
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-secondary sg-btn-compact"
-                  onClick={() => setManualCopyText(null)}
-                >
-                  Dismiss
-                </button>
-              </div>
-              <textarea
-                readOnly
-                className="sg-manual-copy-textarea"
-                aria-label="Escalation brief for manual copy"
-                value={manualCopyText}
-                rows={6}
-                onFocus={(e) => e.currentTarget.select()}
-                onClick={(e) => e.currentTarget.select()}
-              />
-            </div>
-          )}
+          <ReceiptActionBar
+            layout="full"
+            verdict={verdict}
+            isLiveForge={mode === "forge" && !report.fallbackUsed}
+            copied={copied}
+            postingReceipt={postingReceipt}
+            receiptPosted={receiptPosted}
+            receiptError={receiptError}
+            manualCopyText={manualCopyText}
+            onCopyBrief={() => void copyBrief()}
+            onPostAuditReceipt={() => void handlePostAuditReceipt()}
+            onDismissManualCopy={() => setManualCopyText(null)}
+          />
         </SketchyFrame>
       </section>
 
@@ -1090,8 +1034,11 @@ export default function App() {
       copied={copied}
       postingReceipt={postingReceipt}
       receiptPosted={receiptPosted}
+      receiptError={receiptError}
+      manualCopyText={manualCopyText}
       onCopyBrief={() => void copyBrief()}
       onPostAuditReceipt={() => void handlePostAuditReceipt()}
+      onDismissManualCopy={() => setManualCopyText(null)}
     />
   );
 

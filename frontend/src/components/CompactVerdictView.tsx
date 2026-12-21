@@ -1,5 +1,6 @@
 import type { Approval, Verdict, VerificationReport } from "@signet/engine";
 import type { PrimaryCallout } from "../lib/surface";
+import { ReceiptActionBar } from "./ReceiptActionBar";
 import { SketchyFrame } from "./SketchyFrame";
 
 interface CompactVerdictViewProps {
@@ -12,8 +13,11 @@ interface CompactVerdictViewProps {
   copied: boolean;
   postingReceipt: boolean;
   receiptPosted: boolean;
+  receiptError: string | null;
+  manualCopyText: string | null;
   onCopyBrief: () => void;
   onPostAuditReceipt: () => void;
+  onDismissManualCopy: () => void;
 }
 
 /**
@@ -31,16 +35,17 @@ export function CompactVerdictView({
   copied,
   postingReceipt,
   receiptPosted,
+  receiptError,
+  manualCopyText,
   onCopyBrief,
   onPostAuditReceipt,
+  onDismissManualCopy,
 }: CompactVerdictViewProps) {
   const verdict: Verdict = report.verdict;
   const isSketchyVerdict = verdict === "stale" || verdict === "unverified";
-  const showCopyBrief = verdict === "blocked" || verdict === "stale";
-  const showPostReceipt = !showCopyBrief && isLiveForge;
 
   return (
-    <main className="sg-main sg-compact-main" data-surface="jira:issueContext">
+    <div className="sg-main-stack sg-compact-main" data-surface="jira:issueContext">
       <section aria-label="Compact verification verdict">
         <SketchyFrame
           enabled={isSketchyVerdict}
@@ -65,32 +70,19 @@ export function CompactVerdictView({
             </div>
           )}
 
-          {(showCopyBrief || showPostReceipt) && (
-            <div className="sg-verdict-actions sg-compact-actions">
-              {showCopyBrief ? (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-primary sg-compact-primary-btn"
-                  onClick={onCopyBrief}
-                >
-                  {copied ? "Copied to clipboard" : "Copy escalation brief"}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-primary sg-compact-primary-btn"
-                  disabled={postingReceipt}
-                  onClick={onPostAuditReceipt}
-                >
-                  {postingReceipt
-                    ? "Posting receipt…"
-                    : receiptPosted
-                      ? "Audit receipt posted"
-                      : "Post audit receipt"}
-                </button>
-              )}
-            </div>
-          )}
+          <ReceiptActionBar
+            layout="compact"
+            verdict={verdict}
+            isLiveForge={isLiveForge}
+            copied={copied}
+            postingReceipt={postingReceipt}
+            receiptPosted={receiptPosted}
+            receiptError={receiptError}
+            manualCopyText={manualCopyText}
+            onCopyBrief={onCopyBrief}
+            onPostAuditReceipt={onPostAuditReceipt}
+            onDismissManualCopy={onDismissManualCopy}
+          />
 
           <p className="sg-compact-cue">
             Open the main <strong>SignetGate</strong> issue panel for clause diff, what-if
@@ -98,6 +90,6 @@ export function CompactVerdictView({
           </p>
         </SketchyFrame>
       </section>
-    </main>
+    </div>
   );
 }

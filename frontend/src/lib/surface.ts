@@ -2,7 +2,9 @@ import type { VerificationReport } from "../../../src/engine/contracts";
 import {
   type FallbackKind,
   fmtValue,
+  formatFieldLabel,
   formatGroupDisplay,
+  formatOperatorPhrase,
   inferFallbackKind,
 } from "../../../src/summary";
 
@@ -152,7 +154,7 @@ export function pickPrimaryCallout(ctx: CalloutContext): PrimaryCallout | null {
     return {
       tone: "blocked",
       label: `Rule broken (${firstUnendorsed.clauseId})`,
-      detail: `${firstUnendorsed.field} is ${fmtValue(firstUnendorsed.field, firstUnendorsed.actual)} (requires ${firstUnendorsed.op} ${fmtValue(firstUnendorsed.field, firstUnendorsed.expected)}).`,
+      detail: `${formatFieldLabel(firstUnendorsed.field)} is ${fmtValue(firstUnendorsed.field, firstUnendorsed.actual)} (requires ${formatOperatorPhrase(firstUnendorsed.op)} ${fmtValue(firstUnendorsed.field, firstUnendorsed.expected)}).`,
     };
   }
 

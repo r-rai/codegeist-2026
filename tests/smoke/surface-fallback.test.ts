@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   classifyClientError,
@@ -156,5 +158,74 @@ describe("surface detection and typed fallback classification", () => {
       }),
     });
     expect(cleanVerified).toBeNull();
+  });
+
+  it("formats unendorsed rule witness fields and operators in plain language in pickPrimaryCallout", () => {
+    const callout = pickPrimaryCallout({
+      report: makeReport({
+        difcProof: { ok: false, missingPlus: [], missingMinus: [], eligibleGroups: [] },
+      }),
+    });
+
+    expect(callout).toEqual({
+      tone: "blocked",
+      label: "Rule broken (T-4.2)",
+      detail: "Amount (USD) is $12,000,000 (requires at most $7,800,000).",
+    });
+    expect(callout?.detail).not.toContain("amount_usd");
+    expect(callout?.detail).not.toContain("<=");
+
+    const windowCallout = pickPrimaryCallout({
+      report: makeReport({
+        difcProof: { ok: false, missingPlus: [], missingMinus: [], eligibleGroups: [] },
+        policyDiffProof: {
+          ok: false,
+          witnesses: [
+            {
+              clauseId: "R-1.3",
+              field: "refund_window_days",
+              op: ">=",
+              expected: 30,
+              actual: 14,
+              endorsed: false,
+              anchor: "#r-1-3",
+            },
+          ],
+          shadowedClauseIds: [],
+        },
+      }),
+    });
+
+    expect(windowCallout).toEqual({
+      tone: "blocked",
+      label: "Rule broken (R-1.3)",
+      detail: "Refund window days is 14 (requires at least 30).",
+    });
+  });
+
+  it("shares ReceiptActionBar across App and CompactVerdictView with a single main landmark and disabled posted receipt button", () => {
+    const root = resolve(import.meta.dirname, "../..");
+    const appSource = readFileSync(resolve(root, "frontend/src/App.tsx"), "utf8");
+    const compactSource = readFileSync(
+      resolve(root, "frontend/src/components/CompactVerdictView.tsx"),
+      "utf8",
+    );
+    const barSource = readFileSync(
+      resolve(root, "frontend/src/components/ReceiptActionBar.tsx"),
+      "utf8",
+    );
+
+    expect(appSource).toContain("<ReceiptActionBar");
+    expect(appSource).toContain('layout="full"');
+    expect(compactSource).toContain("<ReceiptActionBar");
+    expect(compactSource).toContain('layout="compact"');
+    expect(compactSource).not.toMatch(/<main[\s>]/);
+    expect(appSource.match(/<main[\s>]/g)?.length).toBe(1);
+
+    expect(barSource).toContain("disabled={postingReceipt || receiptPosted}");
+    expect(barSource).toContain('role="alert"');
+    expect(barSource).toContain("Retry");
+    expect(barSource).toContain("Dismiss");
+    expect(barSource).toContain("sg-manual-copy-textarea");
   });
 });
