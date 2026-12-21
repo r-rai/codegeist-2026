@@ -22,6 +22,8 @@ interface Props {
   request: ApprovalRequest;
   policy: PolicyDoc;
   report: VerificationReport;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 interface Sample {
@@ -84,7 +86,7 @@ async function run(
   };
 }
 
-export function ScentedCounterfactual({ request, policy, report }: Props) {
+export function ScentedCounterfactual({ request, policy, report, open, onOpenChange }: Props) {
   const rawUid = useId();
   const safeUid = rawUid.replace(/[^a-zA-Z0-9_-]/g, "");
   const blockedPatternId = `sg-scent-pat-blocked-${safeUid}`;
@@ -414,7 +416,11 @@ export function ScentedCounterfactual({ request, policy, report }: Props) {
 
   if (report.verdict === "verified") {
     return (
-      <details className="sg-card sg-scented sg-scented-details">
+      <details
+        className="sg-card sg-scented sg-scented-details"
+        open={open}
+        onToggle={onOpenChange ? (e) => onOpenChange(e.currentTarget.open) : undefined}
+      >
         <summary className="sg-scented-summary">
           <span>What-if simulator</span>
           <span className="sg-readonly-note">Verified — optional preview</span>
