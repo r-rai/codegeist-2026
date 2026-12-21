@@ -70,7 +70,7 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 │   ├── index.ts                    # Resolvers, contextStatusHandler, workflowValidatorHandler
 │   ├── rovo.ts                     # 4 Rovo actions (verify-approval, simulate-what-if, audit-policy-impact, post-audit-stamp)
 │   ├── service.ts                  # Shared verifyLiveOrRecorded, postAuditComment, auditPolicyBlastRadius
-│   ├── store.ts                    # Forge KVS index + issue properties (signetgate, signetgate_receipt)
+│   ├── store.ts                    # Forge KVS index + audit receipts (audit-receipt:<issue>) + issue property (signetgate)
 │   ├── sample-policy.ts            # ADF builders for Finance / Support (v1→v2) / HR presets
 │   ├── summary.ts                  # Plain-text summaries, escalation brief, Audit Stamp ADF, FallbackKind
 │   ├── presentation.ts             # Shared human-readable labels, operators, and currency formatting
@@ -93,6 +93,7 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 │   ├── cleanup-for-submit.sh       # Pre-submit worktree / templates check
 │   └── app/bench.ts                # Benchmark regenerator & --check verifier
 ├── docs/
+│   ├── USER-GUIDE.md               # End-user guide: policies, approvals, verdicts, troubleshooting
 │   ├── IMPLEMENTATION-GUIDE.md     # Config, module reference, Rovo/workflow setup, screenshot walkthrough
 │   ├── AGENT-SETUP.md              # This guide
 │   ├── SPEC.md / GOALS.md          # Frozen CP0 spec, contracts, locks, checkpoint goals

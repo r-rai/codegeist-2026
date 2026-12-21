@@ -9,7 +9,8 @@ When a signed-in user opens the SignetGate panel, lozenge, Confluence byline or 
 
 ## What the app stores
 - **Forge key-value storage** (inside the Atlassian installation): Confluence page IDs, the Jira issue keys that link to each policy page, and a per-issue marker holding the linked page ID.
-- **Jira issue properties** on issues the app has verified: `signetgate` (the linked page ID) and `signetgate_receipt` (verdict, policy page ID and version, SHA-256 digests, the audit comment ID and a timestamp).
+- **Forge key-value storage, audit receipts:** per issue, the verdict, policy page ID and version, SHA-256 digests, the audit comment ID and a timestamp (key `audit-receipt:<issue key>`), kept app-private so Jira users cannot edit them.
+- **Jira issue property** on issues the app has verified: `signetgate` (the linked page ID).
 
 The app does not store names, email addresses, account IDs or other personal data.
 
