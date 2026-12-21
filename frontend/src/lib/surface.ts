@@ -2,6 +2,7 @@ import type { VerificationReport } from "../../../src/engine/contracts";
 import {
   type FallbackKind,
   fmtValue,
+  formatCapabilityLabel,
   formatFieldLabel,
   formatGroupDisplay,
   formatOperatorPhrase,
@@ -135,6 +136,14 @@ export function pickPrimaryCallout(ctx: CalloutContext): PrimaryCallout | null {
       tone: "blocked",
       label: "Retired rule cited",
       detail: `${report.honeyReport.retiredClauseIds.join(", ")} superseded in policy v${report.stalenessProof.currentVersion}.`,
+    };
+  }
+
+  if (report.difcProof.unassignedPlus?.length) {
+    return {
+      tone: verdict === "blocked" ? "blocked" : "stale",
+      label: "Policy discrepancy",
+      detail: `No override approver set on the policy for ${report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}`,
     };
   }
 

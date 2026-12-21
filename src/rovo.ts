@@ -166,6 +166,11 @@ export async function simulateWhatIfAction(payload: {
       `Blocked by retired rule citation: ${simReport.honeyReport.retiredClauseIds.join(", ")}`,
     );
   }
+  if (simReport.difcProof.unassignedPlus?.length) {
+    lines.push(
+      `Policy discrepancy: no override approver set on the policy for ${simReport.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}`,
+    );
+  }
   if (simReport.difcProof.eligibleGroups.length > 0) {
     lines.push(
       `Eligible approvers: ${simReport.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}`,

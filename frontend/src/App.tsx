@@ -676,6 +676,13 @@ export default function App() {
               </div>
             )}
 
+          {report.difcProof.unassignedPlus && report.difcProof.unassignedPlus.length > 0 && (
+            <div className="sg-action-callout is-blocked">
+              <strong>Policy discrepancy:</strong> no override approver set on the policy for{" "}
+              {report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}
+            </div>
+          )}
+
           {panelData?.receiptTampered && (
             <div className="sg-action-callout is-blocked">
               <strong>Audit stamp tamper detected:</strong>{" "}
@@ -914,7 +921,7 @@ export default function App() {
                   ? report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")
                   : report.difcProof.ok
                     ? "None required"
-                    : "No approver groups listed in policy"}
+                    : "No override approver set on the policy"}
               </dd>
               <dt>Retired rule check</dt>
               <dd>

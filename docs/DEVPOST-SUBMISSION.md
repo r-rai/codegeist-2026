@@ -51,10 +51,11 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 
 ## Judge Setup Instructions (Zero Admin Config)
 1. Install SignetGate into Jira and Confluence using the Forge installation link above, then accept the **Allow access** prompt the first time the panel loads.
-2. Open any Jira issue (**••• / Apps → SignetGate**). On the setup card, pick any of the **3 Business-Team presets**—**Finance: Wire Cap**, **Support: Retired Rule (`v1→v2`)**, or **HR: Typo-Safe Edit**—and click **Create & link live policy** (or search and link an existing Confluence page).
+2. Open any Jira issue (**••• / Apps → SignetGate**). On the setup card, pick any of the **3 Business-Team presets**—**Finance: Wire Cap**, **Support: Retired Rule (`v1→v2`)**, or **HR: Typo-Safe Edit**—and click **Create & link live policy** (creates the policy in an accessible shared, non-personal Confluence space) or search and link an existing Confluence page.
 3. From a **second Jira account** (strict Maker-Checker rejects self-approval by the ticket reporter), comment `Approved` and click **Refresh**. On the Finance preset, the result is **Blocked** (`$4.2M` over the ceiling); on Support (`v1→v2`), it immediately flags retired clause `B-2.1-r3`.
 4. Click **Open policy ↗** to jump straight into Confluence. **`SignetGate Policy`** in the Confluence page byline lists affected Jira issues with 1-click links back to Jira. Raise `T-4.2` to `$15,000,000` and publish—Jira now shows **Stale** because the sign-off predates the rule change.
-5. Comment `Approved` again from the independent approver account (**Verified**), or fix a prose typo on the HR preset (**Verified**, text edit only). Then ask **Rovo → SignetGate Auditor**: *"What is the max safe amount on this issue without an override?"*
+5. Comment `Approved` again from the independent approver account (**Verified**), or fix a prose typo on the HR preset (**Verified**, text edit only). Then ask **Rovo → SignetGate Auditor**: *"What is the max safe value on this issue without an override?"*
+6. *(Optional)* In **Project settings → Workflows**, add **SignetGate Policy Gate Validator** (`jira:workflowValidator`) to any release transition to block transitions unless live verification returns **Verified**. Full configuration, testing walkthroughs, and privacy policy are in `docs/IMPLEMENTATION-GUIDE.md` and `PRIVACY.md` in the repository.
 
 ---
 
