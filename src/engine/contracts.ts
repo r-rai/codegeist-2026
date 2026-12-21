@@ -71,6 +71,7 @@ export interface VerificationReport {
     missingPlus: string[];
     missingMinus: string[];
     eligibleGroups: string[];
+    unassignedPlus?: string[]; // missingPlus tags the policy names no override holder for
   };
   policyDiffProof: { ok: boolean; witnesses: ClauseWitness[]; shadowedClauseIds: string[] };
   honeyReport: { tripped: boolean; retiredClauseIds: string[] };

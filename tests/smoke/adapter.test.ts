@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   type AdfNode,
   assemble,
+  type CapabilityHolders,
   type ConfluencePage,
+  deriveCapabilityGrants,
+  findOrphanedEscalations,
   findPageId,
   findPageIds,
   type JiraComment,
@@ -885,5 +888,108 @@ describe("security hardening (prototype pollution, URL spoofing, summary injecti
       "Unknown user",
     ]);
     expect(assembled.request.approvals[0].capabilities).toContain("D+:treasury-interest-release");
+  });
+});
+
+describe("shared capability grant and orphaned escalation helpers", () => {
+  const sampleCaps: Record<string, CapabilityHolders> = {
+    "D+:treasury-interest-release": {
+      ids: ["acc-reporter", "acc-kofi"],
+      names: ["Dana Whitfield", "Kofi Mensah"],
+      mentions: [
+        { id: "acc-reporter", name: "Dana Whitfield" },
+        { id: "acc-kofi", name: "Kofi Mensah" },
+      ],
+      plainNames: [],
+    },
+    "D+:treasury-principal-override": {
+      ids: ["acc-reporter"],
+      names: ["Dana Whitfield", "Treasury Committee"],
+      mentions: [{ id: "acc-reporter", name: "Dana Whitfield" }],
+      plainNames: ["Treasury Committee"],
+    },
+    "D+:empty-override": {
+      ids: [],
+      names: [],
+      mentions: [],
+      plainNames: [],
+    },
+  };
+
+  it("deriveCapabilityGrants returns unfiltered grants by default and filters reporter under Maker-Checker", () => {
+    const unfiltered = deriveCapabilityGrants(sampleCaps);
+    expect(unfiltered.selfOverrideSuppressed).toBe(false);
+    expect(unfiltered.capabilityGrants).toEqual({
+      "D+:treasury-interest-release": ["Dana Whitfield", "Kofi Mensah"],
+      "D+:treasury-principal-override": ["Dana Whitfield", "Treasury Committee"],
+      "D+:empty-override": [],
+    });
+
+    const makerChecker = deriveCapabilityGrants(sampleCaps, {
+      excludeAccountId: "acc-reporter",
+      escalationCaps: new Set(["D+:treasury-principal-override"]),
+    });
+    expect(makerChecker.selfOverrideSuppressed).toBe(true);
+    expect(makerChecker.capabilityGrants).toEqual({
+      "D+:treasury-interest-release": ["Kofi Mensah"],
+      "D+:treasury-principal-override": ["Treasury Committee"],
+      "D+:empty-override": [],
+    });
+
+    // Non-escalation capability held by reporter does not flag selfOverrideSuppressed
+    const nonEscalation = deriveCapabilityGrants(sampleCaps, {
+      excludeAccountId: "acc-kofi",
+      escalationCaps: new Set(["D+:treasury-principal-override"]),
+    });
+    expect(nonEscalation.selfOverrideSuppressed).toBe(false);
+    expect(nonEscalation.capabilityGrants["D+:treasury-interest-release"]).toEqual([
+      "Dana Whitfield",
+    ]);
+  });
+
+  it("findOrphanedEscalations deduplicates missing and empty D+ escalation capabilities", () => {
+    const clauses = [
+      { id: "C-1", field: "amount_usd", op: "<=" as const, value: 100, anchor: "", text: "" },
+      {
+        id: "C-2",
+        field: "amount_usd",
+        op: "<=" as const,
+        value: 200,
+        escalation: "treasury-principal-override",
+        anchor: "",
+        text: "",
+      },
+      {
+        id: "C-3",
+        field: "amount_usd",
+        op: "<=" as const,
+        value: 300,
+        escalation: "empty-override",
+        anchor: "",
+        text: "",
+      },
+      {
+        id: "C-4",
+        field: "amount_usd",
+        op: "<=" as const,
+        value: 400,
+        escalation: "missing-override",
+        anchor: "",
+        text: "",
+      },
+      {
+        id: "C-5",
+        field: "amount_usd",
+        op: "<=" as const,
+        value: 500,
+        escalation: "missing-override",
+        anchor: "",
+        text: "",
+      },
+    ];
+    expect(findOrphanedEscalations(clauses, sampleCaps)).toEqual([
+      "empty-override",
+      "missing-override",
+    ]);
   });
 });
