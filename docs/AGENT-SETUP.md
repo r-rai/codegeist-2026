@@ -28,7 +28,7 @@ SignetGate has **zero runtime environment variables**, **zero external network e
 git clone https://github.com/r-rai/codegeist-2026.git
 cd codegeist-2026
 
-# 2. Install root + frontend dependencies, run 157 smoke tests, and build frontend/dist
+# 2. Install root + frontend dependencies, run 168 smoke tests, and build frontend/dist
 #    (Also configures git config core.hooksPath .githooks outside CI)
 bash scripts/quickstart.sh
 
@@ -85,7 +85,7 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 │       └── components/             # CompactVerdictView, ConfluencePolicyView, GuidedTour, MelangeFold,
 │                                   # QuickSetupCard, ScentedCounterfactual, SketchyFrame, VerdictIndicator, etc.
 ├── seed/demo-data.json             # 5 fictional scenarios: FIN-408, SUP-219, HR-088, MKT-114, OPS-307
-├── tests/smoke/                    # 14 Vitest suites (157 tests) covering engine, adapter, governance, UI helpers
+├── tests/smoke/                    # 15 Vitest suites (168 tests) covering engine, adapter, governance, UI helpers
 ├── scripts/
 │   ├── quickstart.sh               # Fresh-clone bootstrap (npm ci x2, smoke tests, frontend build)
 │   ├── verify.sh                   # 0-token gate (secrets, placeholders, Biome, typecheck, build, smoke, submit)
@@ -139,8 +139,8 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 | Check | Command | Expected Output |
 | :--- | :--- | :--- |
-| **Fresh bootstrap** | `bash scripts/quickstart.sh` | Exits `0` (`npm ci` ×2, `157` tests, Vite build) |
-| **Smoke & contract tests** | `npm run test:smoke` | `157 passed` across 14 files in `tests/smoke/` |
+| **Fresh bootstrap** | `bash scripts/quickstart.sh` | Exits `0` (`npm ci` ×2, `168` tests, Vite build) |
+| **Smoke & contract tests** | `npm run test:smoke` | `168 passed` across 15 files in `tests/smoke/` |
 | **Refresh smoke JSON report** | `npm run test:report` | Updates `docs/assets/smoke-report.json` (paths stripped of cwd) |
 | **Benchmark parity** | `npm run bench -- --check` | `reproduced 5/5 (committed 5/5)` |
 | **Regenerate benchmark** | `npm run bench` | Updates `docs/assets/bench.json` (200 runs/scenario) |
