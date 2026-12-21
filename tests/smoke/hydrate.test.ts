@@ -1409,3 +1409,160 @@ describe("lazy history fetch and single-pass ADF parsing (V = 20 versions)", () 
     });
   });
 });
+
+describe("shared Confluence fetch and capability helpers (fail-closed vs degraded inspection)", () => {
+  const cell = (text: string) => ({
+    type: "tableCell",
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  });
+  const makePolicyWithEscalations = (version: number): ConfluencePage => ({
+    id: "77",
+    title: "Treasury Policy",
+    version: { number: version, createdAt: `2026-12-0${version}T00:00:00Z` },
+    body: {
+      atlas_doc_format: {
+        value: JSON.stringify({
+          type: "doc",
+          content: [
+            {
+              type: "table",
+              content: [
+                {
+                  type: "tableRow",
+                  content: ["Clause", "Field", "Operator", "Value", "Escalation", "Section"].map(
+                    cell,
+                  ),
+                },
+                {
+                  type: "tableRow",
+                  content: ["C-1", "amount_usd", "<=", "100", "cfo-override", "sec-1"].map(cell),
+                },
+                {
+                  type: "tableRow",
+                  content: ["C-2", "amount_usd", "<=", "500", "missing-override", "sec-2"].map(
+                    cell,
+                  ),
+                },
+                {
+                  type: "tableRow",
+                  content: ["C-3", "amount_usd", "<=", "900", "missing-override", "sec-3"].map(
+                    cell,
+                  ),
+                },
+              ],
+            },
+            {
+              type: "table",
+              content: [
+                { type: "tableRow", content: ["Capability", "Holders"].map(cell) },
+                {
+                  type: "tableRow",
+                  content: [
+                    cell("D+:cfo-override"),
+                    {
+                      type: "tableCell",
+                      content: [
+                        {
+                          type: "paragraph",
+                          content: [
+                            { type: "mention", attrs: { id: "acc-cfo", text: "@Halvard" } },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
+  });
+
+  it("hydrate fails closed when /versions returns HTTP 500 in single-issue mode", async () => {
+    const c = {
+      requestJira: (r: unknown) =>
+        String((r as { value?: string }).value ?? r).includes("remotelink")
+          ? ok(remotelinks)
+          : ok(issue),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions")) {
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+        }
+        return ok(makePolicyWithEscalations(2));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const h = await hydrate("SUP-1", c);
+    expect("request" in h).toBe(false);
+    expect(h).toMatchObject({
+      fallbackKind: "transient_error",
+      fallbackReason: "Confluence versions returned HTTP 500",
+    });
+  });
+
+  it("hydratePolicyPage degrades on /versions HTTP 500 without caching, rethrows NeedsAuthenticationError, and derives unfiltered grants + orphaned escalations", async () => {
+    const cache500: PolicyCache = new Map();
+    const client500 = {
+      requestJira: () => ok({}),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions")) {
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+        }
+        return ok(makePolicyWithEscalations(2));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydratePolicyPage>[1]>;
+
+    const degraded = await hydratePolicyPage("77", client500, cache500);
+    expect(degraded.hasPolicyTable).toBe(true);
+    expect(degraded.previousVersion).toBeUndefined();
+    expect(degraded.capabilityGrants).toEqual({ "D+:cfo-override": ["Halvard"] });
+    expect(degraded.orphanedEscalations).toEqual(["missing-override"]);
+    expect(cache500.has("77")).toBe(false);
+
+    const authClient = {
+      requestJira: () => ok({}),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions")) {
+          return Promise.reject(
+            new NeedsAuthenticationError("Authentication Required", "confluence"),
+          );
+        }
+        return ok(makePolicyWithEscalations(2));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydratePolicyPage>[1]>;
+
+    await expect(hydratePolicyPage("77", authClient)).rejects.toBeInstanceOf(
+      NeedsAuthenticationError,
+    );
+  });
+
+  it("hydratePolicyPage skips purged 404 historical versions while still caching complete history", async () => {
+    const cache404: PolicyCache = new Map();
+    const client404 = {
+      requestJira: () => ok({}),
+      requestConfluence: (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions")) {
+          return ok({ results: [{ number: 3 }, { number: 2 }, { number: 1 }] });
+        }
+        if (u.includes("version=2")) {
+          return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+        }
+        const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 3);
+        return ok(makePolicyWithEscalations(ver));
+      },
+    } as unknown as NonNullable<Parameters<typeof hydratePolicyPage>[1]>;
+
+    const inspected = await hydratePolicyPage("77", client404, cache404);
+    expect(inspected.hasPolicyTable).toBe(true);
+    expect(cache404.has("77")).toBe(true);
+    const cached = await cache404.get("77");
+    expect(cached?.pages.map((p) => p.version.number)).toEqual([1, 3]);
+  });
+});
