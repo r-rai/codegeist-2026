@@ -20,6 +20,7 @@ import {
   verifyLiveOrRecorded,
   withDeadline,
 } from "./service";
+import { recordPolicyLinks } from "./store";
 import { formatActionSummary } from "./summary";
 
 const ORDERING_OPS = new Set(["<", "<=", ">", ">="]);
@@ -223,8 +224,12 @@ export async function auditPolicyImpactAction(payload: { target?: string }) {
         }
         const policyCache: PolicyCache = new Map();
         const results = await mapWithConcurrency(keys, 4, (k) =>
-          verifyLiveOrRecorded(k, true, policyCache),
+          verifyLiveOrRecorded(k, true, policyCache, { deferPolicyLink: true }),
         );
+        const verifiedLinks = results
+          .filter((r) => !r.report.fallbackUsed)
+          .map((r) => ({ pageId: r.input.policy.pageId, issueKey: r.input.request.key }));
+        await recordPolicyLinks(verifiedLinks);
         // A fallback row carries the seed scenario's proofs; never attach them to the live key.
         const rows = results.map((r) =>
           r.report.fallbackUsed

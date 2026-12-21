@@ -138,8 +138,10 @@ export async function contextStatusHandler(payload: unknown) {
       }
       return { status: { type: "lozenge", value: { label: "Setup", type: "default" } } };
     }
-    const report = await verify(h.request, h.policy);
-    await recordPolicyLink(h.policy.pageId, h.request.key);
+    const [report] = await Promise.all([
+      verify(h.request, h.policy),
+      recordPolicyLink(h.policy.pageId, h.request.key),
+    ]);
     const meta = LOZENGE_APPEARANCE[report.verdict];
     return { status: { type: "lozenge", value: { label: meta.label, type: meta.type } } };
   } catch (e) {
@@ -325,7 +327,6 @@ export const handler = makeResolver({
       }
     }
 
-    await recordPolicyLink(createdPage.id, issueKey);
     const verified = await verifyLiveOrRecorded(issueKey);
     return {
       ...verified,

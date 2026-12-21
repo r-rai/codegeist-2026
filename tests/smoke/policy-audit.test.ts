@@ -31,6 +31,7 @@ vi.mock("../../src/store", () => ({
   clearPolicyLink: vi.fn().mockResolvedValue(undefined),
   loadAuditReceipt: vi.fn().mockResolvedValue(null),
   recordPolicyLink: vi.fn().mockResolvedValue(undefined),
+  recordPolicyLinks: vi.fn().mockResolvedValue(undefined),
   saveAuditReceipt: vi.fn().mockResolvedValue(undefined),
   searchLinkedIssuesForPolicy: vi.fn(),
 }));

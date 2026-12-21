@@ -233,15 +233,28 @@ function getPolicyHistory(
   return pending;
 }
 
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+function settle<T>(p: Promise<T>): Promise<Settled<T>> {
+  return p.then(
+    (value): Settled<T> => ({ ok: true, value }),
+    (error): Settled<T> => ({ ok: false, error }),
+  );
+}
+
 async function hydrateSinglePolicy(
   pageId: string,
   hydratedIssue: JiraIssue,
   client: Requester,
   policyCache?: PolicyCache,
+  prefetched?: CachedPolicyHistory | ConfluencePage,
 ): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
   // Batch audit mode: reuse the request-scoped PolicyCache so N linked issues share one history fetch.
   if (policyCache) {
-    const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
+    const { pages, versionsTruncated } =
+      prefetched && "pages" in prefetched
+        ? prefetched
+        : await getPolicyHistory(pageId, client, policyCache);
     const current = pages[pages.length - 1];
     const userNames = current
       ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue)
@@ -253,7 +266,10 @@ async function hydrateSinglePolicy(
   }
 
   // Single-issue mode — Phase 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
-  const current = await fetchCurrentPolicyPage(pageId, client);
+  const current =
+    prefetched && !("pages" in prefetched)
+      ? prefetched
+      : await fetchCurrentPolicyPage(pageId, client);
 
   const webui = current._links?.webui ?? "";
   const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
@@ -282,8 +298,11 @@ async function hydrateSinglePolicy(
     return { assembled: { fallbackReason: NO_CLAUSE_TABLE }, versionsTruncated: false };
   }
 
-  // Phase 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
-  const { versionList } = await fetchPolicyVersionList(pageId, client);
+  // Phase 2: valid policy page — fetch /versions metadata and resolve mentions concurrently, then lazy-fetch only required history.
+  const [{ versionList }, userNames] = await Promise.all([
+    fetchPolicyVersionList(pageId, client),
+    resolveMentionNames(pageId, currentAdf, client, hydratedIssue),
+  ]);
 
   const seenOlder = new Set<number>();
   const olderMeta: { number: number; createdAt: string }[] = [];
@@ -295,8 +314,6 @@ async function hydrateSinglePolicy(
   }
   olderMeta.sort((a, b) => b.number - a.number);
   const windowOlder = olderMeta.slice(0, MAX_VERSIONS - 1);
-
-  const userNames = await resolveMentionNames(pageId, currentAdf, client, hydratedIssue);
 
   let versionsToFetch: number[] = [];
   if (windowOlder.length > 0) {
@@ -414,31 +431,52 @@ async function fetchAll(
   const needsAllComments = totalComments > embeddedComments.length;
   const commentsTruncated = totalComments > 200;
 
-  let hydratedIssue = issue;
-  if (needsAllComments) {
-    // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
-    const page1 = await getJson<{ comments?: JiraComment[] }>(
-      "Jira comments",
-      client.requestJira(
-        route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
-      ),
-    );
-    const page2 =
-      totalComments > 100
-        ? await getJson<{ comments?: JiraComment[] }>(
-            "Jira comments page 2",
+  // Start comment pagination (pages 1 & 2 concurrently when totalComments > 100) in parallel with
+  // Confluence candidate page fetches (up to MAX_CANDIDATE_LINKS). Every promise is settled so sibling
+  // rejections never emit unhandled rejections if an earlier check fails closed.
+  const commentsPromise: Promise<Settled<JiraComment[]>> | null = needsAllComments
+    ? settle(
+        (async () => {
+          // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
+          const page1Promise = getJson<{ comments?: JiraComment[] }>(
+            "Jira comments",
             client.requestJira(
-              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
             ),
-          )
-        : { comments: [] };
+          );
+          const page2Promise =
+            totalComments > 100
+              ? getJson<{ comments?: JiraComment[] }>(
+                  "Jira comments page 2",
+                  client.requestJira(
+                    route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+                  ),
+                )
+              : Promise.resolve({ comments: [] as JiraComment[] });
+          const [page1, page2] = await Promise.all([page1Promise, page2Promise]);
+          return [...(page1.comments ?? []), ...(page2.comments ?? [])];
+        })(),
+      )
+    : null;
+
+  const candidatePrefetches: Promise<Settled<CachedPolicyHistory | ConfluencePage>>[] = pageIds.map(
+    (pageId) =>
+      policyCache
+        ? settle(getPolicyHistory(pageId, client, policyCache))
+        : settle(fetchCurrentPolicyPage(pageId, client)),
+  );
+
+  let hydratedIssue = issue;
+  if (commentsPromise) {
+    const commentsRes = await commentsPromise;
+    if (!commentsRes.ok) throw commentsRes.error;
     hydratedIssue = {
       ...issue,
       fields: {
         ...issue.fields,
         comment: {
           ...issue.fields.comment,
-          comments: [...(page1.comments ?? []), ...(page2.comments ?? [])],
+          comments: commentsRes.value,
         },
       },
     };
@@ -449,18 +487,21 @@ async function fetchAll(
     text: nodeText(c.body),
   }));
 
-  // Fail closed: evaluate all candidate links (skipping only pages without a Clause table).
+  // Fail closed: evaluate all candidate links in pageIds order (skipping only pages without a Clause table).
   // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
   const validPolicies: {
     assembled: Extract<Assembled, { request: unknown }>;
     versionsTruncated: boolean;
   }[] = [];
-  for (const pageId of pageIds) {
+  for (let i = 0; i < pageIds.length; i++) {
+    const prefetched = await candidatePrefetches[i];
+    if (!prefetched.ok) throw prefetched.error;
     const { assembled, versionsTruncated } = await hydrateSinglePolicy(
-      pageId,
+      pageIds[i],
       hydratedIssue,
       client,
       policyCache,
+      prefetched.value,
     );
     if ("request" in assembled) {
       validPolicies.push({ assembled, versionsTruncated });
