@@ -6,8 +6,8 @@ import type { Requester } from "./adapter/hydrate";
 
 const MAX_DEPENDENTS = 20;
 const PROPERTY_KEY = "signetgate";
-const RECEIPT_PROPERTY_KEY = "signetgate_receipt";
 const keyFor = (pageId: string) => `policy-dependents:${pageId}`;
+const receiptKeyFor = (issueKey: string) => `audit-receipt:${issueKey}`;
 
 export interface AuditReceipt {
   issueKey: string;
@@ -147,31 +147,32 @@ export async function findLinkedIssuesForPolicy(
   return (await searchLinkedIssuesForPolicy(pageId, client, limit)).keys;
 }
 
-/** Persist an app-owned read-only copy of the latest Audit Stamp for tamper detection. */
+/** Persist an app-private Forge KVS copy of the latest Audit Stamp for tamper detection. */
 export async function saveAuditReceipt(issueKey: string, receipt: AuditReceipt): Promise<void> {
   if (!issueKey) return;
   try {
-    await api
-      .asApp()
-      .requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`, {
-        method: "PUT",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify(receipt),
-      });
-  } catch {
-    // Non-fatal: best-effort receipt mirror.
+    await kvs.set(receiptKeyFor(issueKey), receipt);
+  } catch (err) {
+    // Non-fatal: log so receipt persistence failures are visible without breaking comment posting.
+    console.warn(`Failed to save audit receipt in Forge KVS for ${issueKey}:`, err);
   }
 }
 
 export async function loadAuditReceipt(issueKey: string): Promise<AuditReceipt | null> {
   if (!issueKey) return null;
   try {
-    const res = await api
-      .asApp()
-      .requestJira(route`/rest/api/3/issue/${issueKey}/properties/${RECEIPT_PROPERTY_KEY}`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { value?: AuditReceipt };
-    return data?.value?.commentId && data.value.receiptHash ? data.value : null;
+    const data = (await kvs.get(receiptKeyFor(issueKey))) as Partial<AuditReceipt> | undefined;
+    if (
+      data &&
+      typeof data === "object" &&
+      typeof data.commentId === "string" &&
+      data.commentId.length > 0 &&
+      typeof data.receiptHash === "string" &&
+      data.receiptHash.length > 0
+    ) {
+      return data as AuditReceipt;
+    }
+    return null;
   } catch {
     return null;
   }
