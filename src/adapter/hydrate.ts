@@ -1,6 +1,5 @@
 // I/O half of the Live Adapter: fetch Jira + Confluence (Forge user context), then hand off to the pure parser.
 import api, { NeedsAuthenticationError, route } from "@forge/api";
-import { mapWithConcurrency } from "../concurrency";
 import { withDeadline } from "../deadline";
 import type { PolicyClause, PolicyVersion } from "../engine/contracts";
 import { computePolicyDigest, evaluateClause, findShadowedClauseIds } from "../engine/index";
@@ -38,13 +37,72 @@ const MAX_VERSIONS = 20;
 const MAX_CANDIDATE_LINKS = 3;
 const POLICY_VERSION_CONCURRENCY = 4;
 
-export interface CachedPolicyHistory {
-  pages: ConfluencePage[];
+export type PolicyStage1Result =
+  | {
+      kind: "valid";
+      current: ConfluencePage;
+      spaceKey: string;
+      pageUrl?: string;
+      currentAdf: AdfNode;
+      currentClauses: PolicyClause[];
+    }
+  | {
+      kind: "personal_space";
+      current: ConfluencePage;
+      spaceKey: string;
+      pageUrl?: string;
+    }
+  | {
+      kind: "no_clause_table";
+      current: ConfluencePage;
+      spaceKey: string;
+      pageUrl?: string;
+    }
+  | {
+      kind: "parse_error";
+      current: ConfluencePage;
+      spaceKey: string;
+      pageUrl?: string;
+      error: string;
+    };
+
+export interface CachedVersionMeta {
+  windowOlder: { number: number; createdAt: string }[];
   versionsTruncated: boolean;
 }
 
-/** Request-scoped cache deduplicating in-flight and completed Confluence policy history fetches per pageId. */
-export type PolicyCache = Map<string, Promise<CachedPolicyHistory>>;
+export interface PolicyCacheEntry {
+  /** Stage 1: shared in-flight/resolved current-page fetch and validation. */
+  stage1: Promise<PolicyStage1Result>;
+  /** Optional shared in-flight/resolved `?body-format=view` mention lookup. */
+  viewMentionNames?: Promise<Record<string, string>>;
+  /** Stage 2a: lazy `/versions` metadata promise (populated only for valid policy pages). */
+  versions?: Promise<CachedVersionMeta>;
+  /** Stage 2b: per-version body cache (`null` ONLY for confirmed HTTP 404 purged versions). */
+  versionPages: Map<number, Promise<ConfluencePage | null>>;
+  /** Per-page concurrency gate bounding concurrent Confluence fetches at POLICY_VERSION_CONCURRENCY. */
+  runLimited: <T>(fn: () => Promise<T>) => Promise<T>;
+}
+
+/** Request-scoped two-stage lazy cache deduplicating Confluence policy fetches per pageId. */
+export type PolicyCache = Map<string, PolicyCacheEntry>;
+
+function createConcurrencyLimiter(limit: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiters: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= limit) {
+      await new Promise<void>((resolve) => waiters.push(resolve));
+    }
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      waiters.shift()?.();
+    }
+  };
+}
 
 export type Requester = Pick<ReturnType<typeof api.asUser>, "requestJira" | "requestConfluence">;
 export type Hydrated = Assembled & {
@@ -90,6 +148,39 @@ async function getJson<T>(
   return (await res.json()) as T;
 }
 
+function fetchViewMentionNames(pageId: string, client: Requester): Promise<Record<string, string>> {
+  return (async () => {
+    try {
+      const res = await client.requestConfluence(
+        route`/wiki/api/v2/pages/${pageId}?body-format=view`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { body?: { view?: { value?: string } } };
+        return parseViewMentionNames(data.body?.view?.value ?? "");
+      }
+    } catch (e) {
+      if (e instanceof NeedsAuthenticationError) throw e;
+      // Best-effort only: fall back to "Unknown user" in parse.ts rather than leaking raw accountIds.
+    }
+    return {};
+  })();
+}
+
+function getViewMentionNames(
+  pageId: string,
+  client: Requester,
+  cacheEntry: PolicyCacheEntry,
+): Promise<Record<string, string>> {
+  if (!cacheEntry.viewMentionNames) {
+    const pending = cacheEntry.runLimited(() => fetchViewMentionNames(pageId, client));
+    // Prevent unhandled rejection warnings if a caller's deadline wins before this shared fetch rejects;
+    // awaiting `pending` still propagates NeedsAuthenticationError to every dependent caller.
+    pending.catch(() => undefined);
+    cacheEntry.viewMentionNames = pending;
+  }
+  return cacheEntry.viewMentionNames;
+}
+
 /**
  * Best-effort resolution of mention `accountId -> displayName` for Capability-table mentions that omit `attrs.text`.
  * Zero extra calls when `attrs.text` is already populated. Uses existing `read:page:confluence` scope via `?body-format=view`.
@@ -98,6 +189,7 @@ async function resolveMentionNames(
   pageId: string,
   adf: AdfNode,
   client: Requester,
+  cacheEntry: PolicyCacheEntry,
   issue?: JiraIssue,
 ): Promise<Record<string, string>> {
   const missing = unresolvedMentionIds(adf);
@@ -116,21 +208,9 @@ async function resolveMentionNames(
   }
   if (missing.every((id) => Boolean(names[id]))) return names;
 
-  try {
-    const res = await client.requestConfluence(
-      route`/wiki/api/v2/pages/${pageId}?body-format=view`,
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { body?: { view?: { value?: string } } };
-      const html = data.body?.view?.value ?? "";
-      const parsed = parseViewMentionNames(html);
-      for (const id of missing) {
-        if (!names[id] && parsed[id]) names[id] = parsed[id];
-      }
-    }
-  } catch (e) {
-    if (e instanceof NeedsAuthenticationError) throw e;
-    // Best-effort only: fall back to "Unknown user" in parse.ts rather than leaking raw accountIds.
+  const parsed = await getViewMentionNames(pageId, client, cacheEntry);
+  for (const id of missing) {
+    if (!names[id] && parsed[id]) names[id] = parsed[id];
   }
   return names;
 }
@@ -147,124 +227,14 @@ function fetchCurrentPolicyPage(pageId: string, client: Requester): Promise<Conf
   );
 }
 
-function fetchPolicyVersionList(
-  pageId: string,
-  client: Requester,
-  opts?: { tolerateErrors?: boolean },
-): Promise<{ versionList: ConfluenceVersionList; ok: boolean }> {
-  return getJson<ConfluenceVersionList>(
-    "Confluence versions",
-    client.requestConfluence(
-      route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
-    ),
-  )
-    .then((versionList) => ({ versionList, ok: true }))
-    .catch((e) => {
-      if (!opts?.tolerateErrors || e instanceof NeedsAuthenticationError) throw e;
-      return { versionList: { results: [] }, ok: false };
-    });
-}
-
-async function fetchHistoricalPolicyPages(
-  pageId: string,
-  versionNumbers: number[],
-  client: Requester,
-  opts?: { tolerateErrors?: boolean },
-): Promise<{ pages: ConfluencePage[]; purgedVersions: Set<number>; complete: boolean }> {
-  const purgedVersions = new Set<number>();
-  let complete = true;
-  const results = versionNumbers.length
-    ? await mapWithConcurrency(versionNumbers, POLICY_VERSION_CONCURRENCY, (n) =>
-        getJson<ConfluencePage>(
-          `Confluence page v${n}`,
-          client.requestConfluence(
-            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-          ),
-        ).catch((e) => {
-          if (e instanceof NeedsAuthenticationError) throw e;
-          if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
-            purgedVersions.add(n);
-            return null;
-          }
-          if (!opts?.tolerateErrors) throw e;
-          complete = false;
-          return null;
-        }),
-      )
-    : [];
-  return {
-    pages: results.filter((p): p is ConfluencePage => p !== null),
-    purgedVersions,
-    complete,
-  };
-}
-
-async function fetchPolicyHistory(pageId: string, client: Requester): Promise<CachedPolicyHistory> {
-  const [current, { versionList }] = await Promise.all([
-    fetchCurrentPolicyPage(pageId, client),
-    fetchPolicyVersionList(pageId, client),
-  ]);
-
-  const older = versionList.results
-    .map((v) => v.number)
-    .filter((n) => n !== current.version.number)
-    .sort((a, b) => b - a)
-    .slice(0, MAX_VERSIONS - 1);
-
-  const { pages: history } = await fetchHistoricalPolicyPages(pageId, older, client);
-  return {
-    pages: [...history, current],
-    versionsTruncated: Boolean(versionList._links?.next),
-  };
-}
-
-function getPolicyHistory(
-  pageId: string,
-  client: Requester,
-  policyCache: PolicyCache,
-): Promise<CachedPolicyHistory> {
-  const existing = policyCache.get(pageId);
-  if (existing) return existing;
-  const pending = fetchPolicyHistory(pageId, client);
-  // Prevent unhandled rejection warnings if a caller's deadline wins before this shared fetch rejects;
-  // awaiting `pending` still propagates the exact rejection to every dependent caller.
-  pending.catch(() => undefined);
-  policyCache.set(pageId, pending);
-  return pending;
-}
-
-async function hydrateSinglePolicy(
-  pageId: string,
-  hydratedIssue: JiraIssue,
-  client: Requester,
-  policyCache?: PolicyCache,
-): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
-  // Batch audit mode: reuse the request-scoped PolicyCache so N linked issues share one history fetch.
-  if (policyCache) {
-    const { pages, versionsTruncated } = await getPolicyHistory(pageId, client, policyCache);
-    const current = pages[pages.length - 1];
-    const userNames = current
-      ? await resolveMentionNames(pageId, pageAdf(current), client, hydratedIssue)
-      : {};
-    return {
-      assembled: assemble(hydratedIssue, pages, userNames),
-      versionsTruncated,
-    };
-  }
-
-  // Single-issue mode — Phase 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
+async function loadPolicyStage1(pageId: string, client: Requester): Promise<PolicyStage1Result> {
   const current = await fetchCurrentPolicyPage(pageId, client);
-
   const webui = current._links?.webui ?? "";
   const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
+  const pageUrl = current._links?.base && webui ? `${current._links.base}${webui}` : undefined;
+
   if (spaceKey.startsWith("~")) {
-    return {
-      assembled: {
-        fallbackReason:
-          "personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space",
-      },
-      versionsTruncated: false,
-    };
+    return { kind: "personal_space", current, spaceKey, pageUrl };
   }
 
   let currentAdf: AdfNode;
@@ -274,29 +244,171 @@ async function hydrateSinglePolicy(
     currentClauses = parseClauses(currentAdf);
   } catch (e) {
     return {
-      assembled: { fallbackReason: e instanceof Error ? e.message : String(e) },
-      versionsTruncated: false,
+      kind: "parse_error",
+      current,
+      spaceKey,
+      pageUrl,
+      error: e instanceof Error ? e.message : String(e),
     };
   }
   if (currentClauses === null) {
+    return { kind: "no_clause_table", current, spaceKey, pageUrl };
+  }
+  return { kind: "valid", current, spaceKey, pageUrl, currentAdf, currentClauses };
+}
+
+function getOrCreatePolicyEntry(
+  pageId: string,
+  client: Requester,
+  policyCache?: PolicyCache,
+): PolicyCacheEntry {
+  const existing = policyCache?.get(pageId);
+  if (existing) return existing;
+
+  const stage1 = loadPolicyStage1(pageId, client);
+  // Prevent unhandled rejection warnings if a caller's deadline wins before this shared fetch rejects;
+  // awaiting `stage1` still propagates the exact rejection to every dependent caller.
+  stage1.catch(() => undefined);
+
+  const entry: PolicyCacheEntry = {
+    stage1,
+    versionPages: new Map(),
+    runLimited: createConcurrencyLimiter(POLICY_VERSION_CONCURRENCY),
+  };
+  policyCache?.set(pageId, entry);
+  return entry;
+}
+
+function getPolicyVersionMeta(
+  pageId: string,
+  currentVersion: number,
+  entry: PolicyCacheEntry,
+  client: Requester,
+): Promise<CachedVersionMeta> {
+  if (!entry.versions) {
+    const pending = getJson<ConfluenceVersionList>(
+      "Confluence versions",
+      client.requestConfluence(
+        route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
+      ),
+    ).then((versionList) => {
+      const seenOlder = new Set<number>();
+      const olderMeta: { number: number; createdAt: string }[] = [];
+      for (const v of versionList.results) {
+        if (v.number < currentVersion && !seenOlder.has(v.number)) {
+          seenOlder.add(v.number);
+          olderMeta.push({ number: v.number, createdAt: v.createdAt ?? "" });
+        }
+      }
+      olderMeta.sort((a, b) => b.number - a.number);
+      return {
+        windowOlder: olderMeta.slice(0, MAX_VERSIONS - 1),
+        versionsTruncated: Boolean(versionList._links?.next),
+      };
+    });
+    pending.catch(() => undefined);
+    entry.versions = pending;
+  }
+  return entry.versions;
+}
+
+function getOrFetchVersionPage(
+  entry: PolicyCacheEntry,
+  pageId: string,
+  versionNumber: number,
+  client: Requester,
+): Promise<ConfluencePage | null> {
+  const existing = entry.versionPages.get(versionNumber);
+  if (existing) return existing;
+
+  const pending = entry.runLimited(() =>
+    getJson<ConfluencePage>(
+      `Confluence page v${versionNumber}`,
+      client.requestConfluence(
+        route`/wiki/api/v2/pages/${pageId}?version=${String(versionNumber)}&body-format=atlas_doc_format`,
+      ),
+    ).catch((e) => {
+      if (e instanceof NeedsAuthenticationError) throw e;
+      // Only confirmed HTTP 404 purged versions may be cached as missing (null);
+      // HTTP 429 and 5xx errors stay rejected so fail-closed callers never treat them as missing.
+      if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
+        return null;
+      }
+      throw e;
+    }),
+  );
+  pending.catch(() => undefined);
+  entry.versionPages.set(versionNumber, pending);
+  return pending;
+}
+
+async function fetchCachedHistoricalPages(
+  entry: PolicyCacheEntry,
+  pageId: string,
+  versionNumbers: number[],
+  client: Requester,
+  opts?: { tolerateErrors?: boolean },
+): Promise<{ pages: ConfluencePage[]; purgedVersions: Set<number> }> {
+  const purgedVersions = new Set<number>();
+  const results = await Promise.all(
+    versionNumbers.map(async (n) => {
+      try {
+        const page = await getOrFetchVersionPage(entry, pageId, n, client);
+        if (page === null) purgedVersions.add(n);
+        return page;
+      } catch (e) {
+        if (e instanceof NeedsAuthenticationError) throw e;
+        if (!opts?.tolerateErrors) throw e;
+        return null;
+      }
+    }),
+  );
+  return {
+    pages: results.filter((p): p is ConfluencePage => p !== null),
+    purgedVersions,
+  };
+}
+
+async function hydrateSinglePolicy(
+  pageId: string,
+  hydratedIssue: JiraIssue,
+  client: Requester,
+  policyCache?: PolicyCache,
+): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
+  // Stage 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
+  const entry = getOrCreatePolicyEntry(pageId, client, policyCache);
+  const stage1 = await entry.stage1;
+
+  if (stage1.kind === "personal_space") {
+    return {
+      assembled: {
+        fallbackReason:
+          "personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space",
+      },
+      versionsTruncated: false,
+    };
+  }
+  if (stage1.kind === "parse_error") {
+    return {
+      assembled: { fallbackReason: stage1.error },
+      versionsTruncated: false,
+    };
+  }
+  if (stage1.kind === "no_clause_table") {
     return { assembled: { fallbackReason: NO_CLAUSE_TABLE }, versionsTruncated: false };
   }
 
-  // Phase 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
-  const { versionList } = await fetchPolicyVersionList(pageId, client);
+  const { current, currentAdf, currentClauses } = stage1;
 
-  const seenOlder = new Set<number>();
-  const olderMeta: { number: number; createdAt: string }[] = [];
-  for (const v of versionList.results) {
-    if (v.number < current.version.number && !seenOlder.has(v.number)) {
-      seenOlder.add(v.number);
-      olderMeta.push({ number: v.number, createdAt: v.createdAt ?? "" });
-    }
-  }
-  olderMeta.sort((a, b) => b.number - a.number);
-  const windowOlder = olderMeta.slice(0, MAX_VERSIONS - 1);
+  // Stage 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
+  const { windowOlder, versionsTruncated } = await getPolicyVersionMeta(
+    pageId,
+    current.version.number,
+    entry,
+    client,
+  );
 
-  const userNames = await resolveMentionNames(pageId, currentAdf, client, hydratedIssue);
+  const userNames = await resolveMentionNames(pageId, currentAdf, client, entry, hydratedIssue);
 
   let versionsToFetch: number[] = [];
   if (windowOlder.length > 0) {
@@ -349,7 +461,8 @@ async function hydrateSinglePolicy(
     }
   }
 
-  const { pages: fetchedHistory, purgedVersions } = await fetchHistoricalPolicyPages(
+  const { pages: fetchedHistory, purgedVersions } = await fetchCachedHistoricalPages(
+    entry,
     pageId,
     versionsToFetch,
     client,
@@ -369,7 +482,7 @@ async function hydrateSinglePolicy(
       currentClauses,
       versionStubs,
     }),
-    versionsTruncated: Boolean(versionList._links?.next),
+    versionsTruncated,
   };
 }
 
@@ -529,36 +642,11 @@ export async function hydratePolicyPage(
   client: Requester = api.asUser(),
   policyCache?: PolicyCache,
 ): Promise<PolicyInspection> {
-  let current: ConfluencePage;
-  let versionList: ConfluenceVersionList;
-  let versionListOk = true;
-  let preloadedPriorPages: ConfluencePage[] | null = null;
+  const entry = getOrCreatePolicyEntry(pageId, client, policyCache);
+  const stage1 = await entry.stage1;
+  const { current, spaceKey, pageUrl } = stage1;
 
-  const cachedPromise = policyCache?.get(pageId);
-  if (cachedPromise) {
-    const cached = await cachedPromise;
-    current = cached.pages[cached.pages.length - 1];
-    preloadedPriorPages = cached.pages.slice(0, -1);
-    versionList = {
-      results: cached.pages.map((p) => ({ number: p.version.number })),
-      _links: cached.versionsTruncated ? { next: "cached" } : undefined,
-    };
-  } else {
-    const [loadedCurrent, versionRes] = await Promise.all([
-      fetchCurrentPolicyPage(pageId, client),
-      fetchPolicyVersionList(pageId, client, { tolerateErrors: true }),
-    ]);
-    current = loadedCurrent;
-    versionList = versionRes.versionList;
-    versionListOk = versionRes.ok;
-  }
-
-  const adf = pageAdf(current);
-  const webui = current._links?.webui ?? "";
-  const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
-  const pageUrl = current._links?.base && webui ? `${current._links.base}${webui}` : undefined;
-
-  if (spaceKey.startsWith("~")) {
+  if (stage1.kind === "personal_space") {
     return {
       pageId: current.id,
       title: current.title,
@@ -579,15 +667,7 @@ export async function hydratePolicyPage(
     };
   }
 
-  let clauses: PolicyClause[] | null = null;
-  let parseErr: string | undefined;
-  try {
-    clauses = parseClauses(adf);
-  } catch (e) {
-    parseErr = e instanceof Error ? e.message : String(e);
-  }
-
-  if (!clauses || parseErr) {
+  if (stage1.kind !== "valid") {
     return {
       pageId: current.id,
       title: current.title,
@@ -603,11 +683,13 @@ export async function hydratePolicyPage(
       retiredClauseIds: [],
       capabilityGrants: {},
       hasPolicyTable: false,
-      error: parseErr,
+      error: stage1.kind === "parse_error" ? stage1.error : undefined,
     };
   }
 
-  const userNames = await resolveMentionNames(pageId, adf, client);
+  const { currentAdf: adf, currentClauses: clauses } = stage1;
+
+  const userNames = await resolveMentionNames(pageId, adf, client, entry);
   const caps = parseCapabilities(adf, userNames);
   const currentVer: PolicyVersion = {
     version: current.version.number,
@@ -619,34 +701,24 @@ export async function hydratePolicyPage(
   };
   const currentDigest = await computePolicyDigest(currentVer);
 
-  const priorNums = versionList.results
-    .map((v) => v.number)
-    .filter((n) => n < current.version.number)
-    .sort((a, b) => b - a)
-    .slice(0, MAX_VERSIONS - 1);
+  let windowOlder: { number: number; createdAt: string }[] = [];
+  try {
+    const versionMeta = await getPolicyVersionMeta(pageId, current.version.number, entry, client);
+    windowOlder = versionMeta.windowOlder;
+  } catch (e) {
+    if (e instanceof NeedsAuthenticationError) throw e;
+    windowOlder = [];
+  }
+
+  const priorNums = windowOlder.map((v) => v.number);
   const prevNum = priorNums[0];
 
   let previousDigest: string | undefined;
   const retiredSet = new Set<string>();
   const curIds = new Set(clauses.map((c) => c.id));
-  let priorHistoryComplete = versionListOk;
-  let history = preloadedPriorPages;
-  if (!history) {
-    const fetched = await fetchHistoricalPolicyPages(pageId, priorNums, client, {
-      tolerateErrors: true,
-    });
-    history = fetched.pages;
-    priorHistoryComplete = versionListOk && fetched.complete;
-  }
-  if (policyCache && priorHistoryComplete && !policyCache.has(pageId)) {
-    policyCache.set(
-      pageId,
-      Promise.resolve({
-        pages: [...history, current],
-        versionsTruncated: Boolean(versionList._links?.next),
-      }),
-    );
-  }
+  const { pages: history } = await fetchCachedHistoricalPages(entry, pageId, priorNums, client, {
+    tolerateErrors: true,
+  });
   for (const prevPage of history) {
     const prevAdf = pageAdf(prevPage);
     let prevClauses: PolicyClause[] = [];
