@@ -22,6 +22,7 @@ import {
 import { type FallbackKind, formatEscalationBrief } from "../../src/summary";
 import { CompactVerdictView } from "./components/CompactVerdictView";
 import { ConfluencePolicyView } from "./components/ConfluencePolicyView";
+import { DismissibleAlert } from "./components/DismissibleAlert";
 import {
   GuidedTour,
   hasCompletedTour,
@@ -30,6 +31,7 @@ import {
 } from "./components/GuidedTour";
 import { LiveAnnouncer, useLiveAnnouncer } from "./components/LiveAnnouncer";
 import { LiveRecoveryBanner } from "./components/LiveRecoveryBanner";
+import { ManualCopyFallback } from "./components/ManualCopyFallback";
 import { MelangeFold } from "./components/MelangeFold";
 import {
   type PolicySearchHit,
@@ -209,6 +211,9 @@ export default function App() {
   const liveSeqRef = useRef(0);
   const seedSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyBriefButtonRef = useRef<HTMLButtonElement | null>(null);
+  const linkErrorTriggerRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [manualCopyText, setManualCopyText] = useState<string | null>(null);
   const { polite, assertive, announce } = useLiveAnnouncer();
@@ -502,7 +507,9 @@ export default function App() {
     setPanelData(payload);
   }
 
-  async function openPolicy(url: string) {
+  async function openPolicy(url: string, trigger?: HTMLElement | null) {
+    linkErrorTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const validated = validateHttpsUrl(url);
     if (!validated.ok) {
       setLinkError({ message: validated.message, url: validated.url });
@@ -824,6 +831,7 @@ export default function App() {
             <div className="sg-verdict-actions">
               {(verdict === "blocked" || verdict === "stale") && (
                 <button
+                  ref={copyBriefButtonRef}
                   type="button"
                   className="sg-btn sg-btn-primary"
                   onClick={() => void copyBrief()}
@@ -863,30 +871,15 @@ export default function App() {
           )}
 
           {manualCopyText !== null && (
-            <div className="sg-manual-copy-box sg-mt-12" role="alert">
-              <div className="sg-manual-copy-head">
-                <span>
-                  Automatic copying is blocked in this browser frame. Select the escalation brief
-                  below and press Ctrl+C / Cmd+C to copy manually.
-                </span>
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-secondary sg-btn-compact"
-                  onClick={() => setManualCopyText(null)}
-                >
-                  Dismiss
-                </button>
-              </div>
-              <textarea
-                readOnly
-                className="sg-manual-copy-textarea"
-                aria-label="Escalation brief for manual copy"
-                value={manualCopyText}
-                rows={6}
-                onFocus={(e) => e.currentTarget.select()}
-                onClick={(e) => e.currentTarget.select()}
-              />
-            </div>
+            <ManualCopyFallback
+              className="sg-mt-12"
+              label="escalation brief"
+              ariaLabel="Escalation brief for manual copy"
+              text={manualCopyText}
+              onDismiss={() => setManualCopyText(null)}
+              returnFocusTo={copyBriefButtonRef}
+              fallbackFocusTo={mainRef}
+            />
           )}
         </SketchyFrame>
       </section>
@@ -903,7 +896,7 @@ export default function App() {
             policyTitle={scenario.policyTitle}
             payload={scenario.payload}
             policyPageUrl={panelData?.policyPageUrl}
-            onOpenAnchor={(url) => void openPolicy(url)}
+            onOpenAnchor={(url, trigger) => void openPolicy(url, trigger)}
           />
         </div>
 
@@ -1171,19 +1164,16 @@ export default function App() {
       )}
 
       {linkError && (
-        <div className="sg-alert sg-alert-row" role="alert">
+        <DismissibleAlert
+          onDismiss={() => setLinkError(null)}
+          returnFocusTo={linkErrorTriggerRef}
+          fallbackFocusTo={mainRef}
+        >
           <div className="sg-alert-body">
             <span>{linkError.message}</span>
             {linkError.url && <code className="sg-link-error-url">{linkError.url}</code>}
           </div>
-          <button
-            type="button"
-            className="sg-btn sg-btn-secondary sg-btn-compact"
-            onClick={() => setLinkError(null)}
-          >
-            Dismiss
-          </button>
-        </div>
+        </DismissibleAlert>
       )}
 
       {createdNotice && (
@@ -1197,7 +1187,7 @@ export default function App() {
             <button
               type="button"
               className="sg-link-btn"
-              onClick={() => void openPolicy(panelData.policyPageUrl!)}
+              onClick={(e) => void openPolicy(panelData.policyPageUrl!, e.currentTarget)}
             >
               Open policy in Confluence ↗
             </button>
@@ -1207,7 +1197,7 @@ export default function App() {
 
       {mode === "demo" && scenarioTabs}
 
-      <main className="sg-main">
+      <main ref={mainRef} tabIndex={-1} className="sg-main">
         {isTransientError && (
           <LiveRecoveryBanner
             issueKey={activeIssueKey}

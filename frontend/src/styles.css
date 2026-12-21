@@ -1716,9 +1716,9 @@ a.sg-anchor:focus-visible,
   width: 100%;
   min-height: 96px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
@@ -1733,6 +1733,7 @@ a.sg-anchor:focus-visible,
 
 @media (forced-colors: active) {
   .sg-input,
+  .sg-manual-copy-textarea,
   .sg-btn,
   .sg-btn-primary,
   .sg-btn-secondary,
@@ -1753,6 +1754,7 @@ a.sg-anchor:focus-visible,
   .sg-field-tab:focus-visible,
   .sg-policy-hit-btn:focus-visible,
   .sg-input:focus-visible,
+  .sg-manual-copy-textarea:focus-visible,
   .sg-scent-range:focus-visible {
     outline: 2px solid Highlight;
   }
