@@ -1,4 +1,5 @@
 import type { Approval, Verdict, VerificationReport } from "@signet/engine";
+import { useId } from "react";
 import type { PrimaryCallout } from "../lib/surface";
 import { ReceiptActionBar } from "./ReceiptActionBar";
 import { SketchyFrame } from "./SketchyFrame";
@@ -41,55 +42,60 @@ export function CompactVerdictView({
   onPostAuditReceipt,
   onDismissManualCopy,
 }: CompactVerdictViewProps) {
+  const headingId = useId();
   const verdict: Verdict = report.verdict;
   const isSketchyVerdict = verdict === "stale" || verdict === "unverified";
 
   return (
-    <div className="sg-main-stack sg-compact-main" data-surface="jira:issueContext">
-      <section aria-label="Compact verification verdict">
-        <SketchyFrame
-          enabled={isSketchyVerdict}
-          seedKey={report.key}
-          tone={verdict === "unverified" ? "unverified" : "stale"}
-          className={`sg-verdict sg-verdict-compact sg-vsup-${verdict}`}
-        >
-          <div className="sg-compact-head">
-            <span className="sg-verdict-tag">{verdictLabel}</span>
-            <span className="sg-compact-meta">
-              {approvals.length === 0
-                ? `0 approvals · v${report.stalenessProof.currentVersion}`
-                : `${approvals.length} ${approvals.length === 1 ? "approval" : "approvals"} · v${report.stalenessProof.currentVersion}`}
-            </span>
+    <section
+      className="sg-main sg-compact-main"
+      data-surface="jira:issueContext"
+      aria-labelledby={headingId}
+    >
+      <SketchyFrame
+        enabled={isSketchyVerdict}
+        seedKey={report.key}
+        tone={verdict === "unverified" ? "unverified" : "stale"}
+        className={`sg-verdict sg-verdict-compact sg-vsup-${verdict}`}
+      >
+        <div className="sg-compact-head">
+          <h2 id={headingId} className="sg-verdict-tag">
+            {verdictLabel}
+          </h2>
+          <span className="sg-compact-meta">
+            {approvals.length === 0
+              ? `0 approvals · v${report.stalenessProof.currentVersion}`
+              : `${approvals.length} ${approvals.length === 1 ? "approval" : "approvals"} · v${report.stalenessProof.currentVersion}`}
+          </span>
+        </div>
+
+        <p className="sg-verdict-copy sg-compact-copy">{verdictHeadline}</p>
+
+        {primaryCallout && (
+          <div className={`sg-action-callout sg-compact-callout is-${primaryCallout.tone}`}>
+            <strong>{primaryCallout.label}:</strong> {primaryCallout.detail}
           </div>
+        )}
 
-          <p className="sg-verdict-copy sg-compact-copy">{verdictHeadline}</p>
+        <ReceiptActionBar
+          layout="compact"
+          verdict={verdict}
+          isLiveForge={isLiveForge}
+          copied={copied}
+          postingReceipt={postingReceipt}
+          receiptPosted={receiptPosted}
+          receiptError={receiptError}
+          manualCopyText={manualCopyText}
+          onCopyBrief={onCopyBrief}
+          onPostAuditReceipt={onPostAuditReceipt}
+          onDismissManualCopy={onDismissManualCopy}
+        />
 
-          {primaryCallout && (
-            <div className={`sg-action-callout sg-compact-callout is-${primaryCallout.tone}`}>
-              <strong>{primaryCallout.label}:</strong> {primaryCallout.detail}
-            </div>
-          )}
-
-          <ReceiptActionBar
-            layout="compact"
-            verdict={verdict}
-            isLiveForge={isLiveForge}
-            copied={copied}
-            postingReceipt={postingReceipt}
-            receiptPosted={receiptPosted}
-            receiptError={receiptError}
-            manualCopyText={manualCopyText}
-            onCopyBrief={onCopyBrief}
-            onPostAuditReceipt={onPostAuditReceipt}
-            onDismissManualCopy={onDismissManualCopy}
-          />
-
-          <p className="sg-compact-cue">
-            Open the main <strong>SignetGate</strong> issue panel for clause diff, what-if
-            simulator, and proof.
-          </p>
-        </SketchyFrame>
-      </section>
-    </div>
+        <p className="sg-compact-cue">
+          Open the main <strong>SignetGate</strong> issue panel for clause diff, what-if simulator,
+          and proof.
+        </p>
+      </SketchyFrame>
+    </section>
   );
 }

@@ -72,7 +72,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, deadline, audit, presentation, fallback, recovery, a11y, clipboard, seed) | 142/142 across 13 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, deadline, audit, presentation, fallback, recovery, a11y, clipboard, seed) | 157/157 across 14 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
@@ -175,7 +175,7 @@ Expected: **Verified** (typo-safe semantic digest unchanged).
 Requires **Node.js `>= 22`**, **npm `>= 10`**, **Git**, and **Python 3**. Run the deterministic kernel, offline contract suite, benchmark regenerator, and standalone Demo Mode locally with zero external credentials:
 ```bash
 git clone https://github.com/r-rai/codegeist-2026.git && cd codegeist-2026
-bash scripts/quickstart.sh          # npm ci (root + frontend), 142 smoke tests, frontend build
+bash scripts/quickstart.sh          # npm ci (root + frontend), 157 smoke tests, frontend build
 bash scripts/verify.sh              # Full 0-token gate (Biome lint/format, typecheck, build, smoke)
 npm run bench -- --check            # Re-verifies 5/5 seed verdicts (200 runs each)
 npm --prefix frontend run dev       # Local Demo Mode on localhost:5173 (Recorded Run)
@@ -196,7 +196,7 @@ SignetGate's deterministic kernel and perceptual UI draw directly on peer-review
 | None at runtime | Runtime AI model | The verifier is 100% deterministic; product LLM spend is $0. Rovo's Atlassian-hosted LLM invokes our deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp`) and formats their outputs |
 | Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `jira:workflowValidator`, `jira:entityProperty`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads and user-triggered writes, one `asApp` issue-property write (`signetgate.pageId`) that indexes the blast radius, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
 | React + Vite | Open-source library | Jira + Confluence Custom UI and local Demo Mode |
-| Vitest, tsx, Biome, Ruff | Open-source tooling | Smoke tests (`142/142`), benchmark regenerator, lint/format verification gate |
+| Vitest, tsx, Biome, Ruff | Open-source tooling | Smoke tests (`157/157`), benchmark regenerator, lint/format verification gate |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |
 | Claude Code (Claude Opus & Sonnet) | AI coding agent | Architecture planning, live adapter/kernel work, review |
 

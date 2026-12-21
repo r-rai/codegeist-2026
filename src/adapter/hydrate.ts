@@ -11,6 +11,8 @@ import {
   assemble,
   buildIssuePayload,
   type ConfluencePage,
+  deriveCapabilityGrants,
+  findOrphanedEscalations,
   findPageIds,
   type JiraComment,
   type JiraIssue,
@@ -133,18 +135,74 @@ async function resolveMentionNames(
   return names;
 }
 
+interface ConfluenceVersionList {
+  results: { number: number; createdAt?: string }[];
+  _links?: { next?: string };
+}
+
+function fetchCurrentPolicyPage(pageId: string, client: Requester): Promise<ConfluencePage> {
+  return getJson<ConfluencePage>(
+    "Confluence page",
+    client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
+  );
+}
+
+function fetchPolicyVersionList(
+  pageId: string,
+  client: Requester,
+  opts?: { tolerateErrors?: boolean },
+): Promise<{ versionList: ConfluenceVersionList; ok: boolean }> {
+  return getJson<ConfluenceVersionList>(
+    "Confluence versions",
+    client.requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
+    ),
+  )
+    .then((versionList) => ({ versionList, ok: true }))
+    .catch((e) => {
+      if (!opts?.tolerateErrors || e instanceof NeedsAuthenticationError) throw e;
+      return { versionList: { results: [] }, ok: false };
+    });
+}
+
+async function fetchHistoricalPolicyPages(
+  pageId: string,
+  versionNumbers: number[],
+  client: Requester,
+  opts?: { tolerateErrors?: boolean },
+): Promise<{ pages: ConfluencePage[]; purgedVersions: Set<number>; complete: boolean }> {
+  const purgedVersions = new Set<number>();
+  let complete = true;
+  const results = versionNumbers.length
+    ? await mapWithConcurrency(versionNumbers, POLICY_VERSION_CONCURRENCY, (n) =>
+        getJson<ConfluencePage>(
+          `Confluence page v${n}`,
+          client.requestConfluence(
+            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
+          ),
+        ).catch((e) => {
+          if (e instanceof NeedsAuthenticationError) throw e;
+          if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
+            purgedVersions.add(n);
+            return null;
+          }
+          if (!opts?.tolerateErrors) throw e;
+          complete = false;
+          return null;
+        }),
+      )
+    : [];
+  return {
+    pages: results.filter((p): p is ConfluencePage => p !== null),
+    purgedVersions,
+    complete,
+  };
+}
+
 async function fetchPolicyHistory(pageId: string, client: Requester): Promise<CachedPolicyHistory> {
-  const [current, versionList] = await Promise.all([
-    getJson<ConfluencePage>(
-      "Confluence page",
-      client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
-    ),
-    getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
-      "Confluence versions",
-      client.requestConfluence(
-        route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
-      ),
-    ),
+  const [current, { versionList }] = await Promise.all([
+    fetchCurrentPolicyPage(pageId, client),
+    fetchPolicyVersionList(pageId, client),
   ]);
 
   const older = versionList.results
@@ -153,19 +211,7 @@ async function fetchPolicyHistory(pageId: string, client: Requester): Promise<Ca
     .sort((a, b) => b - a)
     .slice(0, MAX_VERSIONS - 1);
 
-  const historyResults = await mapWithConcurrency(older, POLICY_VERSION_CONCURRENCY, (n) =>
-    getJson<ConfluencePage>(
-      `Confluence page v${n}`,
-      client.requestConfluence(
-        route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-      ),
-    ).catch((e) => {
-      // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
-      if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) return null;
-      throw e;
-    }),
-  );
-  const history = historyResults.filter((p): p is ConfluencePage => p !== null);
+  const { pages: history } = await fetchHistoricalPolicyPages(pageId, older, client);
   return {
     pages: [...history, current],
     versionsTruncated: Boolean(versionList._links?.next),
@@ -207,10 +253,7 @@ async function hydrateSinglePolicy(
   }
 
   // Single-issue mode — Phase 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
-  const current = await getJson<ConfluencePage>(
-    "Confluence page",
-    client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
-  );
+  const current = await fetchCurrentPolicyPage(pageId, client);
 
   const webui = current._links?.webui ?? "";
   const spaceKey = webui.match(/\/spaces\/([^/]+)/)?.[1] ?? "";
@@ -240,15 +283,7 @@ async function hydrateSinglePolicy(
   }
 
   // Phase 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
-  const versionList = await getJson<{
-    results: { number: number; createdAt?: string }[];
-    _links?: { next?: string };
-  }>(
-    "Confluence versions",
-    client.requestConfluence(
-      route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
-    ),
-  );
+  const { versionList } = await fetchPolicyVersionList(pageId, client);
 
   const seenOlder = new Set<number>();
   const olderMeta: { number: number; createdAt: string }[] = [];
@@ -314,31 +349,11 @@ async function hydrateSinglePolicy(
     }
   }
 
-  const fetchedHistory: ConfluencePage[] = [];
-  const purgedVersions = new Set<number>();
-  if (versionsToFetch.length > 0) {
-    const historyResults = await mapWithConcurrency(
-      versionsToFetch,
-      POLICY_VERSION_CONCURRENCY,
-      (n) =>
-        getJson<ConfluencePage>(
-          `Confluence page v${n}`,
-          client.requestConfluence(
-            route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-          ),
-        ).catch((e) => {
-          // only a purged version (404) may be skipped; a 429/5xx could hide a retired-clause trap, so fail closed
-          if (e instanceof Error && /HTTP 404\)?$/.test(e.message)) {
-            purgedVersions.add(n);
-            return null;
-          }
-          throw e;
-        }),
-    );
-    for (const p of historyResults) {
-      if (p !== null) fetchedHistory.push(p);
-    }
-  }
+  const { pages: fetchedHistory, purgedVersions } = await fetchHistoricalPolicyPages(
+    pageId,
+    versionsToFetch,
+    client,
+  );
 
   const fetchedOrPurged = new Set<number>([
     ...fetchedHistory.map((p) => p.version.number),
@@ -515,7 +530,7 @@ export async function hydratePolicyPage(
   policyCache?: PolicyCache,
 ): Promise<PolicyInspection> {
   let current: ConfluencePage;
-  let versionList: { results: { number: number }[]; _links?: { next?: string } };
+  let versionList: ConfluenceVersionList;
   let versionListOk = true;
   let preloadedPriorPages: ConfluencePage[] | null = null;
 
@@ -529,22 +544,13 @@ export async function hydratePolicyPage(
       _links: cached.versionsTruncated ? { next: "cached" } : undefined,
     };
   } else {
-    [current, versionList] = await Promise.all([
-      getJson<ConfluencePage>(
-        "Confluence page",
-        client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`),
-      ),
-      getJson<{ results: { number: number }[]; _links?: { next?: string } }>(
-        "Confluence versions",
-        client.requestConfluence(
-          route`/wiki/api/v2/pages/${pageId}/versions?sort=-modified-date&limit=${String(MAX_VERSIONS)}`,
-        ),
-      ).catch((e) => {
-        if (e instanceof NeedsAuthenticationError) throw e;
-        versionListOk = false;
-        return { results: [] };
-      }),
+    const [loadedCurrent, versionRes] = await Promise.all([
+      fetchCurrentPolicyPage(pageId, client),
+      fetchPolicyVersionList(pageId, client, { tolerateErrors: true }),
     ]);
+    current = loadedCurrent;
+    versionList = versionRes.versionList;
+    versionListOk = versionRes.ok;
   }
 
   const adf = pageAdf(current);
@@ -624,26 +630,14 @@ export async function hydratePolicyPage(
   const retiredSet = new Set<string>();
   const curIds = new Set(clauses.map((c) => c.id));
   let priorHistoryComplete = versionListOk;
-  let fetchedPriorPages: (ConfluencePage | null)[] = [];
-  if (preloadedPriorPages) {
-    fetchedPriorPages = preloadedPriorPages;
-  } else if (priorNums.length > 0) {
-    fetchedPriorPages = await mapWithConcurrency(priorNums, POLICY_VERSION_CONCURRENCY, (n) =>
-      getJson<ConfluencePage>(
-        `Confluence page v${n}`,
-        client.requestConfluence(
-          route`/wiki/api/v2/pages/${pageId}?version=${String(n)}&body-format=atlas_doc_format`,
-        ),
-      ).catch((e) => {
-        if (e instanceof NeedsAuthenticationError) throw e;
-        if (!(e instanceof Error && /HTTP 404\)?$/.test(e.message))) {
-          priorHistoryComplete = false;
-        }
-        return null;
-      }),
-    );
+  let history = preloadedPriorPages;
+  if (!history) {
+    const fetched = await fetchHistoricalPolicyPages(pageId, priorNums, client, {
+      tolerateErrors: true,
+    });
+    history = fetched.pages;
+    priorHistoryComplete = versionListOk && fetched.complete;
   }
-  const history = fetchedPriorPages.filter((p): p is ConfluencePage => p !== null);
   if (policyCache && priorHistoryComplete && !policyCache.has(pageId)) {
     policyCache.set(
       pageId,
@@ -680,21 +674,8 @@ export async function hydratePolicyPage(
 
   const earlyCutoff = Boolean(previousDigest && previousDigest === currentDigest);
   const semanticChanged = Boolean(previousDigest && previousDigest !== currentDigest);
-  const capabilityGrants: Record<string, string[]> = {};
-  for (const [cap, h] of Object.entries(caps)) {
-    capabilityGrants[cap] = h.names;
-  }
-  const orphanedEscalations = [
-    ...new Set(
-      clauses
-        .filter((c) => {
-          if (!c.escalation) return false;
-          const entry = caps[`D+:${c.escalation}`];
-          return !entry || (entry.ids.length === 0 && entry.plainNames.length === 0);
-        })
-        .map((c) => c.escalation as string),
-    ),
-  ];
+  const { capabilityGrants } = deriveCapabilityGrants(caps);
+  const orphanedEscalations = findOrphanedEscalations(clauses, caps);
 
   return {
     pageId: current.id,

@@ -10,7 +10,7 @@ Shared local setup, lint, format, and verification reference for coding agents a
 Requires **Node.js `>= 22`**, **npm `>= 10`**, **Git**, and **Python 3** (zero runtime env vars, zero API keys, zero external egress).
 
 ```bash
-bash scripts/quickstart.sh          # npm ci (root + frontend), 142 smoke tests, frontend build, sets .githooks
+bash scripts/quickstart.sh          # npm ci (root + frontend), 157 smoke tests, frontend build, sets .githooks
 npm run bench -- --check            # Verifies 5/5 seed scenarios (200 runs each)
 npm --prefix frontend run dev       # Offline Demo Mode at http://localhost:5173 (Recorded Run)
 ```

@@ -14,6 +14,7 @@ import * as engine from "../../src/engine/index";
 import { verify } from "../../src/engine/index";
 import * as indexMod from "../../src/index";
 import { postAuditComment, verifyLiveOrRecorded } from "../../src/service";
+import { loadAuditReceipt, saveAuditReceipt } from "../../src/store";
 
 function doc(nodes: AdfNode[]): AdfNode {
   return { type: "doc", content: nodes };
@@ -543,9 +544,18 @@ describe("Corporate Governance & Security Audit Controls (Observations #1-#10)",
     }
   });
 
-  it("#9 detects edited Audit Stamp comments against app-owned signetgate_receipt and blocks workflow transitions via workflowValidatorHandler", async () => {
-    let savedReceipt: Record<string, unknown> | null = null;
+  it("#9 detects edited Audit Stamp comments against app-private Forge KVS receipts and blocks workflow transitions via workflowValidatorHandler", async () => {
+    const kvsStore = new Map<string, unknown>();
     let stampCommentBody: AdfNode | null = null;
+    const receiptPropertyRequests: string[] = [];
+
+    const getSpy = vi
+      .spyOn(kvs, "get")
+      .mockImplementation(async (k: string) => kvsStore.get(k) as never);
+    const setSpy = vi.spyOn(kvs, "set").mockImplementation(async (k: string, v: unknown) => {
+      kvsStore.set(k, v);
+      return undefined;
+    });
 
     const makeIssuePayload = (commentOverride?: AdfNode) => ({
       key: "FIN-90",
@@ -582,16 +592,11 @@ describe("Corporate Governance & Security Audit Controls (Observations #1-#10)",
     });
 
     const appSpy = vi.spyOn(api, "asApp").mockReturnValue({
-      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
+      requestJira: async (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
-        if (u.includes("signetgate_receipt") && opts?.method === "PUT") {
-          savedReceipt = JSON.parse(opts.body ?? "{}") as Record<string, unknown>;
-          return { ok: true, status: 200, json: async () => ({}) };
-        }
         if (u.includes("signetgate_receipt")) {
-          return savedReceipt
-            ? { ok: true, status: 200, json: async () => ({ value: savedReceipt }) }
-            : { ok: false, status: 404, json: async () => ({}) };
+          receiptPropertyRequests.push(u);
+          return { ok: false, status: 404, json: async () => ({}) };
         }
         return { ok: true, status: 200, json: async () => makeIssuePayload() };
       },
@@ -626,7 +631,8 @@ describe("Corporate Governance & Security Audit Controls (Observations #1-#10)",
     try {
       const posted = await postAuditComment("FIN-90");
       expect(posted.ok).toBe(true);
-      expect(savedReceipt).not.toBeNull();
+      expect(kvsStore.get("audit-receipt:FIN-90")).toBeDefined();
+      expect(receiptPropertyRequests).toEqual([]);
       expect(stampCommentBody).not.toBeNull();
 
       // Untampered stamp comment -> receiptTampered is false
@@ -638,6 +644,7 @@ describe("Corporate Governance & Security Audit Controls (Observations #1-#10)",
       activeCommentOverride = doc([p("SignetGate Audit Stamp — VERIFIED (forged edit)")]);
       const tamperedVerify = await verifyLiveOrRecorded("FIN-90", true);
       expect((tamperedVerify as unknown as Record<string, unknown>).receiptTampered).toBe(true);
+      expect(receiptPropertyRequests).toEqual([]);
 
       // Workflow validator blocks transition on BLOCKED issue
       const validator = (indexMod as Record<string, unknown>).workflowValidatorHandler as
@@ -650,6 +657,8 @@ describe("Corporate Governance & Security Audit Controls (Observations #1-#10)",
       expect(vRes.result).toBe(false);
       expect(vRes.errorMessage).toMatch(/BLOCKED/);
     } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
       appSpy.mockRestore();
       userSpy.mockRestore();
     }
@@ -1150,8 +1159,16 @@ describe("Regression suite (fixes #1-#4, #6-#9, #11)", () => {
   });
 
   it("fix #11 avoids false receiptTampered when commentsTruncated hides the stamp and detects payloadDigest edits", async () => {
-    let savedReceipt: Record<string, unknown> | null = null;
+    const kvsStore = new Map<string, unknown>();
     let stampText = "";
+
+    const getSpy = vi
+      .spyOn(kvs, "get")
+      .mockImplementation(async (k: string) => kvsStore.get(k) as never);
+    const setSpy = vi.spyOn(kvs, "set").mockImplementation(async (k: string, v: unknown) => {
+      kvsStore.set(k, v);
+      return undefined;
+    });
 
     const makeIssuePayload = (opts: { totalComments: number; comments: unknown[] }) => ({
       key: "FIN-111",
@@ -1180,19 +1197,7 @@ describe("Regression suite (fixes #1-#4, #6-#9, #11)", () => {
     let currentIssuePayload = makeIssuePayload({ totalComments: 1, comments: [baseComment] });
 
     const appSpy = vi.spyOn(api, "asApp").mockReturnValue({
-      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
-        const u = String((r as { value?: string }).value ?? r);
-        if (u.includes("signetgate_receipt") && opts?.method === "PUT") {
-          savedReceipt = JSON.parse(opts.body ?? "{}") as Record<string, unknown>;
-          return { ok: true, status: 200, json: async () => ({}) };
-        }
-        if (u.includes("signetgate_receipt")) {
-          return savedReceipt
-            ? { ok: true, status: 200, json: async () => ({ value: savedReceipt }) }
-            : { ok: false, status: 404, json: async () => ({}) };
-        }
-        return { ok: true, status: 200, json: async () => currentIssuePayload };
-      },
+      requestJira: async () => ({ ok: true, status: 200, json: async () => currentIssuePayload }),
       requestConfluence: async (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
         if (u.includes("/versions"))
@@ -1232,7 +1237,10 @@ describe("Regression suite (fixes #1-#4, #6-#9, #11)", () => {
     try {
       const posted = await postAuditComment("FIN-111");
       expect(posted.ok).toBe(true);
-      expect(savedReceipt).not.toBeNull();
+      const savedReceipt = kvsStore.get("audit-receipt:FIN-111") as
+        | Record<string, unknown>
+        | undefined;
+      expect(savedReceipt).toBeDefined();
       const origPayloadDigest = String(savedReceipt!.payloadDigest).slice(0, 12);
 
       // Stamp comment missing while total > 200 (commentsTruncated) -> NOT falsely flagged tampered
@@ -1259,6 +1267,175 @@ describe("Regression suite (fixes #1-#4, #6-#9, #11)", () => {
       const tamperedDigestVerify = await verifyLiveOrRecorded("FIN-111", true);
       expect(tamperedDigestVerify.receiptTampered).toBe(true);
     } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+      appSpy.mockRestore();
+      userSpy.mockRestore();
+    }
+  });
+
+  it("keeps receiptTampered true when Jira issue property signetgate_receipt is deleted or forged and validates KVS records", async () => {
+    const kvsStore = new Map<string, unknown>();
+    const jiraIssueProperties = new Map<string, unknown>();
+    let activeCommentOverride: AdfNode | undefined;
+
+    const getSpy = vi
+      .spyOn(kvs, "get")
+      .mockImplementation(async (k: string) => kvsStore.get(k) as never);
+    const setSpy = vi.spyOn(kvs, "set").mockImplementation(async (k: string, v: unknown) => {
+      kvsStore.set(k, v);
+      return undefined;
+    });
+
+    const makeIssuePayload = (commentOverride?: AdfNode) => ({
+      key: "FIN-90",
+      fields: {
+        summary: "Wire release",
+        reporter: { accountId: "req-1", displayName: "Dana" },
+        labels: ["sec:treasury-confidential"],
+        description: doc([
+          p("amount_usd: $12,000,000"),
+          p("payment_type: interest"),
+          p("https://site.test/wiki/spaces/TREAS/pages/4096001/SOP"),
+        ]),
+        comment: {
+          comments: [
+            {
+              id: "c-1",
+              author: { accountId: "app-1", displayName: "Bob" },
+              created: "2026-12-05T10:00:00.000Z",
+              body: doc([p("Approved")]),
+            },
+            ...(commentOverride
+              ? [
+                  {
+                    id: "c-stamp-99",
+                    author: { accountId: "app-1", displayName: "Bob" },
+                    created: "2026-12-05T10:02:00.000Z",
+                    body: commentOverride,
+                  },
+                ]
+              : []),
+          ],
+        },
+      },
+    });
+
+    const appSpy = vi.spyOn(api, "asApp").mockReturnValue({
+      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const propMatch = u.match(/\/issue\/([^/]+)\/properties\/([^/?]+)/);
+        if (propMatch) {
+          const propKey = `${propMatch[1]}:${propMatch[2]}`;
+          if (opts?.method === "PUT") {
+            jiraIssueProperties.set(propKey, JSON.parse(opts.body ?? "{}"));
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+          if (opts?.method === "DELETE") {
+            jiraIssueProperties.delete(propKey);
+            return { ok: true, status: 204, json: async () => ({}) };
+          }
+          return jiraIssueProperties.has(propKey)
+            ? {
+                ok: true,
+                status: 200,
+                json: async () => ({ value: jiraIssueProperties.get(propKey) }),
+              }
+            : { ok: false, status: 404, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => makeIssuePayload(activeCommentOverride) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions"))
+          return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => basePolicyPage() };
+      },
+    } as never);
+
+    const userSpy = vi.spyOn(api, "asUser").mockReturnValue({
+      requestJira: async (r: unknown, opts?: { method?: string; body?: string }) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/comment") && opts?.method === "POST") {
+          return { ok: true, status: 201, json: async () => ({ id: "c-stamp-99" }) };
+        }
+        if (u.includes("/remotelink")) return { ok: true, status: 200, json: async () => [] };
+        return { ok: true, status: 200, json: async () => makeIssuePayload(activeCommentOverride) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions"))
+          return { ok: true, status: 200, json: async () => ({ results: [{ number: 1 }] }) };
+        return { ok: true, status: 200, json: async () => basePolicyPage() };
+      },
+    } as never);
+
+    try {
+      // 1. Stamp issue via real entry point
+      const posted = await postAuditComment("FIN-90");
+      expect(posted.ok).toBe(true);
+      expect(kvsStore.has("audit-receipt:FIN-90")).toBe(true);
+      expect(jiraIssueProperties.has("FIN-90:signetgate_receipt")).toBe(false);
+
+      // 2. Tamper with the Audit Stamp comment text
+      activeCommentOverride = doc([
+        p(
+          "SignetGate Audit Stamp — VERIFIED | receipt=0000000000000000 | policy=111111111111 | payload=222222222222",
+        ),
+      ]);
+
+      // 3. Simulate Jira user DELETE on /rest/api/3/issue/FIN-90/properties/signetgate_receipt
+      jiraIssueProperties.delete("FIN-90:signetgate_receipt");
+      const afterDelete = await verifyLiveOrRecorded("FIN-90", true);
+      expect(afterDelete.receiptTampered).toBe(true);
+
+      // 4. Simulate Jira user forged PUT on /rest/api/3/issue/FIN-90/properties/signetgate_receipt
+      jiraIssueProperties.set("FIN-90:signetgate_receipt", {
+        issueKey: "FIN-90",
+        commentId: "c-stamp-99",
+        verdict: "verified",
+        policyPageId: "4096001",
+        policyVersion: 1,
+        policyDigest: "111111111111",
+        payloadDigest: "222222222222",
+        receiptHash: "0000000000000000",
+        stampedAt: "2026-12-05T10:02:00.000Z",
+      });
+      const afterForge = await verifyLiveOrRecorded("FIN-90", true);
+      expect(afterForge.receiptTampered).toBe(true);
+
+      // 5. Never fall back to Jira issue properties when KVS entry is missing or malformed
+      kvsStore.delete("audit-receipt:FIN-90");
+      expect(await loadAuditReceipt("FIN-90")).toBeNull();
+      kvsStore.set("audit-receipt:FIN-90", { commentId: "c-stamp-99" });
+      expect(await loadAuditReceipt("FIN-90")).toBeNull();
+      kvsStore.set("audit-receipt:FIN-90", { receiptHash: "0000000000000000" });
+      expect(await loadAuditReceipt("FIN-90")).toBeNull();
+
+      // 6. KVS write failure logs a warning without throwing
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      setSpy.mockRejectedValueOnce(new Error("kvs unavailable"));
+      try {
+        await expect(
+          saveAuditReceipt("FIN-90", {
+            issueKey: "FIN-90",
+            commentId: "c-stamp-99",
+            verdict: "blocked",
+            policyPageId: "4096001",
+            policyVersion: 1,
+            policyDigest: "abc123456789",
+            payloadDigest: "def123456789",
+            receiptHash: "0123456789abcdef",
+            stampedAt: "2026-12-05T10:02:00.000Z",
+          }),
+        ).resolves.toBeUndefined();
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
       appSpy.mockRestore();
       userSpy.mockRestore();
     }
