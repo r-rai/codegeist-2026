@@ -1,6 +1,7 @@
 # SignetGate — Devpost Submission Copy
 
-**Forge Installation Link:** Pending final Developer Console sharing URL (inserted before final Devpost submit)
+**Forge Installation Link:** Developer Console sharing link (production `v4.7.0`, Jira + Confluence), entered on the Devpost form
+**Source:** https://github.com/r-rai/codegeist-2026
 **Demo Video (YouTube):** Pending final public YouTube URL under 5:00 (inserted before final Devpost submit)
 **Category:** Apps for Business Teams · **Bonus Prize:** Best Agents (Rovo)
 
@@ -26,7 +27,7 @@ SignetGate runs a pure, zero-dependency TypeScript verification kernel inside At
 
 - **Native + Forgiving Hydration:** Reads Jira custom fields (`customfield_*` mapped via `names`), changelog edit history (`TOCTOU` post-approval payload tampering detection), clause-referenced Jira fields, `Field | Value` tables or `key: value` lines, `Cites:` tokens, plain secrecy labels, and each author's latest `Approved` / `Revoked` comment ordered by `max(created, updated)` (with blockquote and negation spoofing guards) against full Confluence page version history within a shared `10s` deadline. Rejects personal Confluence spaces (`~*`), multiple ambiguous policy links, non-USD `*_usd` amounts, and comma-decimal ambiguities.
 - **Enterprise Corporate Governance & Tamper Evidence:** Enforces **strict Maker-Checker** (`reporter !== approver`), optional **dual-control quorum** (`Governance | dual-control`), current-digest override binding (stale overrides stay **Blocked**), full SHA-256 digests covering clauses + `Capability | Holders` + `Release target` + payload, app-owned `signetgate_receipt` comment tamper detection, and a native **`jira:workflowValidator`** transition gate.
-- **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `<1 ms` deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `86/86` smoke, contract, and governance tests.
+- **Deterministic Proof (`$0` Product LLM):** Reproduces `5/5` benchmark scenarios at `<1 ms` deterministic kernel latency (`docs/assets/bench.json`, excluding Atlassian REST fetch) and passes `141/141` smoke, contract, and governance tests (`docs/assets/smoke-report.json`).
 - **Closed-Loop Governance:** Leads can preview safe limits in the **What-if simulator**, copy an executive escalation memo, or post a SHA-256 **Audit Stamp** directly as a Jira comment.
 
 ---
