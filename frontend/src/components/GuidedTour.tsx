@@ -1,93 +1,65 @@
 import { useEffect } from "react";
+import {
+  hasCompletedTour,
+  isElementVisible,
+  markTourCompleted,
+  TOUR_STEPS,
+  TOUR_STORAGE_KEY,
+  type TourStep,
+  type TourStepId,
+} from "../lib/tour";
 
-export type TourStepId = "verdict" | "melange" | "simulator" | "proof";
-
-export interface TourStep {
-  id: TourStepId;
-  title: string;
-  body: string;
-}
-
-export const TOUR_STORAGE_KEY = "signetgate.tour.v1";
-
-export const TOUR_STEPS: TourStep[] = [
-  {
-    id: "verdict",
-    title: "Live Verdict & Maker-Checker Gate",
-    body: "See instantly whether a ticket is Verified, Stale, Blocked, or Unverified against its Confluence policy. Strict Maker-Checker rejects self-approvals by the ticket reporter and routes overrides to the right committee.",
-  },
-  {
-    id: "melange",
-    title: "Side-by-Side Policy vs. Ticket Check",
-    body: "Broken policy rules appear directly beside the ticket values with exact dollar or day deltas and shadowed-rule diagnostics. Use Open policy to jump straight into the governing Confluence page.",
-  },
-  {
-    id: "simulator",
-    title: "Counterfactual What-If Simulator",
-    body: "Drag the slider or click Test limit to preview where the deterministic verdict flips in under a millisecond—without editing Jira or invoking an LLM.",
-  },
-  {
-    id: "proof",
-    title: "Audit Trail & Technical Provenance",
-    body: "Expand Verification details to review formatted ticket fields, approval authority, and policy revision history—with cryptographic digests available inside the opt-in technical provenance section.",
-  },
-];
-
-export function hasCompletedTour(): boolean {
-  try {
-    return (
-      typeof window !== "undefined" && window.localStorage.getItem(TOUR_STORAGE_KEY) === "done"
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function markTourCompleted(): void {
-  try {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(TOUR_STORAGE_KEY, "done");
-    }
-  } catch {
-    // Ignore storage failures in restricted iframe sandboxes.
-  }
-}
+export {
+  hasCompletedTour,
+  markTourCompleted,
+  TOUR_STEPS,
+  TOUR_STORAGE_KEY,
+  type TourStep,
+  type TourStepId,
+};
 
 interface GuidedTourProps {
   open: boolean;
+  steps?: TourStep[];
   stepIndex: number;
   onStepChange: (nextIndex: number) => void;
   onClose: () => void;
 }
 
 /**
- * First-time interactive 4-step guided tour with keyboard Esc support, safe localStorage persistence,
- * and automatic target spotlighting that works cleanly from 360px Jira sidebars to 1440px desktops.
+ * Opt-in interactive guided tour with keyboard Esc support, resilient storage persistence,
+ * dynamic step filtering, and visibility-checked target spotlighting.
  */
-export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTourProps) {
-  const safeIndex = Math.min(Math.max(stepIndex, 0), TOUR_STEPS.length - 1);
-  const step = TOUR_STEPS[safeIndex];
+export function GuidedTour({
+  open,
+  steps = TOUR_STEPS,
+  stepIndex,
+  onStepChange,
+  onClose,
+}: GuidedTourProps) {
+  const safeIndex = steps.length > 0 ? Math.min(Math.max(stepIndex, 0), steps.length - 1) : 0;
+  const step = steps[safeIndex];
   const isFirst = safeIndex === 0;
-  const isLast = safeIndex === TOUR_STEPS.length - 1;
+  const isLast = safeIndex === steps.length - 1;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !step) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, step, onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !step) return;
     const el = document.querySelector(`[data-tour="${step.id}"]`);
-    if (el && typeof el.scrollIntoView === "function") {
+    if (el && isElementVisible(el) && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ behavior: "smooth", block: step.id === "proof" ? "start" : "center" });
     }
-  }, [open, step.id]);
+  }, [open, step]);
 
-  if (!open) return null;
+  if (!open || !step) return null;
 
   return (
     <aside
@@ -98,7 +70,7 @@ export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTou
     >
       <div className="sg-tour-top">
         <span className="sg-tour-badge">
-          Guided tour · {safeIndex + 1} / {TOUR_STEPS.length}
+          Guided tour · {safeIndex + 1} / {steps.length}
         </span>
         <button type="button" className="sg-tour-skip" onClick={onClose}>
           Skip tour
@@ -110,7 +82,7 @@ export function GuidedTour({ open, stepIndex, onStepChange, onClose }: GuidedTou
 
       <div className="sg-tour-footer">
         <fieldset className="sg-tour-dots" aria-label="Tour steps">
-          {TOUR_STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <button
               key={s.id}
               type="button"
