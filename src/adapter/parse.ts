@@ -733,6 +733,44 @@ export function escalationCapsOf(versions: PolicyVersion[]): Set<string> {
   );
 }
 
+/** Project capability grant display names, optionally excluding a reporter under strict Maker-Checker. */
+export function deriveCapabilityGrants(
+  caps: Record<string, CapabilityHolders>,
+  opts?: { excludeAccountId?: string; escalationCaps?: ReadonlySet<string> },
+): { capabilityGrants: Record<string, string[]>; selfOverrideSuppressed: boolean } {
+  const capabilityGrants: Record<string, string[]> = {};
+  const excludeId = opts?.excludeAccountId;
+  let selfOverrideSuppressed = false;
+  for (const [cap, h] of Object.entries(caps)) {
+    if (excludeId && h.ids.includes(excludeId)) {
+      if (opts.escalationCaps?.has(cap)) selfOverrideSuppressed = true;
+      const mentions = h.mentions.filter((m) => m.id !== excludeId).map((m) => m.name);
+      capabilityGrants[cap] = [...new Set([...mentions, ...h.plainNames])];
+    } else {
+      capabilityGrants[cap] = h.names;
+    }
+  }
+  return { capabilityGrants, selfOverrideSuppressed };
+}
+
+/** Deduplicated clause escalations whose `D+:<escalation>` capability has no declared holders. */
+export function findOrphanedEscalations(
+  clauses: PolicyClause[],
+  caps: Record<string, CapabilityHolders>,
+): string[] {
+  return [
+    ...new Set(
+      clauses
+        .filter((c) => {
+          if (!c.escalation) return false;
+          const entry = caps[`D+:${c.escalation}`];
+          return !entry || (entry.ids.length === 0 && entry.plainNames.length === 0);
+        })
+        .map((c) => c.escalation as string),
+    ),
+  ];
+}
+
 export type Assembled =
   | {
       request: ApprovalRequest;
@@ -865,34 +903,14 @@ export function assemble(
     versions.sort((a, b) => a.version - b.version);
   }
 
-  const capabilityGrants: Record<string, string[]> = {};
-  const escalationCaps = escalationCapsOf(versions);
-  const reporterId = issue.fields.reporter?.accountId;
-  let selfOverrideSuppressed = false;
-
   // Strict Maker-Checker: exclude the reporter from eligible approvers on all capabilities.
-  for (const [cap, h] of Object.entries(caps)) {
-    if (reporterId && h.ids.includes(reporterId)) {
-      if (escalationCaps.has(cap)) selfOverrideSuppressed = true;
-      const filteredMentions = h.mentions.filter((m) => m.id !== reporterId).map((m) => m.name);
-      capabilityGrants[cap] = [...new Set([...filteredMentions, ...h.plainNames])];
-    } else {
-      capabilityGrants[cap] = h.names;
-    }
-  }
+  const { capabilityGrants, selfOverrideSuppressed } = deriveCapabilityGrants(caps, {
+    excludeAccountId: issue.fields.reporter?.accountId,
+    escalationCaps: escalationCapsOf(versions),
+  });
 
   const currentClauses = versions[versions.length - 1]?.clauses ?? [];
-  const orphanedEscalations = [
-    ...new Set(
-      currentClauses
-        .filter((c) => {
-          if (!c.escalation) return false;
-          const entry = caps[`D+:${c.escalation}`];
-          return !entry || (entry.ids.length === 0 && entry.plainNames.length === 0);
-        })
-        .map((c) => c.escalation as string),
-    ),
-  ];
+  const orphanedEscalations = findOrphanedEscalations(currentClauses, caps);
 
   const clauseFields = new Set(currentClauses.map((c) => c.field));
   const latestEditMs = latestPayloadEditMs(issue, clauseFields);
