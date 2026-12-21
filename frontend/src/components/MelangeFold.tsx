@@ -15,7 +15,7 @@ interface MelangeFoldProps {
   policyTitle: string;
   payload: Record<string, Scalar>;
   policyPageUrl?: string;
-  onOpenAnchor?: (url: string) => void;
+  onOpenAnchor?: (url: string, trigger?: HTMLElement | null) => void;
 }
 
 function describeMismatchDelta(witness: ClauseWitness): string {
@@ -82,7 +82,7 @@ export function MelangeFold({
                 href={policyPageUrl}
                 onClick={(e) => {
                   e.preventDefault();
-                  onOpenAnchor(policyPageUrl);
+                  onOpenAnchor(policyPageUrl, e.currentTarget);
                 }}
               >
                 Open policy ↗
@@ -124,7 +124,7 @@ export function MelangeFold({
                           href={clauseLink(policyPageUrl, w.clauseId)}
                           onClick={(e) => {
                             e.preventDefault();
-                            onOpenAnchor(clauseLink(policyPageUrl, w.clauseId));
+                            onOpenAnchor(clauseLink(policyPageUrl, w.clauseId), e.currentTarget);
                           }}
                         >
                           {anchor.length > 0 ? `#${anchor}` : `View ${w.clauseId} ↗`}

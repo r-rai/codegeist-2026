@@ -1,5 +1,5 @@
 import type { PolicyClause, Scalar, Verdict } from "@signet/engine";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PolicyInspection } from "../../../src/adapter/hydrate";
 import {
   formatCapabilityLabel,
@@ -8,6 +8,7 @@ import {
   formatScalar,
 } from "../../../src/presentation";
 import { toUserError, type UserErrorInfo, validateHttpsUrl } from "../lib/errorRecovery";
+import { DismissibleAlert } from "./DismissibleAlert";
 import { LiveAnnouncer, useLiveAnnouncer } from "./LiveAnnouncer";
 
 type ForgeBridge = typeof import("@forge/bridge");
@@ -50,6 +51,8 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const [inserting, setInserting] = useState(false);
   const [error, setError] = useState<UserErrorInfo | null>(null);
   const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
+  const linkErrorTriggerRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const { polite, assertive, announce } = useLiveAnnouncer();
 
   useEffect(() => {
@@ -102,8 +105,10 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
   const ins = data?.inspection;
   const siteOrigin = ins?.pageUrl?.match(/^https:\/\/[^/]+/i)?.[0];
 
-  async function openJiraIssue(issueKey: string) {
+  async function openJiraIssue(issueKey: string, trigger?: HTMLElement | null) {
     if (!siteOrigin) return;
+    linkErrorTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const rawUrl = `${siteOrigin}/browse/${encodeURIComponent(issueKey)}`;
     const validated = validateHttpsUrl(rawUrl);
     if (!validated.ok) {
@@ -176,22 +181,19 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
       )}
 
       {linkError && (
-        <div className="sg-alert sg-alert-row" role="alert">
+        <DismissibleAlert
+          onDismiss={() => setLinkError(null)}
+          returnFocusTo={linkErrorTriggerRef}
+          fallbackFocusTo={mainRef}
+        >
           <div className="sg-alert-body">
             <span>{linkError.message}</span>
             {linkError.url && <code className="sg-link-error-url">{linkError.url}</code>}
           </div>
-          <button
-            type="button"
-            className="sg-btn sg-btn-secondary sg-btn-compact"
-            onClick={() => setLinkError(null)}
-          >
-            Dismiss
-          </button>
-        </div>
+        </DismissibleAlert>
       )}
 
-      <main className="sg-main">
+      <main ref={mainRef} tabIndex={-1} className="sg-main">
         {loading && !data ? (
           <div className="sg-loading" role="status" aria-live="polite">
             Analyzing Confluence policy rules and Jira blast radius…
@@ -279,7 +281,7 @@ export function ConfluencePolicyView({ pageId, bridge }: Props) {
                             href={`${siteOrigin}/browse/${encodeURIComponent(item.key)}`}
                             onClick={(e) => {
                               e.preventDefault();
-                              void openJiraIssue(item.key);
+                              void openJiraIssue(item.key, e.currentTarget);
                             }}
                           >
                             {item.key} ↗

@@ -14,6 +14,18 @@ const compactVerdictTsx = readFileSync(
   resolve(ROOT, "frontend/src/components/CompactVerdictView.tsx"),
   "utf8",
 );
+const quickSetupTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/QuickSetupCard.tsx"),
+  "utf8",
+);
+const confluencePolicyTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ConfluencePolicyView.tsx"),
+  "utf8",
+);
+const manualCopyTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ManualCopyFallback.tsx"),
+  "utf8",
+);
 
 function parseHexToken(css: string, tokenName: string): string {
   const re = new RegExp(`${tokenName}:\\s*(#[0-9a-fA-F]{6})\\s*;`);
@@ -69,6 +81,8 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
       /\.sg-tab\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
       /\.sg-field-tab\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
       /\.sg-input\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
+      /\.sg-manual-copy-textarea\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
+      /\.sg-manual-copy-textarea\s*\{[^}]*background:\s*var\(--surface\)/,
       /\.sg-policy-hit-btn\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
     ];
     for (const pattern of interactiveSelectors) {
@@ -87,6 +101,19 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
     expect(block).toContain("CanvasText");
     expect(block).toContain("Highlight");
     expect(block).toContain(".sg-scent-bar");
+    expect(block).toContain(".sg-manual-copy-textarea");
+    expect(block).toContain(".sg-manual-copy-textarea:focus-visible");
+  });
+
+  it("uses shared DismissibleAlert and ManualCopyFallback across all four dismissible alert sites", () => {
+    expect(appTsx).toContain("<ManualCopyFallback");
+    expect(appTsx).toContain("<DismissibleAlert");
+    expect(appTsx).not.toContain("sg-manual-copy-textarea");
+    expect(quickSetupTsx).toContain("<ManualCopyFallback");
+    expect(quickSetupTsx).not.toContain("sg-manual-copy-textarea");
+    expect(confluencePolicyTsx).toContain("<DismissibleAlert");
+    expect(manualCopyTsx).toContain("<DismissibleAlert");
+    expect(manualCopyTsx).toContain("sg-manual-copy-textarea");
   });
 
   it("uses shared VerdictIndicator in scenario tabs and sparkline legend, and adds sr-only prefixes to approval chips", () => {

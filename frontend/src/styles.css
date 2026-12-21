@@ -1736,9 +1736,9 @@ html.sg-tour-open {
   width: 100%;
   min-height: 96px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
@@ -1753,6 +1753,7 @@ html.sg-tour-open {
 
 @media (forced-colors: active) {
   .sg-input,
+  .sg-manual-copy-textarea,
   .sg-btn,
   .sg-btn-primary,
   .sg-btn-secondary,
@@ -1773,6 +1774,7 @@ html.sg-tour-open {
   .sg-field-tab:focus-visible,
   .sg-policy-hit-btn:focus-visible,
   .sg-input:focus-visible,
+  .sg-manual-copy-textarea:focus-visible,
   .sg-scent-range:focus-visible,
   .sg-tour-dot:focus-visible,
   .sg-tour-skip:focus-visible {

@@ -3,6 +3,7 @@ import { type FallbackKind, inferFallbackKind, NO_PAGE_ACCESS } from "../../../s
 import { copyTextSafely, markdownTablesToHtml } from "../lib/clipboard";
 import { isConsentError as isConsentErrorCheck, toUserError } from "../lib/errorRecovery";
 import type { Politeness } from "./LiveAnnouncer";
+import { ManualCopyFallback } from "./ManualCopyFallback";
 
 const CONFLUENCE_POLICY_TEMPLATE = `| Clause | Field | Operator | Value | Escalation | Section |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -88,6 +89,9 @@ export function QuickSetupCard({
   const [hits, setHits] = useState<PolicySearchHit[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const policyCopyBtnRef = useRef<HTMLButtonElement | null>(null);
+  const fieldsCopyBtnRef = useRef<HTMLButtonElement | null>(null);
+  const setupSummaryRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -183,35 +187,20 @@ export function QuickSetupCard({
   }
 
   const manualCopyFallback = manualCopy && (
-    <div className="sg-manual-copy-box sg-mt-8" role="alert">
-      <div className="sg-manual-copy-head">
-        <span>
-          Automatic copying is blocked in this browser frame. Select the {manualCopy.label} below
-          and press Ctrl+C / Cmd+C to copy manually.
-        </span>
-        <button
-          type="button"
-          className="sg-btn sg-btn-secondary sg-btn-compact"
-          onClick={() => setManualCopy(null)}
-        >
-          Dismiss
-        </button>
-      </div>
-      <textarea
-        readOnly
-        className="sg-manual-copy-textarea"
-        aria-label={`${manualCopy.label} for manual copy`}
-        value={manualCopy.text}
-        rows={6}
-        onFocus={(e) => e.currentTarget.select()}
-        onClick={(e) => e.currentTarget.select()}
-      />
-    </div>
+    <ManualCopyFallback
+      className="sg-mt-8"
+      label={manualCopy.label}
+      ariaLabel={`${manualCopy.label} for manual copy`}
+      text={manualCopy.text}
+      onDismiss={() => setManualCopy(null)}
+      returnFocusTo={manualCopy.which === "policy" ? policyCopyBtnRef : fieldsCopyBtnRef}
+      fallbackFocusTo={setupSummaryRef}
+    />
   );
 
   return (
     <details className="sg-setup-card" open={defaultOpen}>
-      <summary className="sg-setup-summary">
+      <summary ref={setupSummaryRef} className="sg-setup-summary">
         <span>
           {isConsentError
             ? "One-time Jira & Confluence permission needed"
@@ -337,6 +326,7 @@ export function QuickSetupCard({
               <summary className="sg-muted">Or copy manual templates</summary>
               <div className="sg-setup-actions sg-mt-8">
                 <button
+                  ref={policyCopyBtnRef}
                   type="button"
                   className="sg-btn sg-btn-secondary"
                   onClick={() =>
@@ -348,6 +338,7 @@ export function QuickSetupCard({
                     : "Copy Confluence policy table"}
                 </button>
                 <button
+                  ref={fieldsCopyBtnRef}
                   type="button"
                   className="sg-btn sg-btn-secondary"
                   onClick={() => void handleCopy("fields", JIRA_FIELDS_TEMPLATE)}
@@ -370,6 +361,7 @@ export function QuickSetupCard({
             </ol>
             <div className="sg-setup-actions">
               <button
+                ref={policyCopyBtnRef}
                 type="button"
                 className="sg-btn sg-btn-secondary"
                 onClick={() =>
@@ -379,6 +371,7 @@ export function QuickSetupCard({
                 {copiedWhich === "policy" ? "Copied policy table" : "Copy Confluence policy table"}
               </button>
               <button
+                ref={fieldsCopyBtnRef}
                 type="button"
                 className="sg-btn sg-btn-secondary"
                 onClick={() => void handleCopy("fields", JIRA_FIELDS_TEMPLATE)}
