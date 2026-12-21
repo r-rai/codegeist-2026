@@ -187,7 +187,9 @@ The video may run up to 4:59. It is built as this tight 120s core, followed by a
     1. `unverified` if the policy has no versions or the request has no approvals (CP1 review ruling).
     2. `blocked` if `!difcProof.ok || honeyReport.tripped || witnesses.some(w => !w.endorsed)`. A violated clause with no `escalation` tag can never be endorsed.
     3. `stale` if `stalenessProof.stale`.
-    4. Otherwise `verified`.
+    4. `blocked` if `!difcProof.ok` only because required override tags have no holder on the policy (`difcProof.unassignedPlus`, flagged as "no override approver set on the policy"). Fail closed: such a ticket never reaches `verified`.
+    5. Otherwise `verified`.
+  - Rule 2's `!difcProof.ok` covers every missing tag that has at least one listed holder; unassigned tags are deferred to rule 4 so an outdated approval still reads `stale`.
   - `policyDiffProof.ok` is `witnesses.length === 0`. A witness is `endorsed` when an approver holds `D+:<clause.escalation>`.
   - Staleness compares the **oldest** approval's `policyVersion` against the current version.
 - **Live Adapter (CP2, frozen mapping so seed and live share one contract):**

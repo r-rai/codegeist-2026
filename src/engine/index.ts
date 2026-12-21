@@ -295,6 +295,11 @@ export async function verify(
     }
   }
   const difcOk = missingPlus.length === 0 && missingMinus.length === 0;
+  // Override required but the policy names no (non-reporter) holder: a policy discrepancy, not a missing sign-off.
+  const unassignedPlus = missingPlus.filter(
+    (tag) => (policy.capabilityGrants[`D+:${tag}`] ?? []).length === 0,
+  );
+  const difcRealFail = missingMinus.length > 0 || missingPlus.length > unassignedPlus.length;
 
   // 4. Honeywords Honeychecker over retired clauses from prior versions
   const currentClauseIds = new Set(currentVer.clauses.map((c) => c.id));
@@ -339,10 +344,12 @@ export async function verify(
   let verdict: Verdict = "verified";
   if (request.approvals.length === 0) {
     verdict = "unverified"; // precedence #1 (CP1 review ruling); proofs above still render
-  } else if (!difcOk || finalHoneyTripped || !quorumOk || witnesses.some((w) => !w.endorsed)) {
+  } else if (difcRealFail || finalHoneyTripped || !quorumOk || witnesses.some((w) => !w.endorsed)) {
     verdict = "blocked";
   } else if (stale) {
     verdict = "stale";
+  } else if (!difcOk) {
+    verdict = "blocked"; // fail closed: an override nobody can grant never verifies
   }
 
   return {
@@ -353,6 +360,7 @@ export async function verify(
       missingPlus,
       missingMinus,
       eligibleGroups,
+      ...(unassignedPlus.length > 0 ? { unassignedPlus } : {}),
     },
     policyDiffProof: {
       ok: policyDiffOk,

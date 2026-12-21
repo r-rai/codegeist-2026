@@ -90,6 +90,11 @@ export function formatActionSummary(ctx: SummaryContext, report: VerificationRep
       `Missing Override Approvals: ${report.difcProof.missingPlus.map(formatCapabilityLabel).join(", ")}`,
     );
   }
+  if (report.difcProof.unassignedPlus?.length) {
+    lines.push(
+      `Policy discrepancy: no override approver set on the policy for ${report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}`,
+    );
+  }
   if (report.difcProof.missingMinus.length > 0) {
     lines.push(
       `Missing Data-Access Clearances: ${report.difcProof.missingMinus.map(formatCapabilityLabel).join(", ")}`,
@@ -175,6 +180,11 @@ export function formatEscalationBrief(
       `- Why sign-off is stale: approved on ${signedLabel}; policy rules changed in v${s.currentVersion}.`,
     );
   }
+  if (report.difcProof.unassignedPlus?.length) {
+    lines.push(
+      `Next step: the policy owner must name an override approver for ${report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")} (no override approver set on the policy).`,
+    );
+  }
   if (report.difcProof.eligibleGroups.length > 0) {
     lines.push(
       `Next step: request override sign-off from ${report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}.`,
@@ -213,6 +223,11 @@ export function formatAuditStampAdf(
   } else if (s.earlyCutoff) {
     bullets.push(
       `Text edit only: Policy v${s.approvedVersion} -> v${s.currentVersion} (rules unchanged)`,
+    );
+  }
+  if (report.difcProof.unassignedPlus?.length) {
+    bullets.push(
+      `No override approver set on the policy for: ${report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}`,
     );
   }
   if (report.difcProof.eligibleGroups.length > 0) {
