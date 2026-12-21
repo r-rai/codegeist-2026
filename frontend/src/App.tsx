@@ -22,12 +22,7 @@ import {
 import { type FallbackKind, formatEscalationBrief } from "../../src/summary";
 import { CompactVerdictView } from "./components/CompactVerdictView";
 import { ConfluencePolicyView } from "./components/ConfluencePolicyView";
-import {
-  GuidedTour,
-  hasCompletedTour,
-  markTourCompleted,
-  TOUR_STEPS,
-} from "./components/GuidedTour";
+import { GuidedTour, markTourCompleted } from "./components/GuidedTour";
 import { LiveAnnouncer, useLiveAnnouncer } from "./components/LiveAnnouncer";
 import { LiveRecoveryBanner } from "./components/LiveRecoveryBanner";
 import { MelangeFold } from "./components/MelangeFold";
@@ -50,6 +45,7 @@ import {
   pickPrimaryCallout,
   resolveEffectiveFallbackKind,
 } from "./lib/surface";
+import { getActiveTourSteps, hasSimulatableNumericField } from "./lib/tour";
 
 type ForgeBridge = typeof import("@forge/bridge");
 
@@ -198,10 +194,10 @@ export default function App() {
   const [postedStateKey, setPostedStateKey] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
-  const tourAutoStartedRef = useRef(false);
   const tourTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<{ message: string; url: string } | null>(null);
@@ -237,35 +233,33 @@ export default function App() {
     [selectedId],
   );
 
-  useEffect(() => {
-    if (tourAutoStartedRef.current) return;
-    const isCompact = mode === "forge" && jiraSurface === "issue-context";
-    const fallbackKind = resolveEffectiveFallbackKind(mode, liveError, panelData);
-    const hasBlockedFallback =
-      fallbackKind === "transient_error" ||
-      fallbackKind === "no_access" ||
-      fallbackKind === "consent_required";
-    if (
-      mode !== "confluence" &&
-      !isCompact &&
-      !hasBlockedFallback &&
-      !loadingLive &&
-      panelData?.report &&
-      panelData?.scenario
-    ) {
-      tourAutoStartedRef.current = true;
-      if (!hasCompletedTour()) {
-        setTourStep(0);
-        setTourOpen(true);
-      }
-    }
-  }, [mode, jiraSurface, liveError, loadingLive, panelData]);
+  const isCompactSurface = mode === "forge" && jiraSurface === "issue-context";
+  const effectiveFallbackKind = resolveEffectiveFallbackKind(mode, liveError, panelData);
+  const isTransientError = effectiveFallbackKind === "transient_error";
+  const isUnlinkedPolicy = effectiveFallbackKind === "unlinked_policy";
+  const isAccessOrConsent =
+    effectiveFallbackKind === "no_access" || effectiveFallbackKind === "consent_required";
+  const hasSimulator = useMemo(
+    () => hasSimulatableNumericField(panelData?.input),
+    [panelData?.input],
+  );
+  const activeTourSteps = useMemo(() => getActiveTourSteps(hasSimulator), [hasSimulator]);
+  const tourBlocked = isCompactSurface || isTransientError || isAccessOrConsent;
+  const effectiveTourOpen = tourOpen && !tourBlocked && activeTourSteps.length > 0;
+  const clampedTourStep =
+    activeTourSteps.length > 0 ? Math.min(Math.max(tourStep, 0), activeTourSteps.length - 1) : 0;
+  const activeTourTarget = effectiveTourOpen
+    ? (activeTourSteps[clampedTourStep]?.id ?? null)
+    : null;
 
   useEffect(() => {
-    if (tourOpen && TOUR_STEPS[tourStep]?.id === "proof") {
+    if (!effectiveTourOpen) return;
+    if (activeTourTarget === "proof") {
       setProofOpen(true);
+    } else if (activeTourTarget === "simulator") {
+      setSimulatorOpen(true);
     }
-  }, [tourOpen, tourStep]);
+  }, [effectiveTourOpen, activeTourTarget]);
 
   function closeTour() {
     markTourCompleted();
@@ -273,8 +267,24 @@ export default function App() {
   }
 
   function startTour() {
+    if (tourBlocked || activeTourSteps.length === 0) return;
+    if (isUnlinkedPolicy) {
+      setSamplesOpen(true);
+    }
     setTourStep(0);
     setTourOpen(true);
+  }
+
+  function handleTourStepChange(nextIndex: number) {
+    const clamped =
+      activeTourSteps.length > 0 ? Math.min(Math.max(nextIndex, 0), activeTourSteps.length - 1) : 0;
+    const nextStepId = activeTourSteps[clamped]?.id;
+    if (nextStepId === "proof") {
+      setProofOpen(true);
+    } else if (nextStepId === "simulator") {
+      setSimulatorOpen(true);
+    }
+    setTourStep(clamped);
   }
 
   useEffect(() => {
@@ -581,12 +591,6 @@ export default function App() {
   const verdictMeta = VERDICT_META[verdict];
   const isSketchyVerdict = verdict === "stale" || verdict === "unverified";
   const isSketchyStaleness = Boolean(report?.stalenessProof.stale) || verdict === "unverified";
-  const isCompactSurface = mode === "forge" && jiraSurface === "issue-context";
-  const effectiveFallbackKind = resolveEffectiveFallbackKind(mode, liveError, panelData);
-  const isTransientError = effectiveFallbackKind === "transient_error";
-  const isUnlinkedPolicy = effectiveFallbackKind === "unlinked_policy";
-  const isAccessOrConsent =
-    effectiveFallbackKind === "no_access" || effectiveFallbackKind === "consent_required";
   const isForgeFallback = mode === "forge" && effectiveFallbackKind !== null;
   const activeIssueKey = liveIssueKey ?? panelData?.requestedKey;
   const effectiveFallbackReason =
@@ -596,7 +600,6 @@ export default function App() {
   );
   const currentDigest = report?.stalenessProof.currentDigest ?? "";
   const approvedDigest = report?.stalenessProof.approvedDigest ?? "";
-  const activeTourTarget = tourOpen ? TOUR_STEPS[tourStep]?.id : null;
   const primaryCallout = report
     ? pickPrimaryCallout({
         report,
@@ -675,6 +678,13 @@ export default function App() {
                 {report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")}
               </div>
             )}
+
+          {report.difcProof.unassignedPlus && report.difcProof.unassignedPlus.length > 0 && (
+            <div className="sg-action-callout is-blocked">
+              <strong>Policy discrepancy:</strong> no override approver set on the policy for{" "}
+              {report.difcProof.unassignedPlus.map(formatCapabilityLabel).join(", ")}
+            </div>
+          )}
 
           {panelData?.receiptTampered && (
             <div className="sg-action-callout is-blocked">
@@ -908,7 +918,7 @@ export default function App() {
           />
         </div>
 
-        {panelData?.input && (
+        {panelData?.input && hasSimulator && (
           <div
             data-tour="simulator"
             className={activeTourTarget === "simulator" ? "is-tour-target" : undefined}
@@ -917,6 +927,8 @@ export default function App() {
               request={panelData.input.request}
               policy={panelData.input.policy}
               report={report}
+              open={simulatorOpen}
+              onOpenChange={setSimulatorOpen}
             />
           </div>
         )}
@@ -971,7 +983,7 @@ export default function App() {
                   ? report.difcProof.eligibleGroups.map(formatGroupDisplay).join(", ")
                   : report.difcProof.ok
                     ? "None required"
-                    : "No approver groups listed in policy"}
+                    : "No override approver set on the policy"}
               </dd>
               <dt>Retired rule check</dt>
               <dd>
@@ -1100,7 +1112,7 @@ export default function App() {
 
   return (
     <div
-      className={`sg-shell ${isCompactSurface ? "sg-shell-compact" : ""} ${tourOpen ? "has-tour-open" : ""}`}
+      className={`sg-shell ${isCompactSurface ? "sg-shell-compact" : ""} ${effectiveTourOpen ? "has-tour-open" : ""}`}
       data-surface={
         mode === "forge" ? (isCompactSurface ? "jira:issueContext" : "jira:issuePanel") : mode
       }
@@ -1261,11 +1273,12 @@ export default function App() {
 
       <LiveAnnouncer polite={polite} assertive={assertive} />
 
-      {!isCompactSurface && (
+      {!tourBlocked && (
         <GuidedTour
-          open={tourOpen}
+          open={effectiveTourOpen}
+          steps={activeTourSteps}
           stepIndex={tourStep}
-          onStepChange={setTourStep}
+          onStepChange={handleTourStepChange}
           onClose={closeTour}
           returnFocusRef={tourTriggerRef}
         />

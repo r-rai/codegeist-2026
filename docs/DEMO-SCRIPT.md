@@ -1,7 +1,7 @@
 # SignetGate — 120s Story Demo Script (+ 35s Judge Quick-Install)
 
 > **Total Runtime:** `2:35` (`120s` core story + `35s` judge walkthrough — well under Codegeist's `5:00` limit)
-> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms` kernel**, **`$0` LLM spend** (full `5/5` + `76/76` metrics in `README.md`)
+> **Headline Numbers Spoken (Max 3):** **`$12M vs $7.8M`**, **`<1 ms` kernel**, **`$0` LLM spend** (full `5/5` + `141/141` metrics in `README.md`)
 > **Framing & Audio:** `1.75×` zoomed capture on the Confluence policy table, Jira Details `Policy Gate` lozenge, SignetGate sidebar, and Rovo Chat; clear spoken voiceover with English captions. No third-party trademarks or copyrighted music.
 
 ---
@@ -30,7 +30,7 @@
 
 | Time | Visual & Screen Action | Spoken Voiceover | Words |
 | :--- | :--- | :--- | :---: |
-| **`2:00–2:35`**<br>**Fresh-Site Setup** | Show the **Forge installation link**, install into a clean Jira + Confluence site, click **`Allow access`** once, open SignetGate on an unlinked issue **`FIN-4`** (showing the **`Recorded Run`** badge + 3-team preset picker: Finance, Support `v1→v2`, HR), click **`Create & link live policy`**, comment `Approved`, and click **Refresh** to see live **Blocked** (`+$4.2M` overage). | "Want to test SignetGate on a blank site? Install from our Forge link, allow access once, pick Finance, Support retired-rule, or HR typo-safe, and click Create and link live policy. Comment 'Approved', hit Refresh, and watch SignetGate enforce your live Confluence rules immediately." | 43 |
+| **`2:00–2:35`**<br>**Fresh-Site Setup** | Show the **Forge installation link**, install into a clean Jira + Confluence site, click **`Allow access`** once, open SignetGate on an unlinked issue **`FIN-4`** (showing the **`Recorded Run`** badge + 3-team preset picker: Finance, Support `v1→v2`, HR), click **`Create & link live policy`**, comment `Approved` from a **second Jira account** (strict Maker-Checker rejects self-approvals), and click **Refresh** to see live **Blocked** (`+$4.2M` overage). | "Want to test SignetGate on a blank site? Install from our Forge link, allow access once, pick Finance, Support retired-rule, or HR typo-safe, and click Create and link live policy. Comment 'Approved' from a second account, hit Refresh, and watch SignetGate enforce your live Confluence rules immediately." | 47 |
 
 ---
 

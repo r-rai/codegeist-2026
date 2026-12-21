@@ -10,6 +10,10 @@ const scentedTsx = readFileSync(
   "utf8",
 );
 const guidedTourTsx = readFileSync(resolve(ROOT, "frontend/src/components/GuidedTour.tsx"), "utf8");
+const compactVerdictTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/CompactVerdictView.tsx"),
+  "utf8",
+);
 
 function parseHexToken(css: string, tokenName: string): string {
   const re = new RegExp(`${tokenName}:\\s*(#[0-9a-fA-F]{6})\\s*;`);
@@ -150,5 +154,17 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
     expect(appTsx).toContain("tourTriggerRef");
     expect(appTsx).toContain("ref={tourTriggerRef}");
     expect(appTsx).toContain("returnFocusRef={tourTriggerRef}");
+  });
+
+  it("renders a single <main> landmark in App.tsx and exposes CompactVerdictView as a labeled <section> with an <h2> heading", () => {
+    expect(compactVerdictTsx).not.toMatch(/<main\b/);
+    expect(compactVerdictTsx).toMatch(
+      /<section\b[^>]*data-surface="jira:issueContext"[^>]*aria-labelledby=\{[^}]+\}/,
+    );
+    expect(compactVerdictTsx).toMatch(/<h2\b[^>]*className="sg-verdict-tag"/);
+
+    const mainMatches = appTsx.match(/<main\b[^>]*>/g) ?? [];
+    expect(mainMatches).toHaveLength(1);
+    expect(appTsx).toMatch(/<main\b[^>]*>[\s\S]*activeWorkspaceContent[\s\S]*<\/main>/);
   });
 });

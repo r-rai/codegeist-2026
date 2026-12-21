@@ -151,6 +151,38 @@ describe("CP2 kernel ruling + action summary", () => {
     expect(report.difcProof.eligibleGroups).toEqual(["treasury-principal-committee"]);
   });
 
+  it("override required but policy names no holder: blocked (current) / stale (outdated), flagged via unassignedPlus", async () => {
+    const hr = getScenario("HR-088");
+    const noHolders = { ...hr.policy, capabilityGrants: {} };
+    const noCaps = hr.request.approvals.map((a) => ({ ...a, capabilities: [] }));
+    const cur = await verify({ ...hr.request, approvals: noCaps }, noHolders);
+    expect(cur.verdict).toBe("blocked");
+    expect(cur.difcProof.missingPlus).toEqual(["hr-pto-approval"]);
+    expect(cur.difcProof.unassignedPlus).toEqual(["hr-pto-approval"]);
+    expect(
+      formatActionSummary({ title: hr.request.title, policyTitle: hr.policy.title }, cur),
+    ).toContain("no override approver set on the policy");
+
+    const mkt = getScenario("MKT-114");
+    const stale = await verify(
+      {
+        ...mkt.request,
+        labels: { secrecy: [], integrity: [] },
+        destination: { secrecy: [], integrity: ["x-override"] },
+      },
+      { ...mkt.policy, capabilityGrants: {} },
+    );
+    expect(stale.verdict).toBe("stale");
+    expect(stale.difcProof.unassignedPlus).toEqual(["x-override"]);
+
+    const withHolder = await verify(
+      { ...hr.request, approvals: noCaps },
+      { ...hr.policy, capabilityGrants: { "D+:hr-pto-approval": ["people-partners"] } },
+    );
+    expect(withHolder.verdict).toBe("blocked");
+    expect(withHolder.difcProof.unassignedPlus).toBeUndefined();
+  });
+
   it("action payload stays under 100 KB and fallback line 1 names the seed and the reason", async () => {
     for (const s of seed.scenarios) {
       const report = await verify(s.request, s.policy, { fallbackUsed: true });
