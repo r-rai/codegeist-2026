@@ -227,6 +227,15 @@ function fetchCurrentPolicyPage(pageId: string, client: Requester): Promise<Conf
   );
 }
 
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+function settle<T>(p: Promise<T>): Promise<Settled<T>> {
+  return p.then(
+    (value): Settled<T> => ({ ok: true, value }),
+    (error): Settled<T> => ({ ok: false, error }),
+  );
+}
+
 async function loadPolicyStage1(pageId: string, client: Requester): Promise<PolicyStage1Result> {
   const current = await fetchCurrentPolicyPage(pageId, client);
   const webui = current._links?.webui ?? "";
@@ -374,10 +383,11 @@ async function hydrateSinglePolicy(
   hydratedIssue: JiraIssue,
   client: Requester,
   policyCache?: PolicyCache,
+  prefetched?: { entry: PolicyCacheEntry; stage1: PolicyStage1Result },
 ): Promise<{ assembled: Assembled; versionsTruncated: boolean }> {
   // Stage 1: fetch only the current Confluence page and validate its Clause table before /versions or history.
-  const entry = getOrCreatePolicyEntry(pageId, client, policyCache);
-  const stage1 = await entry.stage1;
+  const entry = prefetched?.entry ?? getOrCreatePolicyEntry(pageId, client, policyCache);
+  const stage1 = prefetched?.stage1 ?? (await entry.stage1);
 
   if (stage1.kind === "personal_space") {
     return {
@@ -400,16 +410,11 @@ async function hydrateSinglePolicy(
 
   const { current, currentAdf, currentClauses } = stage1;
 
-  // Stage 2: valid policy page — fetch /versions metadata, map approval timestamps, and lazy-fetch only required history.
-  const { windowOlder, versionsTruncated } = await getPolicyVersionMeta(
-    pageId,
-    current.version.number,
-    entry,
-    client,
-  );
-
-  const userNames = await resolveMentionNames(pageId, currentAdf, client, entry, hydratedIssue);
-
+  // Stage 2: valid policy page — fetch /versions metadata and resolve mentions concurrently, then lazy-fetch only required history.
+  const [{ windowOlder, versionsTruncated }, userNames] = await Promise.all([
+    getPolicyVersionMeta(pageId, current.version.number, entry, client),
+    resolveMentionNames(pageId, currentAdf, client, entry, hydratedIssue),
+  ]);
   let versionsToFetch: number[] = [];
   if (windowOlder.length > 0) {
     const caps = parseCapabilities(currentAdf, userNames);
@@ -527,31 +532,52 @@ async function fetchAll(
   const needsAllComments = totalComments > embeddedComments.length;
   const commentsTruncated = totalComments > 200;
 
-  let hydratedIssue = issue;
-  if (needsAllComments) {
-    // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
-    const page1 = await getJson<{ comments?: JiraComment[] }>(
-      "Jira comments",
-      client.requestJira(
-        route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
-      ),
-    );
-    const page2 =
-      totalComments > 100
-        ? await getJson<{ comments?: JiraComment[] }>(
-            "Jira comments page 2",
+  // Start comment pagination (pages 1 & 2 concurrently when totalComments > 100) in parallel with
+  // Confluence candidate page fetches (up to MAX_CANDIDATE_LINKS). Every promise is settled so sibling
+  // rejections never emit unhandled rejections if an earlier check fails closed.
+  const commentsPromise: Promise<Settled<JiraComment[]>> | null = needsAllComments
+    ? settle(
+        (async () => {
+          // newest first: fetch up to 200 comments (2 pages of 100) so comment floods cannot push out recent approvals
+          const page1Promise = getJson<{ comments?: JiraComment[] }>(
+            "Jira comments",
             client.requestJira(
-              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+              route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=100`,
             ),
-          )
-        : { comments: [] };
+          );
+          const page2Promise =
+            totalComments > 100
+              ? getJson<{ comments?: JiraComment[] }>(
+                  "Jira comments page 2",
+                  client.requestJira(
+                    route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=100&maxResults=100`,
+                  ),
+                )
+              : Promise.resolve({ comments: [] as JiraComment[] });
+          const [page1, page2] = await Promise.all([page1Promise, page2Promise]);
+          return [...(page1.comments ?? []), ...(page2.comments ?? [])];
+        })(),
+      )
+    : null;
+
+  const candidateEntries = pageIds.map((pageId) =>
+    getOrCreatePolicyEntry(pageId, client, policyCache),
+  );
+  const candidatePrefetches: Promise<Settled<PolicyStage1Result>>[] = candidateEntries.map(
+    (entry) => settle(entry.stage1),
+  );
+
+  let hydratedIssue = issue;
+  if (commentsPromise) {
+    const commentsRes = await commentsPromise;
+    if (!commentsRes.ok) throw commentsRes.error;
     hydratedIssue = {
       ...issue,
       fields: {
         ...issue.fields,
         comment: {
           ...issue.fields.comment,
-          comments: [...(page1.comments ?? []), ...(page2.comments ?? [])],
+          comments: commentsRes.value,
         },
       },
     };
@@ -562,18 +588,21 @@ async function fetchAll(
     text: nodeText(c.body),
   }));
 
-  // Fail closed: evaluate all candidate links (skipping only pages without a Clause table).
+  // Fail closed: evaluate all candidate links in pageIds order (skipping only pages without a Clause table).
   // Any error stops here, and >=2 pages with valid Clause tables fail closed as ambiguous policy substitution.
   const validPolicies: {
     assembled: Extract<Assembled, { request: unknown }>;
     versionsTruncated: boolean;
   }[] = [];
-  for (const pageId of pageIds) {
+  for (let i = 0; i < pageIds.length; i++) {
+    const prefetched = await candidatePrefetches[i];
+    if (!prefetched.ok) throw prefetched.error;
     const { assembled, versionsTruncated } = await hydrateSinglePolicy(
-      pageId,
+      pageIds[i],
       hydratedIssue,
       client,
       policyCache,
+      { entry: candidateEntries[i], stage1: prefetched.value },
     );
     if ("request" in assembled) {
       validPolicies.push({ assembled, versionsTruncated });

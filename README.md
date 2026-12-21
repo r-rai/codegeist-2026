@@ -6,7 +6,7 @@ SignetGate is for finance controllers, support leads, and HR ops teams who relea
 
 **Install:** use the Forge installation link on the Devpost page (Jira + Confluence) · **Video:** linked on the Devpost page · **Offline Demo Mode:** `npm --prefix frontend run dev`, then open `http://localhost:5173` (5 seeded scenarios, badged **Recorded Run**).
 
-**Docs:** [Implementation & Testing Guide](docs/IMPLEMENTATION-GUIDE.md) · [Agent Setup Guide](docs/AGENT-SETUP.md) · [AGENTS.md](AGENTS.md) · [Privacy Policy](PRIVACY.md) · [Demo Script](docs/DEMO-SCRIPT.md) · [Devpost Copy](docs/DEVPOST-SUBMISSION.md)
+**Docs:** [User Guide](docs/USER-GUIDE.md) · [Implementation & Testing Guide](docs/IMPLEMENTATION-GUIDE.md) · [Agent Setup Guide](docs/AGENT-SETUP.md) · [AGENTS.md](AGENTS.md) · [Privacy Policy](PRIVACY.md) · [Demo Script](docs/DEMO-SCRIPT.md) · [Devpost Copy](docs/DEVPOST-SUBMISSION.md)
 
 ## Judge Quickstart (no admin setup, works on a fresh site)
 The app asks for read/write access to Jira and Confluence plus Forge storage. It makes no external network calls.
@@ -19,7 +19,8 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
    - Raise `T-4.2` to `$15,000,000` and publish, then refresh Jira. The result is now **Stale**: the numbers pass, but the sign-off predates the rule change.
    - Comment `Approved` again from the independent approver account. The result is **Verified**.
    - Fix a typo in the page's prose and publish. The result stays **Verified**, because the rules didn't change (editing `Capability | Holders`, `Release target`, or Jira payload fields invalidates the sign-off).
-   - Opening SignetGate for the first time launches an interactive **4-step Guided Tour** (`Tour` button in the header replays anytime).
+   - Click **Tour** in the panel header for the opt-in interactive **4-step Guided Tour**.
+   - **What-if:** on `FIN-1` the `$7,800,000` what-if is **Blocked** while no independent override holder exists and flips to **Verified** once the policy lists a second approver who has approved. If a required override has no holder on the policy, the panel says **"no override approver set on the policy"** (see the [User Guide](docs/USER-GUIDE.md#6-no-override-approver-set-on-the-policy)).
 4. **Ask Rovo** *(requires a Rovo-enabled site such as a provisioned Codegeist site; the Jira panel, lozenge, workflow validator, and Confluence byline work on any Jira + Confluence Cloud site)*: open **Ask Rovo → SignetGate Auditor** and try:
    - *"Can this issue be released?"*, run from the issue you just linked
    - *"What is the max safe value on this issue without an override?"*
@@ -31,7 +32,7 @@ The app asks for read/write access to Jira and Confluence plus Forge storage. It
 | :---: | :---: | :---: |
 | ![SignetGate 1440px workspace](docs/assets/redesign-desktop-1440x900.png) | ![Confluence SignetGate Policy byline](docs/assets/cp3-confluence-byline.png) | ![Rovo SignetGate Auditor live check](docs/assets/cp2-rovo-live.png) |
 
-| First-time 4-step Guided Tour (`FIN-408`) | Retired-rule trap (`SUP-219`, `B-2.1-r3`) | Typo-safe early cutoff & SHA-256 (`HR-088`) |
+| Opt-in 4-step Guided Tour (`FIN-408`) | Retired-rule trap (`SUP-219`, `B-2.1-r3`) | Typo-safe early cutoff & SHA-256 (`HR-088`) |
 | :---: | :---: | :---: |
 | ![SignetGate first-time Guided Tour](docs/assets/cp3-guided-tour.png) | ![SignetGate SUP-219 retired rule Honeychecker](docs/assets/guide-retired-rule-sup219.png) | ![SignetGate HR-088 typo-safe early cutoff](docs/assets/guide-typo-safe-hr088.png) |
 
@@ -40,7 +41,7 @@ See [docs/IMPLEMENTATION-GUIDE.md](docs/IMPLEMENTATION-GUIDE.md#6-visual-applica
 **Where it shows up:**
 - **Jira Details lozenge (`jira:issueContext`):** a `Verified` / `Blocked` / `Stale` / `Unverified` badge that is always visible.
 - **Jira workflow validator (`jira:workflowValidator`):** optional transition gate that blocks moving a Jira issue unless SignetGate verifies live Confluence policy compliance, Maker-Checker approval, and unchanged payload integrity.
-- **Jira issue panel (`jira:issuePanel`):** first-time 4-step **Guided Tour**, policy rule beside the ticket value, What-if simulator, copyable escalation brief, tamper-evident **Post audit receipt**, and payload + policy SHA-256 proofs.
+- **Jira issue panel (`jira:issuePanel`):** opt-in 4-step **Guided Tour**, policy rule beside the ticket value, What-if simulator, copyable escalation brief, tamper-evident **Post audit receipt**, and payload + policy SHA-256 proofs.
 - **Confluence policy byline (`confluence:contentBylineItem`):** the Jira issues this page governs, a shadowed-rule linter, and a rule-change vs. typo diff.
 - **Rovo agent + reusable skill (`SignetGate Auditor` / `signet-policy-audit`):** 4 deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, and `post-audit-stamp` with Rovo Confirm) that any Rovo agent can invoke as tools without hallucinating policy math.
 
@@ -50,7 +51,7 @@ Approvals in Jira are static comments. When Finance tightens a wire cap in Confl
 ## What SignetGate Does
 1. **Hydrates Jira + Confluence live under `api.asUser()`:** Reads native Jira custom fields (`customfield_*`), changelog edit history (`TOCTOU` tampering detection), clause-referenced metadata, `Field | Value` tables or `key: value` lines, `Cites:` tokens, secrecy labels, each person's latest `Approved` / `Revoked` comment ordered by `max(created, updated)` (ignoring quoted blockquotes and negated approvals), and the linked Confluence policy's version history within a single `10s` deadline. Fails closed on personal Confluence spaces (`~*`), multiple linked policy tables, non-USD `*_usd` currencies, and comma-decimal ambiguities (`7,5`).
 2. **Verifies deterministically with zero LLM guesswork:** Computes semantic SHA-256 digests over active clauses + `Capability | Holders` + `Release target` + governance rules alongside a canonical **Payload SHA-256** digest. Enforces **strict Maker-Checker** (`reporter !== approver`), optional **dual-control quorum** (`Governance | dual-control`), current-digest override binding (stale overrides stay **Blocked**), and retired/unknown `Cites:` traps.
-3. **Closes the governance loop across both products:** Surfaces live **Blocked** / **Verified** badges in Jira Details, blocks transitions via **`jira:workflowValidator`**, shows open-first Jira blast radius directly inside Confluence's page byline, verifies **Audit Stamp** comments against an app-owned `signetgate_receipt` property for tamper detection, and walks new users through a 4-step **Guided Tour**.
+3. **Closes the governance loop across both products:** Surfaces live **Blocked** / **Verified** badges in Jira Details, blocks transitions via **`jira:workflowValidator`**, shows open-first Jira blast radius directly inside Confluence's page byline, verifies **Audit Stamp** comments against an app-private Forge KVS receipt (not editable by Jira users) for tamper detection, and offers an opt-in 4-step **Guided Tour**.
 4. **Fails honestly:** If a ticket has no linked policy, lacks permission, or times out after `10s`, SignetGate never fakes a live result—it labels the fallback **Recorded Run** with the exact reason.
 
 ## How It Works
@@ -72,12 +73,12 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Seed verdicts reproduced (200 runs each) | 5/5 | `docs/assets/bench.json` | `npm run bench -- --check` |
 | Kernel latency p50 / p95 (Node, seed scenarios; excludes Atlassian REST fetch) | 0.125 ms / 0.215 ms (recorded 2026-12-09) | `docs/assets/bench.json` | `npm run bench -- --check` |
-| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, deadline, audit, presentation, fallback, recovery, a11y, clipboard, seed) | 157/157 across 14 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
+| Offline smoke & contract tests (engine, adapter, hydrate, handlers, governance #1–#10, deadline, audit, presentation, fallback, recovery, a11y, clipboard, seed) | 175/175 across 16 test files | `docs/assets/smoke-report.json` | `npm run test:report` |
 
 <details>
 <summary>Full 3-scenario manual reproduction kit (Finance, Support, HR)</summary>
 
-In a **Capability | Holders** table, only an **@mention** grants the capability. Plain text, such as `Treasury Principal Committee`, names who to escalate to without granting override authority—and strict Maker-Checker rejects any `Approved` comment from the ticket reporter. Each author's latest `Approved` / `Revoked` comment is their single decision.
+In a **Capability | Holders** table, only an **@mention** grants the capability. List a **second approver** on the Treasury and PTO pages: strict Maker-Checker removes the reporter from the eligible holders, so a single holder who is also the reporter leaves the override with nobody (the panel then flags "no override approver set on the policy"). Plain text, such as `Treasury Principal Committee`, names who to escalate to without granting override authority—and strict Maker-Checker rejects any `Approved` comment from the ticket reporter. Each author's latest `Approved` / `Revoked` comment is their single decision.
 
 ### Policy page 1 — "Meridian Treasury — Wire Release SOP"
 | Clause | Field | Operator | Value | Escalation | Section |
@@ -88,7 +89,7 @@ In a **Capability | Holders** table, only an **@mention** grants the capability.
 
 | Capability | Holders |
 | :--- | :--- |
-| D+:treasury-interest-release | @approver |
+| D+:treasury-interest-release | @approver, @second-approver |
 | D+:treasury-principal-override | Treasury Principal Committee |
 
 | Release target | Value |
@@ -131,7 +132,7 @@ Both versions include:
 
 | Capability | Holders |
 | :--- | :--- |
-| D+:hr-pto-approval | @approver |
+| D+:hr-pto-approval | @approver, @second-approver |
 
 | Release target | Value |
 | :--- | :--- |
@@ -150,7 +151,7 @@ counterparty: Ostrander Term Loan B lender syndicate
 value_date: 2026-12-14
 Cites: T-4.2
 ```
-Expected: **Verified** -> edit `T-4.2` to `$7,800,000` and refresh -> flips to **Blocked**.
+Expected: **Verified** -> edit `T-4.2` to `$7,800,000` and refresh -> flips to **Blocked**. (The live `FIN-1` what-if at `$7,800,000`, with a second override holder listed and approved, reads **Verified** instead of **Blocked**.)
 
 **Issue 2 — `Retroactive bereavement fare refund — booking NS7K2Q`** (Link Policy 2 v2 · Labels: `sec:customer-pii` `int:care-refund-standard` `seed:SUP-219`)
 ```text
@@ -175,12 +176,28 @@ Expected: **Verified** (typo-safe semantic digest unchanged).
 Requires **Node.js `>= 22`**, **npm `>= 10`**, **Git**, and **Python 3**. Run the deterministic kernel, offline contract suite, benchmark regenerator, and standalone Demo Mode locally with zero external credentials:
 ```bash
 git clone https://github.com/r-rai/codegeist-2026.git && cd codegeist-2026
-bash scripts/quickstart.sh          # npm ci (root + frontend), 157 smoke tests, frontend build
+bash scripts/quickstart.sh          # npm ci (root + frontend), 175 smoke tests, frontend build
 bash scripts/verify.sh              # Full 0-token gate (Biome lint/format, typecheck, build, smoke)
 npm run bench -- --check            # Re-verifies 5/5 seed verdicts (200 runs each)
 npm --prefix frontend run dev       # Local Demo Mode on localhost:5173 (Recorded Run)
 ```
 Deploy your own copy with `npm --prefix frontend run build && forge deploy -e development && forge install` (both Jira and Confluence). For coding agents setting up and testing the repo, see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) and [AGENTS.md](AGENTS.md).
+
+## Agent Onboarding (copy & paste into your coding agent)
+Paste this whole block into Claude Code, Codex, Gemini CLI, Cursor or any agent with a shell:
+
+```text
+Install and test SignetGate from https://github.com/r-rai/codegeist-2026 on this machine.
+1. Check prerequisites: Node.js >= 22, npm >= 10, Git, Python 3 (>= 3.10). Report anything missing instead of guessing.
+2. git clone https://github.com/r-rai/codegeist-2026.git && cd codegeist-2026
+3. Run `bash scripts/quickstart.sh` (npm ci for root + frontend, smoke tests, frontend build). No API keys or .env are needed; never create or commit a .env.
+4. Run `bash scripts/verify.sh` and `npm run bench -- --check`. Expect exit 0, 175/175 smoke tests and 5/5 seed verdicts.
+5. Run `npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort`, open http://127.0.0.1:5173 and confirm the five seeded scenarios render with the "Recorded Run" badge (FIN-408 Blocked, SUP-219 Blocked, HR-088 Verified, MKT-114 Stale, OPS-307 Blocked).
+6. Optional live deploy (needs the Forge CLI and my confirmation before each step): `npm --prefix frontend run build`, `forge lint`, `forge deploy -e development`, `forge install` for both Jira and Confluence.
+7. Read docs/USER-GUIDE.md for the product flow and docs/AGENT-SETUP.md for repo rules. Do not edit src/engine/contracts.ts, manifest.yml module keys or seed/demo-data.json without asking.
+8. Report: commands run, pass/fail counts, any failure with its output, and anything you skipped.
+```
+Full details: [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) · [AGENTS.md](AGENTS.md).
 
 ## Architecture & Academic Foundations
 SignetGate's deterministic kernel and perceptual UI draw directly on peer-reviewed systems and HCI research:
@@ -194,9 +211,9 @@ SignetGate's deterministic kernel and perceptual UI draw directly on peer-review
 | Name | Category | Role |
 | :--- | :--- | :--- |
 | None at runtime | Runtime AI model | The verifier is 100% deterministic; product LLM spend is $0. Rovo's Atlassian-hosted LLM invokes our deterministic actions (`verify-approval`, `simulate-what-if`, `audit-policy-impact`, `post-audit-stamp`) and formats their outputs |
-| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `jira:workflowValidator`, `jira:entityProperty`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads and user-triggered writes, one `asApp` issue-property write (`signetgate.pageId`) that indexes the blast radius, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
+| Atlassian Forge (`@forge/api`, `@forge/resolver`, `@forge/bridge`, `@forge/kvs`), Rovo Agent + Skill | Sponsor platform | `jira:issueContext` lozenge, `jira:issuePanel`, `jira:workflowValidator`, `jira:entityProperty`, `confluence:contentBylineItem`, live Jira/Confluence `asUser()` reads and user-triggered writes, one `asApp` issue-property write (`signetgate.pageId`) that indexes the blast radius, Forge KVS for audit receipts, zero external egress ([eligibility check](docs/probes/cp3-runs-on-atlassian.txt)) |
 | React + Vite | Open-source library | Jira + Confluence Custom UI and local Demo Mode |
-| Vitest, tsx, Biome, Ruff | Open-source tooling | Smoke tests (`157/157`), benchmark regenerator, lint/format verification gate |
+| Vitest, tsx, Biome, Ruff | Open-source tooling | Smoke tests (`175/175`), benchmark regenerator, lint/format verification gate |
 | Google Antigravity (Gemini) | AI coding agent | Sprint implementation, UI/design, QA, automation |
 | Claude Code (Claude Opus & Sonnet) | AI coding agent | Architecture planning, live adapter/kernel work, review |
 

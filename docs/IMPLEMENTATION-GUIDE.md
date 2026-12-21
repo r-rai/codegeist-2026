@@ -37,7 +37,7 @@ flowchart LR
 | `signet-policy-audit` | `rovo:skill` | `src/skills/signet-policy-audit` | Reusable skill allowing other custom Rovo agents to invoke SignetGate deterministically |
 
 ### Declared Scopes (`permissions.scopes`)
-- `read:jira-work`, `write:jira-work` — read issues/changelog/comments/remote links; write remote links, optional sample fields, Audit Stamp comments, and app-owned issue properties (`signetgate`, `signetgate_receipt`).
+- `read:jira-work`, `write:jira-work` — read issues/changelog/comments/remote links; write remote links, optional sample fields, Audit Stamp comments, and the app-owned issue property `signetgate`; Audit Stamp receipts live in app-private Forge KVS (`audit-receipt:<issueKey>`).
 - `read:confluence-content.all`, `read:page:confluence`, `write:page:confluence`, `read:space:confluence`, `search:confluence` — read policy pages/version history/rendered mention names (`?body-format=view`), search existing pages via CQL, and create/update sample policy pages on user click.
 - `storage:app` — Forge KVS index of `policy-dependents:<pageId>` and `issue-policy:<issueKey>` (stores IDs/keys only; zero personal data — see [PRIVACY.md](../PRIVACY.md)).
 - **No external fetch scope** — eligible for **Runs on Atlassian** ([docs/probes/cp3-runs-on-atlassian.txt](probes/cp3-runs-on-atlassian.txt)).
@@ -71,6 +71,7 @@ Headers are matched by name (case-insensitive). `Escalation` and `Section` are o
 - **Only Confluence `@mentions` grant a capability** (matched by the user's `accountId` against the Jira comment author's `accountId`).
 - **Plain text** (e.g., `Treasury Principal Committee`) names who to escalate to without granting override authority—preventing unintended self-overrides.
 - **Display-name privacy fallback:** If a mention node omits `attrs.text`, `src/adapter/hydrate.ts` resolves names via `?body-format=view` using existing `read:page:confluence` scope and otherwise prints `Unknown user` (never raw `accountId`).
+- **List a second `@mention` holder on override rows.** Maker-Checker removes the reporter from eligible holders; a required override with no remaining holder is reported in `difcProof.unassignedPlus` as "no override approver set on the policy" (verdict `Blocked`, or `Stale` if the approval is outdated; never `Verified`).
 - **Capability prefixes:** `D+:<tag>` endorses integrity / escalation overrides; `D-:<tag>` clears secrecy labels (`sec:<tag>`).
 
 ### C. Release target | Value Table (Optional, Security & Quorum)
@@ -170,7 +171,7 @@ To block Jira status transitions (e.g., **In Review → Approved / Released**) u
 | `verify-approval` | `GET` | `issueKey` (required) | Live-verifies one Jira/JSM issue against its Confluence policy; returns formatted currency deltas, missing overrides, retired rules, and `Live Atlassian` / `Recorded Run` source label |
 | `simulate-what-if` | `GET` | `issueKey` (required), `field`, `proposedValue` | Deterministically computes the exact passing numeric boundary (when `proposedValue` is omitted) or tests a proposed value—zero LLM math |
 | `audit-policy-impact` | `GET` | `target` (required: project key, issue key, or Confluence page ID/URL) | **Project key** (e.g., `FIN` or `FIN_OPS`): triages up to 8 recent issues (never leaks seed verdicts onto unlinked live keys). **Page URL/ID or issue key**: returns semantic diff, shadowed/orphaned/retired rules, and open-first Jira blast radius |
-| `post-audit-stamp` | `CREATE` | `issueKey` (required), `note` (optional, max 280 chars) | Re-verifies live (refuses to post on `Recorded Run`) and, after the user clicks Rovo's native **Confirm**, posts a SHA-256 **SignetGate Audit Stamp** comment + mirrors an app-owned `signetgate_receipt` issue property |
+| `post-audit-stamp` | `CREATE` | `issueKey` (required), `note` (optional, max 280 chars) | Re-verifies live (refuses to post on `Recorded Run`) and, after the user clicks Rovo's native **Confirm**, posts a SHA-256 **SignetGate Audit Stamp** comment + stores the receipt in app-private Forge KVS |
 
 ### Recommended Rovo Test Prompts
 Open **Ask Rovo → SignetGate Auditor** and test each action:
@@ -191,8 +192,8 @@ To reuse SignetGate inside another custom Rovo agent in Rovo Studio, attach the 
 ### A. Offline Demo Mode (`http://localhost:5173`, `Recorded Run`)
 Start locally with `npm --prefix frontend run dev`. All 5 scenarios run the real deterministic kernel (`src/engine/index.ts`) in the browser against `seed/demo-data.json` and carry the **Recorded Run** badge.
 
-#### 1. First-Time 4-Step Guided Tour (`FIN-408`, `1440×900`)
-Clearing `localStorage` key `signetgate.tour.v1` and reloading launches the interactive tour automatically (supports `Back`, `Next`, `Skip tour`, `Finish`, `Esc`, and the header **`Tour`** replay button).
+#### 1. Opt-In 4-Step Guided Tour (`FIN-408`, `1440×900`)
+The tour is opt-in: click the header **`Tour`** button to start it (completion is remembered in `localStorage` key `signetgate.tour.v1`, with an in-memory fallback). It supports `Back`, `Next`, `Skip tour`, `Finish` and `Esc`.
 
 ![SignetGate first-time 4-step Guided Tour on FIN-408](assets/cp3-guided-tour.png)
 
@@ -256,7 +257,7 @@ All 10 controls are verified automatically in [tests/smoke/governance.test.ts](.
 
 ---
 
-## 8. Automated Test Suite Directory (`157/157` Passing)
+## 8. Automated Test Suite Directory (`175/175` Passing)
 
 Generated by `npm run test:report` into [docs/assets/smoke-report.json](assets/smoke-report.json); benchmark parity (`5/5`, 200 runs each) is verified by `npm run bench -- --check` against [docs/assets/bench.json](assets/bench.json).
 
@@ -268,12 +269,14 @@ Generated by `npm run test:report` into [docs/assets/smoke-report.json](assets/s
 | `tests/smoke/engine.test.ts` | 18 | Deterministic kernel, 5 seed verdicts, Adapton/NetPlumber/DIFC/Honeywords, escalation brief |
 | `tests/smoke/handlers.test.ts` | 16 | Resolvers, context lozenge, all 4 Rovo actions, preset creation, `PolicyCache`, `FallbackKind` |
 | `tests/smoke/presentation.test.ts` | 8 | Plain-language formatting, currency/operator rendering, progressive disclosure |
-| `tests/smoke/surface-fallback.test.ts` | 5 | Surface detection (`jira:issuePanel` vs `jira:issueContext`) and typed fallback banners |
-| `tests/smoke/a11y-tokens.test.ts` | 5 | WCAG 2.2 contrast tokens (`--border-control`), `forced-colors`, `VerdictIndicator` |
+| `tests/smoke/surface-fallback.test.ts` | 7 | Surface detection (`jira:issuePanel` vs `jira:issueContext`) and typed fallback banners |
+| `tests/smoke/a11y-tokens.test.ts` | 8 | WCAG 2.2 contrast tokens (`--border-control`), `forced-colors`, `VerdictIndicator` |
 | `tests/smoke/clipboard.test.ts` | 4 | Rich HTML table copy, fallback copy, focus restoration |
 | `tests/smoke/deadline.test.ts` | 4 | `withDeadline` resolution, timeout rejection, timer cleanup |
 | `tests/smoke/error-recovery.test.ts` | 4 | Consent/timeout/HTTP error translation, HTTPS URL validation, `verificationStateKey` |
 | `tests/smoke/policy-audit.test.ts` | 3 | Shared `auditPolicyBlastRadius` and `mapWithConcurrency` |
 | `tests/smoke/seed-schema.test.ts` | 2 | `seed/demo-data.json` schema & integrity |
+| `tests/smoke/dismissible-alert-focus.test.ts` | 6 | Shared `DismissibleAlert` / `ManualCopyFallback` focus restoration and fallback targets |
+| `tests/smoke/io-parallelism.test.ts` | 7 | Concurrent comment/policy prefetch, deferred and batched policy-link writes, fail-closed ordering |
 | `tests/smoke/tour.test.ts` | 8 | Opt-in Guided Tour steps, storage-flag resilience, in-memory fallback |
-| **Total** | **157** | **All passing (`npm run test:smoke`)** |
+| **Total** | **175** | **All passing (`npm run test:smoke`)** |

@@ -9,8 +9,25 @@ const scentedTsx = readFileSync(
   resolve(ROOT, "frontend/src/components/ScentedCounterfactual.tsx"),
   "utf8",
 );
+const receiptBarTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ReceiptActionBar.tsx"),
+  "utf8",
+);
+const guidedTourTsx = readFileSync(resolve(ROOT, "frontend/src/components/GuidedTour.tsx"), "utf8");
 const compactVerdictTsx = readFileSync(
   resolve(ROOT, "frontend/src/components/CompactVerdictView.tsx"),
+  "utf8",
+);
+const quickSetupTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/QuickSetupCard.tsx"),
+  "utf8",
+);
+const confluencePolicyTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ConfluencePolicyView.tsx"),
+  "utf8",
+);
+const manualCopyTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ManualCopyFallback.tsx"),
   "utf8",
 );
 
@@ -68,6 +85,8 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
       /\.sg-tab\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
       /\.sg-field-tab\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
       /\.sg-input\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
+      /\.sg-manual-copy-textarea\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
+      /\.sg-manual-copy-textarea\s*\{[^}]*background:\s*var\(--surface\)/,
       /\.sg-policy-hit-btn\s*\{[^}]*border:\s*1px solid var\(--border-control\)/,
     ];
     for (const pattern of interactiveSelectors) {
@@ -86,6 +105,21 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
     expect(block).toContain("CanvasText");
     expect(block).toContain("Highlight");
     expect(block).toContain(".sg-scent-bar");
+    expect(block).toContain(".sg-manual-copy-textarea");
+    expect(block).toContain(".sg-manual-copy-textarea:focus-visible");
+  });
+
+  it("uses shared DismissibleAlert and ManualCopyFallback across all four dismissible alert sites", () => {
+    expect(appTsx).not.toContain("<ManualCopyFallback");
+    expect(receiptBarTsx).toContain("<ManualCopyFallback");
+    expect(receiptBarTsx).not.toContain("sg-manual-copy-textarea");
+    expect(appTsx).toContain("<DismissibleAlert");
+    expect(appTsx).not.toContain("sg-manual-copy-textarea");
+    expect(quickSetupTsx).toContain("<ManualCopyFallback");
+    expect(quickSetupTsx).not.toContain("sg-manual-copy-textarea");
+    expect(confluencePolicyTsx).toContain("<DismissibleAlert");
+    expect(manualCopyTsx).toContain("<DismissibleAlert");
+    expect(manualCopyTsx).toContain("sg-manual-copy-textarea");
   });
 
   it("uses shared VerdictIndicator in scenario tabs and sparkline legend, and adds sr-only prefixes to approval chips", () => {
@@ -99,6 +133,60 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
     expect(scentedTsx).toContain('<VerdictIndicator verdict={v} variant="swatch" showLabel />');
     expect(scentedTsx).toContain("<defs>");
     expect(scentedTsx).toContain("<pattern");
+  });
+
+  it("enforces GuidedTour dot target size (>= 24px), non-text contrast (>= 3:1), and focus-visible/forced-colors styles", () => {
+    const surface = parseHexToken(stylesCss, "--surface");
+    const bg = parseHexToken(stylesCss, "--bg");
+    const accent = parseHexToken(stylesCss, "--accent");
+    expect(contrastRatio(accent, surface), "--accent vs --surface").toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(accent, bg), "--accent vs --bg").toBeGreaterThanOrEqual(3);
+
+    const dotMatch = stylesCss.match(/\.sg-tour-dot\s*\{([^}]*)\}/);
+    expect(dotMatch).not.toBeNull();
+    const dotBlock = dotMatch?.[1] ?? "";
+    const minWidth = dotBlock.match(/min-width:\s*(\d+)px/);
+    const minHeight = dotBlock.match(/min-height:\s*(\d+)px/);
+    expect(minWidth).not.toBeNull();
+    expect(minHeight).not.toBeNull();
+    expect(Number(minWidth?.[1])).toBeGreaterThanOrEqual(24);
+    expect(Number(minHeight?.[1])).toBeGreaterThanOrEqual(24);
+
+    expect(stylesCss).toMatch(
+      /\.sg-tour-dot::before\s*\{[^}]*background:\s*var\(--border-control\)/,
+    );
+    expect(stylesCss).toMatch(
+      /\.sg-tour-dot\.is-active::before\s*\{[^}]*background:\s*var\(--accent\)/,
+    );
+
+    expect(stylesCss).toContain(".sg-tour-dot:focus-visible");
+    expect(stylesCss).toContain(".sg-tour-skip:focus-visible");
+
+    const fcMatch = stylesCss.match(/@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*$/);
+    expect(fcMatch).not.toBeNull();
+    const fcBlock = fcMatch?.[0] ?? "";
+    expect(fcBlock).toContain(".sg-tour-dot:focus-visible");
+    expect(fcBlock).toContain(".sg-tour-skip:focus-visible");
+    expect(fcBlock).toContain(".sg-tour-dot::before");
+  });
+
+  it("prevents GuidedTour sticky obscuration via scroll-padding-bottom and manages dialog focus entry and restoration", () => {
+    const scrollPadMatch = stylesCss.match(
+      /html\.sg-tour-open\s*\{[^}]*scroll-padding-bottom:\s*(\d+)px/,
+    );
+    expect(scrollPadMatch).not.toBeNull();
+    expect(Number(scrollPadMatch?.[1])).toBeGreaterThanOrEqual(240);
+
+    expect(guidedTourTsx).toContain('classList.toggle("sg-tour-open", open)');
+    expect(guidedTourTsx).toContain('classList.remove("sg-tour-open")');
+    expect(guidedTourTsx).toContain("tabIndex={-1}");
+    expect(guidedTourTsx).toContain("ref={dialogRef}");
+    expect(guidedTourTsx).toContain("preventScroll: true");
+    expect(guidedTourTsx).toContain("returnFocusRef");
+
+    expect(appTsx).toContain("tourTriggerRef");
+    expect(appTsx).toContain("ref={tourTriggerRef}");
+    expect(appTsx).toContain("returnFocusRef={tourTriggerRef}");
   });
 
   it("renders a single <main> landmark in App.tsx and exposes CompactVerdictView as a labeled <section> with an <h2> heading", () => {

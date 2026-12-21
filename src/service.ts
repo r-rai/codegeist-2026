@@ -23,9 +23,11 @@ export type { FallbackKind };
 
 import rawSeed from "../seed/demo-data.json";
 import {
+  type AuditReceipt,
   clearPolicyLink,
   loadAuditReceipt,
   recordPolicyLink,
+  recordPolicyLinks,
   saveAuditReceipt,
   searchLinkedIssuesForPolicy,
 } from "./store";
@@ -96,16 +98,24 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+export interface VerifyLiveOptions {
+  deferPolicyLink?: boolean;
+}
+
 /** One path for panel and Rovo: hydrate -> verify, else the labelled Recorded Run with its reason. */
 export async function verifyLiveOrRecorded(
   requestedKey: string | undefined,
   consentFallback = false,
   policyCache?: PolicyCache,
+  options?: VerifyLiveOptions,
 ): Promise<VerifyServiceResult> {
   let h: Awaited<ReturnType<typeof hydrate>>;
+  let receiptPromise: Promise<AuditReceipt | null> | null = null;
   if (!requestedKey) {
     h = { fallbackReason: "no issue key in context", fallbackKind: "transient_error" };
   } else {
+    // Start receipt lookup concurrently with hydrate; attach catch so background failure never emits unhandled rejection.
+    receiptPromise = loadAuditReceipt(requestedKey).catch(() => null);
     try {
       h = policyCache
         ? await hydrate(requestedKey, undefined, policyCache)
@@ -119,12 +129,18 @@ export async function verifyLiveOrRecorded(
     }
   }
   if ("request" in h) {
+    const savedReceiptPromise =
+      receiptPromise && h.request.key === requestedKey
+        ? receiptPromise
+        : loadAuditReceipt(h.request.key).catch(() => null);
     const [report, payloadDigest, savedReceipt] = await Promise.all([
       verify(h.request, h.policy),
       computePayloadDigest(h.request.payload, h.request.citedClauseIds, h.request.labels),
-      loadAuditReceipt(h.request.key),
+      savedReceiptPromise,
+      options?.deferPolicyLink
+        ? Promise.resolve()
+        : recordPolicyLink(h.policy.pageId, h.request.key),
     ]);
-    await recordPolicyLink(h.policy.pageId, h.request.key);
 
     let receiptTampered = false;
     let tamperedReceiptDetail: string | undefined;
@@ -306,8 +322,12 @@ export async function auditPolicyBlastRadius(
       POLICY_AUDIT_ISSUE_LIMIT,
     );
     const verifications = await mapWithConcurrency(keys, POLICY_AUDIT_CONCURRENCY, (k) =>
-      verifyLiveOrRecorded(k, true, cache),
+      verifyLiveOrRecorded(k, true, cache, { deferPolicyLink: true }),
     );
+    const verifiedLinks = verifications
+      .filter((r) => !r.report.fallbackUsed)
+      .map((r) => ({ pageId: r.input.policy.pageId, issueKey: r.input.request.key }));
+    await recordPolicyLinks(verifiedLinks);
     // only issues verified against this page: loose JQL text matches and re-linked issues are dropped
     const liveReports = verifications.filter(
       (r) => !r.report.fallbackUsed && r.input.policy.pageId === pageId,
