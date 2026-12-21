@@ -9,6 +9,10 @@ const scentedTsx = readFileSync(
   resolve(ROOT, "frontend/src/components/ScentedCounterfactual.tsx"),
   "utf8",
 );
+const receiptBarTsx = readFileSync(
+  resolve(ROOT, "frontend/src/components/ReceiptActionBar.tsx"),
+  "utf8",
+);
 const guidedTourTsx = readFileSync(resolve(ROOT, "frontend/src/components/GuidedTour.tsx"), "utf8");
 const compactVerdictTsx = readFileSync(
   resolve(ROOT, "frontend/src/components/CompactVerdictView.tsx"),
@@ -106,7 +110,9 @@ describe("WCAG 2.2 accessibility tokens and verdict indicators", () => {
   });
 
   it("uses shared DismissibleAlert and ManualCopyFallback across all four dismissible alert sites", () => {
-    expect(appTsx).toContain("<ManualCopyFallback");
+    expect(appTsx).not.toContain("<ManualCopyFallback");
+    expect(receiptBarTsx).toContain("<ManualCopyFallback");
+    expect(receiptBarTsx).not.toContain("sg-manual-copy-textarea");
     expect(appTsx).toContain("<DismissibleAlert");
     expect(appTsx).not.toContain("sg-manual-copy-textarea");
     expect(quickSetupTsx).toContain("<ManualCopyFallback");

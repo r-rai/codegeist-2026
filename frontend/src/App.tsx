@@ -26,13 +26,13 @@ import { DismissibleAlert } from "./components/DismissibleAlert";
 import { GuidedTour, markTourCompleted } from "./components/GuidedTour";
 import { LiveAnnouncer, useLiveAnnouncer } from "./components/LiveAnnouncer";
 import { LiveRecoveryBanner } from "./components/LiveRecoveryBanner";
-import { ManualCopyFallback } from "./components/ManualCopyFallback";
 import { MelangeFold } from "./components/MelangeFold";
 import {
   type PolicySearchHit,
   QuickSetupCard,
   type SamplePreset,
 } from "./components/QuickSetupCard";
+import { ReceiptActionBar } from "./components/ReceiptActionBar";
 import { ScentedCounterfactual } from "./components/ScentedCounterfactual";
 import { SketchyFrame } from "./components/SketchyFrame";
 import { VerdictIndicator } from "./components/VerdictIndicator";
@@ -836,62 +836,21 @@ export default function App() {
             </ul>
           )}
 
-          {(verdict === "blocked" ||
-            verdict === "stale" ||
-            (mode === "forge" && !report.fallbackUsed)) && (
-            <div className="sg-verdict-actions">
-              {(verdict === "blocked" || verdict === "stale") && (
-                <button
-                  ref={copyBriefButtonRef}
-                  type="button"
-                  className="sg-btn sg-btn-primary"
-                  onClick={() => void copyBrief()}
-                >
-                  {copied ? "Copied to clipboard" : "Copy escalation brief"}
-                </button>
-              )}
-              {mode === "forge" && !report.fallbackUsed && (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-secondary"
-                  disabled={postingReceipt || receiptPosted}
-                  onClick={() => void handlePostAuditReceipt()}
-                >
-                  {postingReceipt
-                    ? "Posting receipt…"
-                    : receiptPosted
-                      ? "Audit receipt posted"
-                      : "Post audit receipt"}
-                </button>
-              )}
-            </div>
-          )}
-
-          {receiptError && (
-            <div className="sg-alert sg-alert-row sg-mt-12" role="alert">
-              <span>{receiptError}</span>
-              <button
-                type="button"
-                className="sg-btn sg-btn-secondary sg-btn-compact"
-                disabled={postingReceipt}
-                onClick={() => void handlePostAuditReceipt()}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {manualCopyText !== null && (
-            <ManualCopyFallback
-              className="sg-mt-12"
-              label="escalation brief"
-              ariaLabel="Escalation brief for manual copy"
-              text={manualCopyText}
-              onDismiss={() => setManualCopyText(null)}
-              returnFocusTo={copyBriefButtonRef}
-              fallbackFocusTo={mainRef}
-            />
-          )}
+          <ReceiptActionBar
+            layout="full"
+            verdict={verdict}
+            isLiveForge={mode === "forge" && !report.fallbackUsed}
+            copied={copied}
+            postingReceipt={postingReceipt}
+            receiptPosted={receiptPosted}
+            receiptError={receiptError}
+            manualCopyText={manualCopyText}
+            onCopyBrief={() => void copyBrief()}
+            onPostAuditReceipt={() => void handlePostAuditReceipt()}
+            onDismissManualCopy={() => setManualCopyText(null)}
+            copyBriefButtonRef={copyBriefButtonRef}
+            fallbackFocusTo={mainRef}
+          />
         </SketchyFrame>
       </section>
 
@@ -1096,8 +1055,11 @@ export default function App() {
       copied={copied}
       postingReceipt={postingReceipt}
       receiptPosted={receiptPosted}
+      receiptError={receiptError}
+      manualCopyText={manualCopyText}
       onCopyBrief={() => void copyBrief()}
       onPostAuditReceipt={() => void handlePostAuditReceipt()}
+      onDismissManualCopy={() => setManualCopyText(null)}
     />
   );
 
