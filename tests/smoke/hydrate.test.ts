@@ -849,7 +849,7 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
         return {
           ok: true,
           status: 200,
-          json: async () => makeIssue(key, idx * 100, `Approver ${idx}`),
+          json: async () => makeIssue(key, idx * 250, `Approver ${idx}`),
         };
       },
       requestConfluence: async (r: unknown) => {
@@ -895,7 +895,7 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
             ],
           };
         }
-        return { ok: true, status: 200, json: async () => makeIssue(key, 500, "Approver") };
+        return { ok: true, status: 200, json: async () => makeIssue(key, 1500, "Approver") };
       },
       requestConfluence: async (r: unknown) => {
         const u = String((r as { value?: string }).value ?? r);
@@ -910,10 +910,10 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
     } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
 
     const cache429: PolicyCache = new Map();
-    // Even if hydratePolicyPage ran first and degraded gracefully on 429, it must NOT seed an incomplete history.
+    // Even if hydratePolicyPage ran first and degraded gracefully on 429, it must NOT cache the 429 version as missing.
     const inspection = await hydratePolicyPage("77", client429, cache429);
     expect(inspection.hasPolicyTable).toBe(true);
-    expect(cache429.has("77")).toBe(false);
+    await expect(cache429.get("77")?.versionPages.get(2)).rejects.toThrow("HTTP 429");
 
     calls429 = 0;
     const batch429 = await mapWithConcurrency(keys, 4, (k) => hydrate(k, client429, cache429));
@@ -936,7 +936,7 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
 
     const cacheAuth: PolicyCache = new Map();
     const settled = await Promise.allSettled(keys.map((k) => hydrate(k, authClient, cacheAuth)));
-    expect(authCalls).toBe(2); // 1 page + 1 versions request from the single shared fetch
+    expect(authCalls).toBe(1); // Stage 1 fetches only current page before /versions
     for (const outcome of settled) {
       expect(outcome.status).toBe("rejected");
       if (outcome.status === "rejected") {
@@ -989,9 +989,9 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
 
     const cache: PolicyCache = new Map();
     const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, multiClient, cache));
-    // Each 5-version policy is fetched once: 1 current + 1 versions + 4 older = 6 calls each (12 total, not 48).
-    expect(callsByPage["77"]).toBe(6);
-    expect(callsByPage["88"]).toBe(6);
+    // Each 5-version policy is fetched lazily once: 1 current + 1 versions = 2 calls each (4 total, not 48).
+    expect(callsByPage["77"]).toBe(2);
+    expect(callsByPage["88"]).toBe(2);
     expect(results).toHaveLength(8);
     results.forEach((h, i) => {
       expect("request" in h).toBe(true);
@@ -999,6 +999,339 @@ describe("request-scoped policy hydration cache (batch audits)", () => {
         expect(h.policy.pageId).toBe(i < 4 ? "77" : "88");
       }
     });
+  });
+
+  it("Scenario 1: 8-issue triage with 24 unique 20-version non-policy pages makes 24 Confluence calls (0 /versions, 0 older, 0 view)", async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let currentCalls = 0;
+    let versionsCalls = 0;
+    let olderCalls = 0;
+    let viewCalls = 0;
+
+    const makeNonPolicyPage = (id: string, version: number) => ({
+      id,
+      title: `Runbook ${id}`,
+      version: {
+        number: version,
+        createdAt: `2026-12-${String(Math.min(version, 28)).padStart(2, "0")}T00:00:00Z`,
+      },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: "doc",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "No policy table." }] }],
+          }),
+        },
+      },
+      _links: { webui: `/spaces/ENG/pages/${id}/Runbook`, base: "https://site.test/wiki" },
+    });
+
+    const client = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? "FIN-1";
+        const idx = Number(key.split("-")[1]);
+        if (u.includes("remotelink")) {
+          const base = idx * 10;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { object: { url: `https://site.test/wiki/spaces/ENG/pages/${base + 1}/Doc` } },
+              { object: { url: `https://site.test/wiki/spaces/ENG/pages/${base + 2}/Doc` } },
+              { object: { url: `https://site.test/wiki/spaces/ENG/pages/${base + 3}/Doc` } },
+            ],
+          };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue(key, 500, `Approver ${idx}`) };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const pageId = u.match(/\/pages\/(\d+)/)?.[1] ?? "11";
+        if (u.includes("/versions")) {
+          versionsCalls++;
+          return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        }
+        if (u.includes("body-format=view")) {
+          viewCalls++;
+          return { ok: true, status: 200, json: async () => ({ body: { view: { value: "" } } }) };
+        }
+        if (u.includes("version=")) {
+          olderCalls++;
+          const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 1);
+          return { ok: true, status: 200, json: async () => makeNonPolicyPage(pageId, ver) };
+        }
+        currentCalls++;
+        return { ok: true, status: 200, json: async () => makeNonPolicyPage(pageId, 20) };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, client, cache));
+    expect(currentCalls).toBe(24);
+    expect(versionsCalls).toBe(0);
+    expect(olderCalls).toBe(0);
+    expect(viewCalls).toBe(0);
+    expect(results).toHaveLength(8);
+    for (const h of results) {
+      expect("request" in h).toBe(false);
+      expect(h).toMatchObject({ fallbackReason: NO_CLAUSE_TABLE });
+    }
+  });
+
+  it("Scenario 2: 1-issue batch hydration on a 20-version ~alice personal-space page makes 1 Confluence call with exact fallback reason", async () => {
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let currentCalls = 0;
+    let versionsCalls = 0;
+    let olderCalls = 0;
+
+    const personalPage = (ver: number) => ({
+      ...makePolicyPage("901", ver),
+      _links: { webui: "/spaces/~alice/pages/901/PersonalPolicy", base: "https://site.test/wiki" },
+    });
+
+    const client = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("remotelink")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { object: { url: "https://site.test/wiki/spaces/~alice/pages/901/PersonalPolicy" } },
+            ],
+          };
+        }
+        return { ok: true, status: 200, json: async () => makeIssue("FIN-1", 500, "Approver 1") };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        if (u.includes("/versions")) {
+          versionsCalls++;
+          return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        }
+        if (u.includes("version=")) {
+          olderCalls++;
+          return { ok: true, status: 200, json: async () => personalPage(1) };
+        }
+        currentCalls++;
+        return { ok: true, status: 200, json: async () => personalPage(20) };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const h = await hydrate("FIN-1", client, cache);
+    expect(currentCalls).toBe(1);
+    expect(versionsCalls).toBe(0);
+    expect(olderCalls).toBe(0);
+    expect("request" in h).toBe(false);
+    expect(h).toMatchObject({
+      fallbackReason:
+        "personal Confluence spaces (~*) cannot govern Jira approvals; move the policy to a shared governance space",
+    });
+
+    // hydratePolicyPage also skips /versions and reuses Stage 1 from cache (0 additional calls).
+    const inspection = await hydratePolicyPage("901", client, cache);
+    expect(currentCalls).toBe(1);
+    expect(versionsCalls).toBe(0);
+    expect(olderCalls).toBe(0);
+    expect(inspection.hasPolicyTable).toBe(false);
+    expect(inspection.error).toBe(
+      "Personal Confluence spaces (~*) cannot govern Jira approvals; move this policy to a shared space.",
+    );
+  });
+
+  it("Scenario 3: 8-issue blast-radius audit on a 20-version policy with text-less Capability @mention makes 22 Confluence calls (1 view render)", async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let currentCalls = 0;
+    let versionsCalls = 0;
+    let olderCalls = 0;
+    let viewCalls = 0;
+
+    const makeMentionPolicyPage = (ver: number) => ({
+      id: "77",
+      title: "Treasury Policy",
+      version: {
+        number: ver,
+        createdAt: `2026-12-${String(Math.min(ver, 28)).padStart(2, "0")}T00:00:00Z`,
+      },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: "doc",
+            content: [
+              {
+                type: "table",
+                content: [
+                  cellsRow(["Clause", "Field", "Operator", "Value", "Escalation", "Section"]),
+                  cellsRow(["C-77", "amount_usd", "<=", "1000", "cfo-override", "sec-1"]),
+                ],
+              },
+              {
+                type: "table",
+                content: [
+                  cellsRow(["Capability", "Holders"]),
+                  {
+                    type: "tableRow",
+                    content: [
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [{ type: "text", text: "D+:cfo-override" }],
+                          },
+                        ],
+                      },
+                      {
+                        type: "tableCell",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [{ type: "mention", attrs: { id: "acc-cfo" } }],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      },
+      _links: { webui: "/spaces/SGP/pages/77/Policy", base: "https://site.test/wiki" },
+    });
+
+    const client = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? "FIN-1";
+        const idx = Number(key.split("-")[1]);
+        if (u.includes("remotelink")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { object: { url: "https://site.test/wiki/spaces/SGP/pages/77/Policy" } },
+            ],
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => makeIssue(key, idx * 250, `Approver ${idx}`),
+        };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        await tick();
+        if (u.includes("/versions")) {
+          versionsCalls++;
+          return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        }
+        if (u.includes("body-format=view")) {
+          viewCalls++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              body: {
+                view: {
+                  value: '<a data-account-id="acc-cfo">@Priya Raman</a>',
+                },
+              },
+            }),
+          };
+        }
+        if (u.includes("version=")) {
+          olderCalls++;
+          const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 1);
+          return { ok: true, status: 200, json: async () => makeMentionPolicyPage(ver) };
+        }
+        currentCalls++;
+        return { ok: true, status: 200, json: async () => makeMentionPolicyPage(20) };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const inspection = await hydratePolicyPage("77", client, cache);
+    expect(inspection.hasPolicyTable).toBe(true);
+    expect(inspection.capabilityGrants).toEqual({ "D+:cfo-override": ["Priya Raman"] });
+
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, client, cache));
+    expect(currentCalls).toBe(1);
+    expect(versionsCalls).toBe(1);
+    expect(olderCalls).toBe(19);
+    expect(viewCalls).toBe(1);
+    expect(currentCalls + versionsCalls + olderCalls + viewCalls).toBe(22);
+    expect(results).toHaveLength(8);
+    for (const h of results) {
+      expect("request" in h).toBe(true);
+      if ("request" in h) {
+        expect(h.policy.capabilityGrants["D+:cfo-override"]).toEqual(["Priya Raman"]);
+      }
+    }
+  });
+
+  it("Scenario 4: 8-issue cold-cache triage on a valid 20-version policy passing on current version makes 2 Confluence calls (0 older versions)", async () => {
+    const keys = Array.from({ length: 8 }, (_, i) => `FIN-${i + 1}`);
+    const versions = Array.from({ length: 20 }, (_, i) => ({ number: 20 - i }));
+    let currentCalls = 0;
+    let versionsCalls = 0;
+    let olderCalls = 0;
+    let viewCalls = 0;
+
+    const client = {
+      requestJira: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        const key = u.match(/\/issue\/(FIN-\d+)/)?.[1] ?? "FIN-1";
+        const idx = Number(key.split("-")[1]);
+        if (u.includes("remotelink")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { object: { url: "https://site.test/wiki/spaces/SGP/pages/77/Policy" } },
+            ],
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => makeIssue(key, idx * 100, `Approver ${idx}`),
+        };
+      },
+      requestConfluence: async (r: unknown) => {
+        const u = String((r as { value?: string }).value ?? r);
+        await tick();
+        if (u.includes("/versions")) {
+          versionsCalls++;
+          return { ok: true, status: 200, json: async () => ({ results: versions }) };
+        }
+        if (u.includes("body-format=view")) {
+          viewCalls++;
+          return { ok: true, status: 200, json: async () => ({ body: { view: { value: "" } } }) };
+        }
+        if (u.includes("version=")) {
+          olderCalls++;
+          const ver = Number(u.match(/version=(\d+)/)?.[1] ?? 1);
+          return { ok: true, status: 200, json: async () => makePolicyPage("77", ver) };
+        }
+        currentCalls++;
+        return { ok: true, status: 200, json: async () => makePolicyPage("77", 20) };
+      },
+    } as unknown as NonNullable<Parameters<typeof hydrate>[1]>;
+
+    const cache: PolicyCache = new Map();
+    const results = await mapWithConcurrency(keys, 4, (k) => hydrate(k, client, cache));
+    expect(currentCalls).toBe(1);
+    expect(versionsCalls).toBe(1);
+    expect(olderCalls).toBe(0);
+    expect(viewCalls).toBe(0);
+    expect(results.every((h) => "request" in h && h.policy.versions.length === 20)).toBe(true);
   });
 });
 
@@ -1522,7 +1855,7 @@ describe("shared Confluence fetch and capability helpers (fail-closed vs degrade
     expect(degraded.previousVersion).toBeUndefined();
     expect(degraded.capabilityGrants).toEqual({ "D+:cfo-override": ["Halvard"] });
     expect(degraded.orphanedEscalations).toEqual(["missing-override"]);
-    expect(cache500.has("77")).toBe(false);
+    await expect(cache500.get("77")?.versions).rejects.toThrow("HTTP 500");
 
     const authClient = {
       requestJira: () => ok({}),
@@ -1562,7 +1895,10 @@ describe("shared Confluence fetch and capability helpers (fail-closed vs degrade
     const inspected = await hydratePolicyPage("77", client404, cache404);
     expect(inspected.hasPolicyTable).toBe(true);
     expect(cache404.has("77")).toBe(true);
-    const cached = await cache404.get("77");
-    expect(cached?.pages.map((p) => p.version.number)).toEqual([1, 3]);
+    const entry = cache404.get("77");
+    const stage1 = await entry?.stage1;
+    expect(stage1?.current.version.number).toBe(3);
+    expect((await entry?.versionPages.get(1))?.version.number).toBe(1);
+    expect(await entry?.versionPages.get(2)).toBeNull();
   });
 });
